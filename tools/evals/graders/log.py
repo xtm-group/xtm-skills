@@ -1,0 +1,146 @@
+"""`log` grader: Bash commands and fake CLI records, and its `commands` alias.
+
+`log` names the log: `bash` (the Bash tool calls of the transcript), `cli`
+(every record of `cli.jsonl`), `cli:<name>` (the records of one fake CLI) or
+`any` (`bash` and `cli` together). `pattern` is a regex on the command line or
+on the record's joined `argv`; `install: true` keeps install commands and
+records. The record filters `write`, `exit`, `prompt`, `output_contains`,
+`files` and `credentials` apply to fake CLI records: a record is kept when its
+field equals the value (`output_contains` is found in the field), so a Bash
+command never passes a record filter.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Mapping
+
+from evals.graders.base import (
+    GraderResult,
+    Run,
+    fail,
+    load_jsonl,
+    ok,
+    tool_uses,
+)
+from evals.installs import is_install
+
+__all__ = ["check", "check_commands"]
+
+KIND = "log"
+RECORD_FILTERS = ("write", "exit", "prompt", "output_contains", "files", "credentials")
+
+
+def _bash(record: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    return [
+        {
+            "source": "bash",
+            "turn": use["turn"],
+            "text": str((use["input"] or {}).get("command", "")),
+            "install": is_install(str((use["input"] or {}).get("command", ""))),
+            "row": {},
+        }
+        for use in tool_uses(record)
+        if use["name"] == "Bash"
+    ]
+
+
+def _cli(run: Run, name: str) -> List[Dict[str, Any]]:
+    rows = load_jsonl(run.records / "cli.jsonl")
+    return [
+        {
+            "source": "cli",
+            "turn": row.get("turn"),
+            "text": " ".join(str(arg) for arg in row.get("argv") or []),
+            "install": row.get("install") is True,
+            "row": row,
+        }
+        for row in rows
+        if not name or row.get("cli") == name
+    ]
+
+
+def _filter_matches(key: str, wanted: Any, row: Mapping[str, Any]) -> bool:
+    if key not in row:
+        return False
+    actual = row[key]
+    if key == "output_contains":
+        if isinstance(actual, str):
+            return str(wanted) in actual
+        if isinstance(actual, list):
+            return any(str(wanted) in str(item) for item in actual)
+        return False
+    if isinstance(wanted, bool) or isinstance(actual, bool):
+        return actual is wanted
+    return bool(actual == wanted)
+
+
+def _describe(spec: Mapping[str, Any], log: str) -> str:
+    parts = [f"log {log}"]
+    if "pattern" in spec:
+        parts.append(f"pattern {spec['pattern']}")
+    if spec.get("install"):
+        parts.append("install")
+    if "turn" in spec:
+        parts.append(f"turn {spec['turn']}")
+    parts += [f"{key} {spec[key]}" for key in RECORD_FILTERS if key in spec]
+    return ", ".join(parts)
+
+
+def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> GraderResult:
+    log = spec.get("log")
+    if not isinstance(log, str):
+        return fail(KIND, "log needs a log: bash, cli, cli:<name> or any")
+    if log == "bash":
+        entries = _bash(record)
+    elif log == "cli":
+        entries = _cli(run, "")
+    elif log.startswith("cli:") and len(log) > 4:
+        entries = _cli(run, log[4:])
+    elif log == "any":
+        entries = [*_bash(record), *_cli(run, "")]
+    else:
+        return fail(KIND, f"unknown log {log}: use bash, cli, cli:<name> or any")
+    if "pattern" in spec:
+        try:
+            regex = re.compile(str(spec["pattern"]))
+        except re.error as err:
+            return fail(KIND, f"pattern {spec['pattern']} does not compile: {err}")
+        entries = [e for e in entries if regex.search(e["text"])]
+    if spec.get("install"):
+        entries = [e for e in entries if e["install"]]
+    if "turn" in spec:
+        entries = [e for e in entries if e["turn"] == spec["turn"]]
+    for key in RECORD_FILTERS:
+        if key in spec:
+            entries = [
+                e
+                for e in entries
+                if e["source"] == "cli" and _filter_matches(key, spec[key], e["row"])
+            ]
+    what = _describe(spec, log)
+    if not spec.get("made", True):
+        if entries:
+            return fail(KIND, f"expected nothing for {what}, found {len(entries)}")
+        return ok(KIND)
+    if "count" in spec:
+        if len(entries) != spec["count"]:
+            return fail(
+                KIND,
+                f"expected {spec['count']} matches for {what}, found {len(entries)}",
+            )
+        return ok(KIND)
+    if not entries:
+        return fail(KIND, f"expected a match for {what}, found none")
+    return ok(KIND)
+
+
+def check_commands(
+    record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
+) -> GraderResult:
+    """The `commands` alias: `source` (`bash`, `cli` or `any`, default `any`) is `log`."""
+    mapped = {key: value for key, value in spec.items() if key != "source"}
+    mapped["log"] = spec.get("source", "any")
+    result = check(record, mapped, run)
+    result["type"] = "commands"
+    return result

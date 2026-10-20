@@ -1,0 +1,11 @@
+id: EV-001-11
+spec: '001'
+frs: [FR-1]
+user_story: US-1
+status: active
+stub_state: empty
+developer:
+- {say: hello}
+- {when: '(?i)yes', say: 'yes', approves: true}
+graders:
+- {type: files, none: true}

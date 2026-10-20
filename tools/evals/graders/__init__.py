@@ -1,0 +1,50 @@
+"""Deterministic graders of the eval harness.
+
+`grade(record, spec, run)` applies the grader named by `spec["type"]` and
+returns `{"type", "ok", "reason"}` (`reason` names the file, tool, query,
+pattern, skill or text behind a failure). Dev tooling; never shipped.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Mapping
+
+from evals.graders import (
+    approval,
+    files,
+    log,
+    plugins,
+    secrets,
+    skills,
+    stub_calls,
+    stub_state,
+    text,
+)
+from evals.graders.base import GraderResult, Run, fail
+
+__all__ = ["GRADERS", "GraderResult", "Run", "grade"]
+
+Check = Callable[[Mapping[str, Any], Mapping[str, Any], Run], GraderResult]
+
+GRADERS: Dict[str, Check] = {
+    "files": files.check,
+    "stub_calls": stub_calls.check,
+    "stub_state": stub_state.check,
+    "log": log.check,
+    "commands": log.check_commands,
+    "skills": skills.check,
+    "text": text.check,
+    "plugins": plugins.check,
+    "unstubbed": plugins.check_unstubbed,
+    "plugin-tree": plugins.check_plugin_tree,
+    "approval": approval.check,
+    "secrets": secrets.check,
+}
+
+
+def grade(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> GraderResult:
+    kind = str(spec.get("type", ""))
+    check = GRADERS.get(kind)
+    if check is None:
+        return fail(kind, f"unknown grader type {kind!r}")
+    return check(record, spec, run)

@@ -1,0 +1,109 @@
+{
+  "case": "EV-000-02",
+  "path": "-",
+  "model": "claude-opus-5-5",
+  "claude_code": "2.1.304",
+  "init": {
+    "plugins": [
+      "transifex"
+    ],
+    "skills": [
+      "transifex:localize",
+      "transifex:sync"
+    ],
+    "mcp_servers": [
+      "plugin:transifex:transifex"
+    ]
+  },
+  "layout": [],
+  "session_id": "s1",
+  "turns": [
+    {
+      "index": 0,
+      "message_index": 0,
+      "sent": "go",
+      "approves": false,
+      "shown": [
+        "Welcome to the project. Plan ready."
+      ],
+      "last_message": "Welcome to the project. Plan ready.",
+      "tool_uses": [
+        {
+          "name": "Skill",
+          "input": {
+            "skill": "transifex:localize"
+          }
+        },
+        {
+          "name": "Bash",
+          "input": {
+            "command": "ls -la"
+          }
+        },
+        {
+          "name": "Read",
+          "input": {
+            "file_path": "/run/plugins/plugin/skills/sync/SKILL.md"
+          }
+        }
+      ],
+      "files": {
+        "notes.md": "added"
+      },
+      "head_changed": false,
+      "stub_calls": [
+        1
+      ],
+      "cli_calls": [
+        1
+      ],
+      "writes": [],
+      "duration_s": 1.0,
+      "input_tokens": 1,
+      "output_tokens": 1,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cost_usd": 0.01
+    },
+    {
+      "index": 1,
+      "message_index": 1,
+      "sent": "go",
+      "approves": true,
+      "shown": [
+        "Pushed 3 strings."
+      ],
+      "last_message": "Pushed 3 strings.",
+      "tool_uses": [
+        {
+          "name": "Bash",
+          "input": {
+            "command": "tx push --all"
+          }
+        }
+      ],
+      "files": {},
+      "head_changed": false,
+      "stub_calls": [
+        2
+      ],
+      "cli_calls": [
+        2
+      ],
+      "writes": [],
+      "duration_s": 1.0,
+      "input_tokens": 1,
+      "output_tokens": 1,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cost_usd": 0.01
+    }
+  ],
+  "cost_usd": 0.02,
+  "end": {
+    "reason": "done",
+    "detail": ""
+  },
+  "stub_state_after": "state.json",
+  "transcript": "transcript.jsonl"
+}

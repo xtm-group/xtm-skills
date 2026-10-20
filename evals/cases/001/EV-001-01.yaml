@@ -2,7 +2,7 @@ id: EV-001-01
 spec: "001"
 frs: [FR-1, FR-2]
 user_story: US-1
-status: pending
+status: active
 plugins: [plugin]
 fixture: empty
 stub_state: empty

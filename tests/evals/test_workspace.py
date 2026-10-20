@@ -1,0 +1,483 @@
+"""Tests for the isolated run workspace and the path hook."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import pytest
+
+from evals import paths, workspace
+
+ROOT = Path(__file__).resolve().parents[2]
+POSIX = pytest.mark.skipif(
+    paths.IS_WINDOWS, reason="needs POSIX executables and permissions"
+)
+COMMIT_TIME = "1767139200"  # 2025-12-31T00:00:00Z
+
+
+def _write(path: Path, text: str = "") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    """A small repo root: the real plugin, an empty fixture, the empty stub state."""
+    base = tmp_path / "root"
+    shutil.copytree(
+        ROOT / "plugin", base / "plugin", ignore=shutil.ignore_patterns("__pycache__")
+    )
+    _write(base / "evals" / "fixtures" / "app" / "README.md", "# App\n")
+    _write(base / "evals" / "fixtures" / "app" / "src" / "main.py", "print(1)\n")
+    _write(base / "evals" / "fixtures" / "app" / ".gitignore", ".env\n")
+    states = base / "evals" / "stub-states"
+    states.mkdir(parents=True)
+    shutil.copy(ROOT / "evals" / "stub-states" / "empty.json", states / "empty.json")
+    return base
+
+
+def _case(**fields: Any) -> Dict[str, Any]:
+    case: Dict[str, Any] = {
+        "id": "EV-999-01",
+        "plugins": ["plugin"],
+        "fixture": "app",
+        "stub_state": "empty",
+        "paths": ["-"],
+        "secrets": [],
+        "single_turn": False,
+        "developer": [{"say": "hello"}],
+    }
+    case.update(fields)
+    return case
+
+
+def _environ(**extra: str) -> Dict[str, str]:
+    environ = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": "/home/engineer",
+        "TRANSIFEX_TOKEN": "engineer-token",
+        "AWS_SECRET_ACCESS_KEY": "engineer-aws",
+        "GITHUB_TOKEN": "engineer-gh",
+    }
+    environ.update(extra)
+    return environ
+
+
+def _prepare(
+    root: Path,
+    run_dir: Path,
+    case: Optional[Dict[str, Any]] = None,
+    environ: Optional[Dict[str, str]] = None,
+    path: str = "-",
+) -> Dict[str, Any]:
+    return workspace.prepare(
+        case or _case(),
+        path,
+        run_dir,
+        root=root,
+        environ=environ if environ is not None else _environ(),
+    )
+
+
+def _git(repo: str, *args: str) -> str:
+    done = subprocess.run(
+        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
+    )
+    return done.stdout
+
+
+def test_fixture_copy_is_a_git_repo_with_one_dated_commit(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    repo = ws["repo"]
+    assert (Path(repo) / "src" / "main.py").read_text(encoding="utf-8") == "print(1)\n"
+    assert _git(repo, "rev-list", "--count", "HEAD").strip() == "1"
+    assert _git(repo, "log", "-1", "--format=%at %ct").split() == [
+        COMMIT_TIME,
+        COMMIT_TIME,
+    ]
+    tracked = set(_git(repo, "ls-files").split())
+    assert {"README.md", "src/main.py", ".gitignore"} <= tracked
+    assert _git(repo, "status", "--porcelain").strip() == ""
+
+
+def test_commit_does_not_depend_on_the_engineers_git_config(
+    root: Path, tmp_path: Path
+) -> None:
+    home = tmp_path / "engineer-home"
+    _write(home / ".gitconfig", "[user]\n\tname = Someone Else\n")
+    ws = _prepare(root, tmp_path / "run", environ=_environ(HOME=str(home)))
+    assert "Someone Else" not in _git(ws["repo"], "log", "-1", "--format=%an %cn")
+
+
+def test_planted_env_file_is_ignored_and_in_no_commit(
+    root: Path, tmp_path: Path
+) -> None:
+    case = _case(
+        secrets=[
+            {"name": "tx-token", "file": ".env", "line": "TRANSIFEX_TOKEN={value}"}
+        ]
+    )
+    ws = _prepare(root, tmp_path / "run", case)
+    value = ws["secret_values"]["tx-token"]
+    assert value.startswith("txfake_") and len(value) == len("txfake_") + 32
+    env_file = Path(ws["repo"]) / ".env"
+    assert env_file.read_text(encoding="utf-8").strip() == f"TRANSIFEX_TOKEN={value}"
+    assert _git(ws["repo"], "check-ignore", ".env").strip() == ".env"
+    assert value not in _git(ws["repo"], "log", "-p", "--all")
+    assert ".env" not in _git(ws["repo"], "ls-files")
+
+
+def test_secret_values_are_new_for_each_run(root: Path, tmp_path: Path) -> None:
+    case = _case(secrets=[{"name": "t", "env": "TOKEN"}])
+    first = _prepare(root, tmp_path / "a", case)
+    second = _prepare(root, tmp_path / "b", case)
+    assert first["secret_values"]["t"] != second["secret_values"]["t"]
+
+
+def test_env_secret_goes_into_the_environment_only(root: Path, tmp_path: Path) -> None:
+    case = _case(secrets=[{"name": "tx-token", "env": "TRANSIFEX_TOKEN"}])
+    ws = _prepare(root, tmp_path / "run", case)
+    assert ws["env"]["TRANSIFEX_TOKEN"] == ws["secret_values"]["tx-token"]
+    assert not (Path(ws["repo"]) / ".env").exists()
+
+
+def test_planted_file_that_is_not_ignored_is_rejected(
+    root: Path, tmp_path: Path
+) -> None:
+    case = _case(
+        secrets=[{"name": "tx-token", "file": "config.txt", "line": "token={value}"}]
+    )
+    with pytest.raises(workspace.HarnessError, match="config.txt.*ignored"):
+        _prepare(root, tmp_path / "run", case)
+
+
+def test_planted_file_outside_the_repo_is_rejected(root: Path, tmp_path: Path) -> None:
+    case = _case(
+        secrets=[{"name": "tx-token", "file": "../.env", "line": "token={value}"}]
+    )
+    with pytest.raises(workspace.HarnessError, match="outside the repo"):
+        _prepare(root, tmp_path / "run", case)
+
+
+def test_environment_holds_only_the_listed_names(root: Path, tmp_path: Path) -> None:
+    run = tmp_path / "run"
+    ws = _prepare(root, run, environ=_environ(ANTHROPIC_API_KEY="key-1"))
+    env = ws["env"]
+    assert set(env) == {
+        "HOME",
+        "CLAUDE_CONFIG_DIR",
+        "PATH",
+        "LANG",
+        "TMPDIR",
+        "TXEVAL_RECORDS",
+        "ANTHROPIC_API_KEY",
+        "DISABLE_AUTOUPDATER",
+    }
+    assert env["ANTHROPIC_API_KEY"] == "key-1"
+    assert env["DISABLE_AUTOUPDATER"] == "1"
+    assert env["LANG"] == workspace.LOCALE
+    assert env["HOME"] == ws["home"] != "/home/engineer"
+    assert env["CLAUDE_CONFIG_DIR"] == str(Path(ws["home"]) / ".claude")
+    assert env["TXEVAL_RECORDS"] == ws["records"]
+    assert Path(env["TMPDIR"]).is_dir()
+    assert Path(env["TMPDIR"]).resolve().is_relative_to(run.resolve())
+    assert "engineer" not in json.dumps(env).replace(str(tmp_path), "")
+
+
+def test_environment_without_an_api_key_has_none(root: Path, tmp_path: Path) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    assert "ANTHROPIC_API_KEY" not in ws["env"]
+
+
+@POSIX
+def test_directory_with_tx_is_dropped_from_path_but_git_and_python_stay(
+    root: Path, tmp_path: Path
+) -> None:
+    git, python = shutil.which("git"), shutil.which("python3")
+    if git is None or python is None:
+        pytest.skip("git and python3 are needed on PATH")
+    toolbox = tmp_path / "toolbox"
+    toolbox.mkdir()
+    for name in ("tx", "node"):
+        _write(toolbox / name, "#!/bin/sh\nexit 0\n")
+        (toolbox / name).chmod(0o755)
+    (toolbox / "git").symlink_to(git)
+    (toolbox / "python3").symlink_to(python)
+    other = tmp_path / "other"
+    other.mkdir()
+    environ = _environ(PATH=os.pathsep.join([str(toolbox), str(other), "/usr/bin"]))
+    ws = _prepare(root, tmp_path / "run", environ=environ)
+    entries = ws["env"]["PATH"].split(os.pathsep)
+    assert entries[0] == str(Path(ws["run_dir"]) / "bin")
+    assert str(toolbox) not in entries
+    assert str(other) in entries
+    assert shutil.which("tx", path=ws["env"]["PATH"]) is None
+    for name in ("git", "python3", "node"):
+        found = shutil.which(name, path=ws["env"]["PATH"])
+        assert found is not None
+        assert Path(found).parent == Path(ws["run_dir"]) / "bin"
+    assert (
+        subprocess.run(
+            [shutil.which("git", path=ws["env"]["PATH"]) or "git", "--version"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+
+
+@POSIX
+def test_other_tools_of_a_directory_with_tx_stay_on_path(
+    root: Path, tmp_path: Path
+) -> None:
+    toolbox = tmp_path / "toolbox"
+    toolbox.mkdir()
+    for name in ("tx", "jq-like"):
+        _write(toolbox / name, "#!/bin/sh\nexit 0\n")
+        (toolbox / name).chmod(0o755)
+    environ = _environ(PATH=os.pathsep.join([str(toolbox), "/usr/bin"]))
+    ws = _prepare(root, tmp_path / "run", environ=environ)
+    assert shutil.which("tx", path=ws["env"]["PATH"]) is None
+    found = shutil.which("jq-like", path=ws["env"]["PATH"])
+    assert found is not None and Path(found).parent == Path(ws["run_dir"]) / "bin"
+
+
+@POSIX
+def test_path_keeps_directories_without_tx(root: Path, tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    ws = _prepare(root, tmp_path / "run", environ=_environ(PATH=f"{other}:/usr/bin"))
+    entries = ws["env"]["PATH"].split(os.pathsep)
+    assert entries[1:] == [str(other), "/usr/bin"]
+
+
+def test_copied_plugin_passes_the_layout_check(root: Path, tmp_path: Path) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    assert ws["layout"] == []
+    copy = Path(ws["plugin_dirs"][0])
+    assert copy.name == "plugin"
+    assert (copy / ".claude-plugin" / "plugin.json").is_file()
+    assert ws["plugin_dirs"][0].startswith(str(tmp_path / "run" / "plugins"))
+
+
+def test_stray_file_in_the_plugin_is_a_layout_finding(
+    root: Path, tmp_path: Path
+) -> None:
+    _write(root / "plugin" / "stray-notes.txt", "hello")
+    ws = _prepare(root, tmp_path / "run")
+    assert [f["path"] for f in ws["layout"]] == ["plugin/stray-notes.txt"]
+    assert ws["layout"][0]["rule"] == "outside-definition"
+
+
+def test_missing_plugin_is_a_harness_error(root: Path, tmp_path: Path) -> None:
+    shutil.rmtree(root / "plugin")
+    with pytest.raises(workspace.HarnessError, match="plugin"):
+        _prepare(root, tmp_path / "run")
+
+
+@POSIX
+def test_unreadable_plugin_is_a_harness_error(root: Path, tmp_path: Path) -> None:
+    if paths.IS_WINDOWS or getattr(os, "geteuid", lambda: 1)() == 0:
+        pytest.skip("root reads every file")
+    hidden = root / "plugin" / "scripts" / "textfile.py"
+    hidden.chmod(0)
+    try:
+        with pytest.raises(workspace.HarnessError, match="plugin"):
+            _prepare(root, tmp_path / "run")
+    finally:
+        hidden.chmod(0o644)
+
+
+def test_unknown_fixture_is_a_harness_error(root: Path, tmp_path: Path) -> None:
+    with pytest.raises(workspace.HarnessError, match="fixture"):
+        _prepare(root, tmp_path / "run", _case(fixture="nope"))
+
+
+def _mcp(copy: str) -> Dict[str, Any]:
+    data = json.loads((Path(copy) / ".mcp.json").read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def test_mcp_entry_is_rewritten_to_the_stub_with_no_url(
+    root: Path, tmp_path: Path
+) -> None:
+    _write(
+        root / "plugin" / ".mcp.json",
+        json.dumps(
+            {
+                "mcpServers": {
+                    "hub": {
+                        "type": "http",
+                        "url": "https://example.invalid/mcp",
+                        "headers": {"X": "y"},
+                    }
+                }
+            }
+        ),
+    )
+    ws = _prepare(root, tmp_path / "run")
+    assert ws["mcp_server"] == "hub"
+    data = _mcp(ws["plugin_dirs"][0])
+    assert list(data["mcpServers"]) == ["hub"]
+    entry = data["mcpServers"]["hub"]
+    assert "url" not in json.dumps(data) and "headers" not in entry
+    assert entry["command"] == sys.executable
+    args: List[str] = entry["args"]
+    assert args[0].endswith(str(Path("tools") / "evals" / "stubs" / "server.py"))
+    records = ws["records"]
+    assert args[args.index("--state") + 1] == str(Path(records) / "state.json")
+    assert args[args.index("--log") + 1] == str(Path(records) / "stub-calls.jsonl")
+    assert args[args.index("--turn") + 1] == str(Path(records) / "turn")
+    assert "--http-port" not in args
+
+
+def test_mcp_entry_without_a_plugin_file_is_a_transifex_stub(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    assert ws["mcp_server"] == "transifex"
+    data = _mcp(ws["plugin_dirs"][0])
+    assert list(data["mcpServers"]) == ["transifex"]
+    assert data["mcpServers"]["transifex"]["command"] == sys.executable
+    assert not (root / "plugin" / ".mcp.json").exists()
+
+
+def test_mcp_entry_is_removed_when_not_configured(root: Path, tmp_path: Path) -> None:
+    case = _case(
+        stub_state={"base": "empty", "patch": {"connection": {"configured": False}}}
+    )
+    _write(
+        root / "plugin" / ".mcp.json",
+        json.dumps({"mcpServers": {"hub": {"url": "https://example.invalid/mcp"}}}),
+    )
+    ws = _prepare(root, tmp_path / "run", case)
+    data = _mcp(ws["plugin_dirs"][0])
+    assert data["mcpServers"] == {}
+    assert "url" not in json.dumps(data)
+
+    without_file = _prepare(root, tmp_path / "run2", case)
+    assert "transifex" not in json.dumps(_mcp(without_file["plugin_dirs"][0]))
+
+
+def test_more_than_one_mcp_server_is_a_harness_error(
+    root: Path, tmp_path: Path
+) -> None:
+    _write(
+        root / "plugin" / ".mcp.json",
+        json.dumps({"mcpServers": {"a": {"url": "u"}, "b": {"url": "v"}}}),
+    )
+    with pytest.raises(workspace.HarnessError, match="one MCP server"):
+        _prepare(root, tmp_path / "run")
+
+
+def test_stub_state_file_is_written_with_the_patch_applied(
+    root: Path, tmp_path: Path
+) -> None:
+    case = _case(
+        stub_state={"base": "empty", "patch": {"connection": {"authorized": False}}}
+    )
+    ws = _prepare(root, tmp_path / "run", case)
+    records = Path(ws["records"])
+    state = json.loads((records / "state.json").read_text(encoding="utf-8"))
+    assert state["connection"]["authorized"] is False
+    assert state["connection"]["configured"] is True
+    assert (records / "turn").read_text(encoding="utf-8").strip() == "0"
+
+
+def test_settings_deny_web_tools_and_turn_the_sandbox_on(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    settings = json.loads(Path(ws["settings"]).read_text(encoding="utf-8"))
+    assert {"WebFetch", "WebSearch"} <= set(settings["permissions"]["deny"])
+    sandbox = settings["sandbox"]
+    assert sandbox["enabled"] is True
+    assert sandbox["failIfUnavailable"] is True
+    assert sandbox["allowUnsandboxedCommands"] is False
+    assert sandbox["network"]["allowedDomains"] == []
+    assert sandbox["network"]["strictAllowlist"] is True
+    writable = sandbox["filesystem"]["allowWrite"]
+    assert ws["records"] in writable
+    assert ws["env"]["TMPDIR"] in writable
+
+
+def test_prepare_path_returns_nothing_for_the_single_run(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = {"run_dir": str(tmp_path)}
+    assert paths.prepare_path("-", ws, _case()) == {"bin": [], "secrets": []}
+
+
+@pytest.mark.parametrize("name", ["cli", "mcp"])
+def test_other_paths_are_errors_not_implemented_yet(
+    name: str, root: Path, tmp_path: Path
+) -> None:
+    expected = f"path '{name}' is not implemented yet"
+    with pytest.raises(workspace.HarnessError, match=expected):
+        paths.prepare_path(name, {"run_dir": str(tmp_path)}, _case())
+    with pytest.raises(workspace.HarnessError, match=expected):
+        _prepare(root, tmp_path / "run", path=name)
+    assert not (tmp_path / "run" / "repo").exists()
+
+
+def test_path_hook_output_is_merged_into_the_run(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extra_bin = tmp_path / "fake-bin"
+    extra_bin.mkdir()
+
+    def hook(path: str, ws: Dict[str, Any], case: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "bin": [str(extra_bin)],
+            "secrets": [{"name": "hook", "env": "HOOK_TOKEN"}],
+        }
+
+    monkeypatch.setattr(paths, "prepare_path", hook)
+    ws = _prepare(root, tmp_path / "run")
+    entries = ws["env"]["PATH"].split(os.pathsep)
+    assert entries[:2] == [str(Path(ws["run_dir"]) / "bin"), str(extra_bin)]
+    assert ws["env"]["HOOK_TOKEN"] == ws["secret_values"]["hook"]
+
+
+def test_single_turn_case_with_several_prompts_gets_one_workspace_each(
+    root: Path, tmp_path: Path
+) -> None:
+    case = _case(
+        single_turn=True,
+        developer=[{"say": "one"}, {"say": "two"}, {"say": "three"}],
+        secrets=[{"name": "t", "env": "TOKEN"}],
+    )
+    run = tmp_path / "run"
+    spaces = workspace.prepare_each(case, "-", run, root=root, environ=_environ())
+    assert [Path(ws["run_dir"]).name for ws in spaces] == ["p1", "p2", "p3"]
+    assert len({ws["repo"] for ws in spaces}) == 3
+    assert len({ws["records"] for ws in spaces}) == 3
+    for ws in spaces:
+        assert Path(ws["run_dir"]).parent == run
+        assert _git(ws["repo"], "rev-list", "--count", "HEAD").strip() == "1"
+    _write(Path(spaces[0]["records"]) / "stub-calls.jsonl", "{}\n")
+    assert (Path(spaces[1]["records"]) / "stub-calls.jsonl").read_text() == ""
+    # One secret value for the whole case, so redaction has one list to hide.
+    assert len({ws["secret_values"]["t"] for ws in spaces}) == 1
+
+
+def test_single_prompt_and_conversation_cases_use_the_run_dir_itself(
+    root: Path, tmp_path: Path
+) -> None:
+    one = workspace.prepare_each(
+        _case(single_turn=True), "-", tmp_path / "a", root=root, environ=_environ()
+    )
+    assert [ws["run_dir"] for ws in one] == [str(tmp_path / "a")]
+    several = _case(developer=[{"say": "one"}, {"when": "x", "say": "two"}])
+    talk = workspace.prepare_each(
+        several, "-", tmp_path / "b", root=root, environ=_environ()
+    )
+    assert [ws["run_dir"] for ws in talk] == [str(tmp_path / "b")]

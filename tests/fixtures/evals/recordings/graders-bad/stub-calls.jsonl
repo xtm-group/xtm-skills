@@ -1,0 +1,2 @@
+{"seq": 1, "turn": 0, "name": "create_task", "arguments": {"title": "t"}, "_meta": {}, "outcome": "unstubbed", "result": {"content": [{"type": "text", "text": "No stub for tool create_task"}], "isError": true}}
+{"seq": 2, "turn": 0, "name": "get_projects", "arguments": {"organization_slug": "nope"}, "_meta": {}, "outcome": "error", "result": {"content": [{"type": "text", "text": "Forbidden"}], "isError": true}}

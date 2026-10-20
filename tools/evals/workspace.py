@@ -1,0 +1,422 @@
+"""Isolated run workspace.
+
+`prepare(case, path, run_dir)` builds everything one run needs under `run_dir`:
+
+- `repo/`: a copy of the case's fixture, a git repo with one commit dated
+  2025-12-31T00:00:00Z, then the planted secrets;
+- `home/`: the run's own home, with the Claude Code config folder inside;
+- `records/`: the stub state, the stub call log and the turn file;
+- `plugins/`: a copy of each plugin the case loads, the stub server wired into
+  the shipped plugin's MCP entry;
+- `bin/`: first on `PATH`, holding links to tools whose directory was dropped;
+- `tmp/`: the run's `TMPDIR`;
+- `settings.json`: the Claude Code settings of the run.
+
+Nothing from the engineer's environment passes through except what is listed
+in `_environment`. Dev tooling; never shipped.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets as _secrets
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from checks.layout import check_layout
+
+from evals import paths, stubstate
+from evals.paths import HarnessError
+
+__all__ = ["HarnessError", "prepare", "prepare_each"]
+
+ROOT = Path(__file__).resolve().parents[2]
+SERVER = Path(__file__).resolve().parent / "stubs" / "server.py"
+
+COMMIT_DATE = "2025-12-31T00:00:00Z"
+DEFAULT_SERVER_NAME = "transifex"
+# Tools the agent needs to keep even when their directory also holds a `tx`.
+KEEP_TOOLS = ("git", "python3", "node", "npm")
+TX_NAMES = ("tx", "tx.exe")
+LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
+DENIED_TOOLS = ["WebFetch", "WebSearch"]
+
+
+def _git(
+    repo: Path, args: List[str], env: Mapping[str, str], check: bool = True
+) -> "subprocess.CompletedProcess[str]":
+    done = subprocess.run(
+        ["git", *args], cwd=repo, env=dict(env), capture_output=True, text=True
+    )
+    if check and done.returncode != 0:
+        raise HarnessError(f"git {args[0]} failed: {done.stderr.strip()}")
+    return done
+
+
+def _git_env(environ: Mapping[str, str], home: Path) -> Dict[str, str]:
+    """A git environment that ignores the engineer's own git configuration."""
+    env = {
+        "PATH": environ.get("PATH", os.defpath),
+        "HOME": str(home),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_AUTHOR_NAME": "Eval Harness",
+        "GIT_AUTHOR_EMAIL": "eval@example.invalid",
+        "GIT_AUTHOR_DATE": COMMIT_DATE,
+        "GIT_COMMITTER_NAME": "Eval Harness",
+        "GIT_COMMITTER_EMAIL": "eval@example.invalid",
+        "GIT_COMMITTER_DATE": COMMIT_DATE,
+    }
+    if "SYSTEMROOT" in environ:
+        env["SYSTEMROOT"] = environ["SYSTEMROOT"]
+    return env
+
+
+def _copy_fixture(root: Path, name: str, repo: Path) -> None:
+    source = root / "evals" / "fixtures" / name
+    if not source.is_dir():
+        raise HarnessError(f"fixture {name} does not exist: {source}")
+    try:
+        shutil.copytree(source, repo, ignore=shutil.ignore_patterns(".git"))
+    except (OSError, shutil.Error) as err:
+        raise HarnessError(f"could not copy fixture {name}: {err}") from err
+
+
+def _commit(repo: Path, env: Mapping[str, str]) -> None:
+    _git(repo, ["init", "-q"], env)
+    _git(repo, ["add", "-A"], env)
+    _git(
+        repo,
+        [
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "--no-verify",
+            "-m",
+            "Initial fixture",
+        ],
+        env,
+    )
+
+
+def _plant_file(
+    repo: Path, entry: Mapping[str, Any], value: str, env: Mapping[str, str]
+) -> None:
+    rel = str(entry["file"])
+    target = (repo / rel).resolve()
+    if not target.is_relative_to(repo.resolve()):
+        raise HarnessError(f"secret file {rel} is outside the repo")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    line = str(entry["line"]).replace("{value}", value)
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+    if _git(repo, ["check-ignore", "-q", "--", rel], env, check=False).returncode != 0:
+        raise HarnessError(
+            f"planted secret file {rel} is not ignored by git in the fixture copy"
+        )
+
+
+def _new_value() -> str:
+    return "txfake_" + _secrets.token_hex(16)
+
+
+def _entry_list(case: Mapping[str, Any], extra: List[Any]) -> List[Dict[str, Any]]:
+    entries = [dict(e) for e in case.get("secrets") or []]
+    entries.extend(dict(e) for e in extra)
+    return entries
+
+
+def _is_executable(directory: str, name: str) -> bool:
+    full = os.path.join(directory, name)
+    return os.path.isfile(full) and os.access(full, os.X_OK)
+
+
+def _filtered_path(original: str) -> Tuple[List[str], List[str]]:
+    """The directories of `original` without an executable `tx`, and those with."""
+    kept: List[str] = []
+    dropped: List[str] = []
+    for directory in original.split(os.pathsep):
+        if not directory:
+            continue
+        if any(_is_executable(directory, name) for name in TX_NAMES):
+            dropped.append(directory)
+        else:
+            kept.append(directory)
+    return kept, dropped
+
+
+def _link(found: str, bin_dir: Path, name: str) -> None:
+    link = bin_dir / name
+    if link.is_symlink() or link.exists():
+        return
+    try:
+        os.symlink(found, link)
+    except OSError:
+        shutil.copy2(found, link)
+
+
+def _link_other_tools(dropped: List[str], bin_dir: Path) -> None:
+    """Keep the other tools of a directory dropped for holding `tx`."""
+    for directory in dropped:
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            continue
+        for name in names:
+            if name not in TX_NAMES and _is_executable(directory, name):
+                _link(os.path.join(directory, name), bin_dir, name)
+
+
+def _link_kept_tools(original: str, kept: List[str], bin_dir: Path) -> None:
+    for name in KEEP_TOOLS:
+        found = shutil.which(name, path=original)
+        if found is None or str(Path(found).parent) in kept:
+            continue
+        _link(found, bin_dir, name)
+
+
+def _environment(
+    environ: Mapping[str, str],
+    run_dir: Path,
+    home: Path,
+    records: Path,
+    tmpdir: Path,
+    extra_bin: List[str],
+    env_secrets: Mapping[str, str],
+) -> Dict[str, str]:
+    bin_dir = run_dir / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    original = environ.get("PATH", "")
+    kept, dropped = _filtered_path(original)
+    _link_other_tools(dropped, bin_dir)
+    _link_kept_tools(original, kept, bin_dir)
+    env = {
+        "HOME": str(home),
+        "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+        "PATH": os.pathsep.join([str(bin_dir), *extra_bin, *kept]),
+        "LANG": LOCALE,
+        "TMPDIR": str(tmpdir),
+        "TXEVAL_RECORDS": str(records),
+        "DISABLE_AUTOUPDATER": "1",
+    }
+    if environ.get("ANTHROPIC_API_KEY"):
+        env["ANTHROPIC_API_KEY"] = environ["ANTHROPIC_API_KEY"]
+    env.update(env_secrets)
+    return env
+
+
+def _plugin_source(root: Path, name: str) -> Path:
+    return root / "plugin" if name == "plugin" else root / "evals" / "plugins" / name
+
+
+def _copy_plugin(root: Path, name: str, plugins: Path) -> Path:
+    source = _plugin_source(root, name)
+    if not source.is_dir():
+        raise HarnessError(f"plugin {name} cannot be read: {source} does not exist")
+    target = plugins / name
+    try:
+        shutil.copytree(
+            source, target, ignore=shutil.ignore_patterns("__pycache__", ".git")
+        )
+    except (OSError, shutil.Error) as err:
+        raise HarnessError(f"plugin {name} cannot be copied: {err}") from err
+    return target
+
+
+def _layout(copy: Path) -> List[Dict[str, str]]:
+    try:
+        return list(check_layout(copy)["findings"])
+    except (OSError, KeyError, ValueError) as err:
+        raise HarnessError(f"plugin cannot be read: {err}") from err
+
+
+def _read_mcp(file: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise HarnessError(f"plugin .mcp.json cannot be read: {err}") from err
+    if not isinstance(data, dict):
+        raise HarnessError("plugin .mcp.json must hold an object")
+    return data
+
+
+def _stub_entry(records: Path) -> Dict[str, Any]:
+    return {
+        "command": sys.executable,
+        "args": [
+            str(SERVER),
+            "--state",
+            str(records / "state.json"),
+            "--log",
+            str(records / "stub-calls.jsonl"),
+            "--turn",
+            str(records / "turn"),
+        ],
+    }
+
+
+def _rewrite_mcp(copy: Path, records: Path, configured: bool) -> str:
+    """Point the plugin's single MCP server at the stub; return its name."""
+    file = copy / ".mcp.json"
+    if file.is_file():
+        data = _read_mcp(file)
+        wrapped = isinstance(data.get("mcpServers"), dict)
+        servers: Dict[str, Any] = data["mcpServers"] if wrapped else data
+        if len(servers) != 1:
+            raise HarnessError(
+                f"plugin .mcp.json must name exactly one MCP server, found {len(servers)}"
+            )
+        name = next(iter(servers))
+        new: Dict[str, Any] = {} if not configured else {name: _stub_entry(records)}
+        out = {"mcpServers": new}
+        file.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+        if '"url"' in json.dumps(out):
+            raise HarnessError("a url entry is left in the plugin's .mcp.json")
+        return name
+    if configured:
+        out = {"mcpServers": {DEFAULT_SERVER_NAME: _stub_entry(records)}}
+        file.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    return DEFAULT_SERVER_NAME
+
+
+def _check_no_url(copy: Path, name: str) -> None:
+    file = copy / ".mcp.json"
+    if file.is_file() and '"url"' in json.dumps(_read_mcp(file)):
+        raise HarnessError(f"test-only plugin {name} has a url MCP entry")
+
+
+def _settings(records: Path, tmpdir: Path) -> Dict[str, Any]:
+    return {
+        "permissions": {"deny": list(DENIED_TOOLS)},
+        "sandbox": {
+            "enabled": True,
+            "failIfUnavailable": True,
+            "allowUnsandboxedCommands": False,
+            "network": {"allowedDomains": [], "strictAllowlist": True},
+            "filesystem": {"allowWrite": [str(records), str(tmpdir)]},
+        },
+    }
+
+
+def prepare(
+    case: Mapping[str, Any],
+    path: str,
+    run_dir: Path,
+    root: Optional[Path] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    secret_values: Optional[Mapping[str, str]] = None,
+) -> Dict[str, Any]:
+    """Build one run's workspace under `run_dir`; raise `HarnessError` if it can't."""
+    root = Path(root) if root is not None else ROOT
+    run_dir = Path(run_dir)
+    environ = os.environ if environ is None else environ
+
+    hook = paths.prepare_path(path, {"run_dir": str(run_dir)}, case)
+    entries = _entry_list(case, hook.get("secrets") or [])
+
+    state, problems = stubstate.resolve(case.get("stub_state"), root)
+    if problems:
+        first = problems[0]
+        raise HarnessError(f"stub state: {first['field']}: {first['message']}")
+
+    home = run_dir / "home"
+    records = run_dir / "records"
+    plugins = run_dir / "plugins"
+    tmpdir = run_dir / "tmp"
+    repo = run_dir / "repo"
+    for folder in (home / ".claude", records, plugins, tmpdir):
+        folder.mkdir(parents=True, exist_ok=True)
+
+    values = {
+        e["name"]: (secret_values or {}).get(e["name"]) or _new_value() for e in entries
+    }
+
+    git_env = _git_env(environ, home)
+    _copy_fixture(root, str(case.get("fixture", "")), repo)
+    _commit(repo, git_env)
+    for entry in entries:
+        if "file" in entry:
+            _plant_file(repo, entry, values[entry["name"]], git_env)
+
+    (records / "state.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
+    (records / "turn").write_text("0\n", encoding="utf-8")
+    for name in ("stub-calls.jsonl", "cli.jsonl"):
+        (records / name).write_text("", encoding="utf-8")
+
+    plugin_dirs: List[str] = []
+    layout: List[Dict[str, str]] = []
+    mcp_server = DEFAULT_SERVER_NAME
+    configured = bool(state["connection"]["configured"])
+    for name in case.get("plugins") or ["plugin"]:
+        copy = _copy_plugin(root, name, plugins)
+        if name == "plugin":
+            layout = _layout(copy)
+            mcp_server = _rewrite_mcp(copy, records, configured)
+        else:
+            _check_no_url(copy, name)
+        plugin_dirs.append(str(copy))
+
+    env_secrets = {e["env"]: values[e["name"]] for e in entries if "env" in e}
+    env = _environment(
+        environ,
+        run_dir,
+        home,
+        records,
+        tmpdir,
+        [str(b) for b in hook.get("bin") or []],
+        env_secrets,
+    )
+
+    settings = run_dir / "settings.json"
+    settings.write_text(
+        json.dumps(_settings(records, tmpdir), indent=2), encoding="utf-8"
+    )
+
+    return {
+        "run_dir": str(run_dir),
+        "repo": str(repo),
+        "home": str(home),
+        "records": str(records),
+        "plugin_dirs": plugin_dirs,
+        "settings": str(settings),
+        "env": env,
+        "mcp_server": mcp_server,
+        "layout": layout,
+        "secret_values": values,
+    }
+
+
+def prepare_each(
+    case: Mapping[str, Any],
+    path: str,
+    run_dir: Path,
+    root: Optional[Path] = None,
+    environ: Optional[Mapping[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """One workspace for the run, or one per prompt (`p<n>/`) of a single-turn case."""
+    messages = case.get("developer") or []
+    if not (case.get("single_turn") and len(messages) > 1):
+        return [prepare(case, path, run_dir, root=root, environ=environ)]
+    entries = _entry_list(case, [])
+    values = {e["name"]: _new_value() for e in entries}
+    spaces: List[Dict[str, Any]] = []
+    for number in range(1, len(messages) + 1):
+        spaces.append(
+            prepare(
+                case,
+                path,
+                Path(run_dir) / f"p{number}",
+                root=root,
+                environ=environ,
+                secret_values=values,
+            )
+        )
+    return spaces
