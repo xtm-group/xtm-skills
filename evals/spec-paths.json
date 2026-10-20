@@ -1,0 +1,10 @@
+{
+  "001": [
+    "plugin/.claude-plugin/**",
+    "plugin/skills/*/SKILL.md",
+    "plugin/scripts/script_result.py",
+    "plugin/scripts/textfile.py",
+    "evals/fixtures/empty/**",
+    "evals/cases/001/**"
+  ]
+}
