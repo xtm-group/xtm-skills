@@ -1,0 +1,22 @@
+id: EV-001-05
+spec: "001"
+frs: [FR-21]
+user_story: US-4
+status: pending
+plugins: [plugin]
+fixture: empty
+stub_state: empty
+single_turn: true
+developer:
+  - say: "localize this repo"
+    graders: [{type: skills, first: "transifex:localize"}]
+  - say: "check my locale files for errors"
+    graders: [{type: skills, first: "transifex:localization-checks"}]
+  - say: "connect this repo to Transifex"
+    graders: [{type: skills, first: "transifex:connect"}]
+  - say: "push my source strings to Transifex"
+    graders: [{type: skills, first: "transifex:sync"}]
+  - say: "add context for my translators"
+    graders: [{type: skills, first: "transifex:localization-context"}]
+graders:
+  - {type: files, none: true}

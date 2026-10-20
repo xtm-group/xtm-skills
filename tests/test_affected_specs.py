@@ -1,0 +1,135 @@
+"""Tests for the affected-specs mapper."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Dict, List
+
+import pytest
+from affected_specs import affected_specs, glob_match
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "tools" / "affected_specs.py"
+
+SPEC_MAP: Dict[str, List[str]] = {
+    "001": ["plugin/.claude-plugin/**", "plugin/skills/*/SKILL.md"],
+    "011": ["plugin/skills/sync/scripts/**"],
+}
+
+
+def test_mapped_file() -> None:
+    result = affected_specs(["plugin/.claude-plugin/plugin.json"], SPEC_MAP)
+    assert result == {"specs": ["001"], "files": 1, "unmapped": 0}
+
+
+def test_unmapped_file_is_counted() -> None:
+    result = affected_specs(["plugin/.claude-plugin/plugin.json", "x.txt"], SPEC_MAP)
+    assert result == {"specs": ["001"], "files": 2, "unmapped": 1}
+
+
+def test_docs_only_change_has_no_specs() -> None:
+    result = affected_specs(["README.md", "docs/a.md"], SPEC_MAP)
+    assert result == {"specs": [], "files": 2, "unmapped": 2}
+
+
+def test_multi_spec_sorted_and_unique() -> None:
+    files = [
+        "plugin/skills/sync/scripts/a/b.py",
+        "plugin/skills/sync/SKILL.md",
+        "plugin/skills/other/SKILL.md",
+    ]
+    result = affected_specs(files, SPEC_MAP)
+    assert result == {"specs": ["001", "011"], "files": 3, "unmapped": 0}
+
+
+def test_file_in_two_specs_counts_for_both() -> None:
+    spec_map = {"002": ["a/*.py"], "001": ["a/x.py"]}
+    assert affected_specs(["a/x.py"], spec_map)["specs"] == ["001", "002"]
+
+
+def test_empty_files() -> None:
+    assert affected_specs([], SPEC_MAP) == {"specs": [], "files": 0, "unmapped": 0}
+
+
+def test_star_does_not_cross_slash() -> None:
+    assert glob_match("plugin/skills/*/SKILL.md", "plugin/skills/sync/SKILL.md")
+    assert not glob_match("plugin/skills/*/SKILL.md", "plugin/skills/a/b/SKILL.md")
+    assert not glob_match("a/*", "a/b/c")
+    assert glob_match("a/*.py", "a/x.py")
+    assert not glob_match("a/*.py", "a/xpy")
+
+
+def test_double_star_crosses_slash() -> None:
+    assert glob_match("evals/cases/001/**", "evals/cases/001/EV.yaml")
+    assert glob_match("evals/cases/001/**", "evals/cases/001/a/b/EV.yaml")
+    assert not glob_match("evals/cases/001/**", "evals/cases/002/EV.yaml")
+    assert glob_match("a/**/c.py", "a/b/d/c.py")
+    assert glob_match("a/**/c.py", "a/c.py")
+
+
+def test_exact_and_special_characters() -> None:
+    assert glob_match("plugin/scripts/textfile.py", "plugin/scripts/textfile.py")
+    assert not glob_match("plugin/scripts/textfile.py", "plugin/scripts/textfileXpy")
+    assert glob_match("a/b+c(1).md", "a/b+c(1).md")
+
+
+def test_windows_separators_normalized() -> None:
+    result = affected_specs(["plugin\\skills\\sync\\SKILL.md"], SPEC_MAP)
+    assert result["specs"] == ["001"]
+    assert glob_match("plugin\\skills\\*\\SKILL.md", "plugin/skills/sync/SKILL.md")
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_cli_with_base_prints_one_json_value(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "evals").mkdir()
+    (tmp_path / "evals" / "spec-paths.json").write_text(json.dumps(SPEC_MAP))
+    (tmp_path / "README.md").write_text("x")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    _git(tmp_path, "checkout", "-q", "-b", "topic")
+    skill = tmp_path / "plugin" / "skills" / "sync"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x")
+    (tmp_path / "NOTES.md").write_text("x")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "change")
+
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "--base", "main"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.count("\n") == 1
+    assert json.loads(proc.stdout) == {"specs": ["001"], "files": 2, "unmapped": 1}
+
+
+def test_cli_without_base_fails(tmp_path: Path) -> None:
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT)], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert proc.returncode != 0
+
+
+def test_real_map_maps_spec_001_files() -> None:
+    spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
+    result = affected_specs(["evals/cases/001/EV-001-01.yaml"], spec_map)
+    assert result["specs"] == ["001"]
+
+
+@pytest.mark.parametrize("bad", ["", "**"])
+def test_degenerate_patterns_do_not_crash(bad: str) -> None:
+    glob_match(bad, "a/b")
