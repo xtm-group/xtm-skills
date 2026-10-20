@@ -238,7 +238,7 @@ def _play(
     started = time.monotonic()
     git_env = process.git_env(env)
     before = snapshot.take(repo, env=git_env)
-    write_tools = writes.write_tool_names()
+    write_tools = writes.write_tools()
 
     index = 0
     turn = 0

@@ -94,7 +94,8 @@ def _find(**fields: Any) -> List[str]:
         "stub_rows": [],
         "cli_rows": [],
         "tool_uses": [],
-        "write_tools": ("create_task",),
+        "write_tools": {"create_task": False},
+        "repo": None,
     }
     args.update(fields)
     return writes.find(**args)
@@ -161,9 +162,9 @@ def test_every_write_of_the_turn_is_listed() -> None:
 
 
 def test_the_write_tools_are_the_registry_tools_marked_write() -> None:
-    names = writes.write_tool_names()
-    assert "create_task" in names
-    assert "get_projects" not in names
+    tools = writes.write_tools()
+    assert "create_task" in tools
+    assert "get_projects" not in tools
 
 
 def test_a_file_tool_writing_outside_the_repo_is_a_write(tmp_path: Path) -> None:

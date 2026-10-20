@@ -743,7 +743,14 @@ def test_the_always_on_graders_run_and_the_secret_grader_runs_once(
     data = _json(out)
     rep = json.loads((repo / data["report"]).read_text(encoding="utf-8"))
     kinds = [g["type"] for g in rep["runs"][0]["graders"]]
-    assert kinds == ["files", "approval", "unstubbed", "plugin-tree", "secrets"]
+    assert kinds == [
+        "files",
+        "approval",
+        "unstubbed",
+        "plugin-tree",
+        "claude-unsupported",
+        "secrets",
+    ]
 
 
 @needs_sandbox

@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 import yaml
 
 from evals import stubstate
+from evals.graders import stub_calls
 
 Problem = Dict[str, str]
 
@@ -202,6 +203,38 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
         return
     if kind == "files":
         _check_files_grader(chk, grader, field)
+    elif kind == "stub_calls":
+        _check_stub_calls_grader(chk, grader, field)
+
+
+def _check_stub_calls_grader(chk: _Checker, grader: Dict[str, Any], field: str) -> None:
+    if not isinstance(grader.get("tool"), str):
+        chk.add(f"{field}.tool", "must be a tool name, or * for any stub tool")
+    any_tool = grader.get("tool") == stub_calls.ANY_TOOL
+    for key in grader:
+        if any_tool and key not in stub_calls.ANY_TOOL_FIELDS:
+            takes = [k for k in stub_calls.ANY_TOOL_FIELDS if k not in ("type", "tool")]
+            chk.add(
+                f"{field}.{key}", f'tool "*" takes only {", ".join(takes)}, not {key}'
+            )
+        elif key not in stub_calls.FIELDS:
+            chk.add(f"{field}.{key}", f"unknown stub_calls field {key}")
+    if "result_keys" not in grader:
+        return
+    keys = grader["result_keys"]
+    if not isinstance(keys, dict):
+        chk.add(f"{field}.result_keys", "must be a map of path to list of keys")
+        return
+    for path, wanted in keys.items():
+        where = f"{field}.result_keys.{path}"
+        try:
+            stub_calls.parse_result_path(str(path))
+        except ValueError as err:
+            chk.add(where, f"bad path: {err}")
+        if not isinstance(wanted, list) or not all(isinstance(k, str) for k in wanted):
+            chk.add(where, "must be a list of strings")
+        elif len(set(wanted)) != len(wanted):
+            chk.add(where, "must not repeat a key")
 
 
 def _check_files_grader(chk: _Checker, grader: Dict[str, Any], field: str) -> None:

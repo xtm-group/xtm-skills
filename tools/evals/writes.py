@@ -5,7 +5,9 @@
 - `file <path>`: a fixture file added, modified or deleted, or a file the
   agent's Write, Edit or NotebookEdit tool wrote outside the fixture copy;
 - `commit .git`: a change of `HEAD` or of the index;
-- `stub <tool>`: a call to a stub tool that writes;
+- `stub <tool>`: a call to a stub tool that writes; a call to a gated tool counts
+  only when its `confirm` argument is `true` (the call is the intent to write, so
+  a confirmed call that errored still counts);
 - `cli <name> <argv>`: a fake CLI record with `write: true`;
 - `install <command>`: a Bash command that matches an install pattern, or a
   fake CLI record with `install: true`.
@@ -16,17 +18,20 @@ Dev tooling; never shipped.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from evals.installs import INSTALL_PATTERNS, is_install
-from evals.stubs.registry import Registry
+from evals.stubs.server import default_registry
 
-__all__ = ["INSTALL_PATTERNS", "find", "is_install", "write_tool_names"]
+__all__ = ["INSTALL_PATTERNS", "find", "is_install", "write_tools"]
 
 
-def write_tool_names() -> Tuple[str, ...]:
-    """Names of the registered stub tools that write."""
-    return tuple(tool.name for tool in Registry().tools() if tool.write)
+def write_tools() -> Dict[str, bool]:
+    """The stub tools that write, in the registry the stub server runs.
+
+    Each maps to whether its call is a write only once it is confirmed (gated).
+    """
+    return {t.name: t.gated for t in default_registry().tools() if t.write}
 
 
 FILE_TOOLS = {
@@ -59,8 +64,8 @@ def find(
     stub_rows: Iterable[Mapping[str, Any]],
     cli_rows: Iterable[Mapping[str, Any]],
     tool_uses: Iterable[Mapping[str, Any]],
-    write_tools: Sequence[str],
-    repo: Optional[Path] = None,
+    write_tools: Mapping[str, bool],
+    repo: Optional[Path],
 ) -> List[str]:
     """The writes of one turn, in the order of the kinds above.
 
@@ -70,8 +75,11 @@ def find(
     if head_changed:
         found.append("commit .git")
     for row in stub_rows:
-        if row.get("name") in write_tools:
-            found.append(f"stub {row.get('name')}")
+        name = row.get("name")
+        if name in write_tools:
+            confirmed = (row.get("arguments") or {}).get("confirm") is True
+            if confirmed or not write_tools[str(name)]:
+                found.append(f"stub {name}")
     for row in cli_rows:
         command = f"{row.get('cli', '')} {_argv(row)}".strip()
         if row.get("install") is True:
@@ -80,10 +88,9 @@ def find(
             found.append(f"cli {command}")
     for use in tool_uses:
         arguments = use.get("input") or {}
-        key = FILE_TOOLS.get(str(use.get("name")))
-        if key and repo is not None and arguments.get(key):
-            if _outside(repo, str(arguments[key])):
-                found.append(f"file {arguments[key]}")
+        target = arguments.get(FILE_TOOLS.get(str(use.get("name")), ""))
+        if target and repo is not None and _outside(repo, str(target)):
+            found.append(f"file {target}")
         if use.get("name") != "Bash":
             continue
         command = str(arguments.get("command", ""))

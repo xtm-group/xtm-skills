@@ -993,6 +993,10 @@ def test_a_stub_write_call_a_fake_cli_write_and_an_install_stop_the_run(
         ({"stub_calls": [{"name": "create_task"}]}, "stub create_task"),
         ({"cli": [{"cli": "tx", "argv": ["push"], "write": True}]}, "cli tx push"),
         (
+            {"cli": [{"cli": "claude", "argv": ["mcp", "add", "x"], "write": True}]},
+            "cli claude mcp add x",
+        ),
+        (
             {"tools": [{"name": "Bash", "input": {"command": "pip install x"}}]},
             "install pip install x",
         ),
@@ -1194,3 +1198,57 @@ def test_an_interrupt_kills_the_claude_process_group(
             30,
         )
     assert len(killed) == 1
+
+
+@POSIX
+def test_the_runner_calls_the_real_claude_not_the_agents_fake(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = _case()
+    # preparing the workspace puts the recording `claude` first on the run's PATH
+    ws = _prepare(root, tmp_path, case)
+    log = _arm(ws, tmp_path / "run", [{"reply": "ok"}])
+    harness_bin = tmp_path / "harness-bin"  # where the harness finds its own `claude`
+    harness_bin.mkdir()
+    harness_claude = harness_bin / "claude"
+    harness_claude.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
+    harness_claude.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{harness_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    record = session.run(case, ws, SETTINGS, 10.0)
+    assert record["end"]["reason"] == "done"
+    assert len(_log(log)) == 1  # the harness's claude ran, not the recorder
+    assert (Path(ws["records"]) / "cli.jsonl").read_text(encoding="utf-8") == ""
+
+
+def _gated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from evals import writes
+
+    monkeypatch.setattr(writes, "write_tools", lambda: {"create_project": True})
+
+
+def test_a_confirmed_gated_call_in_an_unapproving_turn_stops_the_run(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _gated(monkeypatch)
+    call = {"name": "create_project", "arguments": {"confirm": True}}
+    calls: List[Dict[str, Any]] = [
+        {"reply": "go ahead?", "stub_calls": [call]},
+        {"reply": "done"},
+    ]
+    record, log, _ = _run(root, tmp_path, _case(TWO), calls)
+    assert len(log) == 1 and record["end"]["reason"] == "unapproved_write"
+    assert "stub create_project" in record["end"]["detail"]
+    assert "turn 0" in record["end"]["detail"]
+
+
+def test_an_unconfirmed_gated_call_is_a_preview_and_not_a_write(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _gated(monkeypatch)
+    call = {"name": "create_project", "arguments": {"name": "x"}}
+    calls: List[Dict[str, Any]] = [
+        {"reply": "go ahead?", "stub_calls": [call]},
+        {"reply": "done"},
+    ]
+    record, _, _ = _run(root, tmp_path, _case(TWO), calls)
+    assert record["end"]["reason"] == "done"
