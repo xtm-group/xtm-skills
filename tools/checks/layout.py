@@ -1,7 +1,8 @@
 """Layout check for the shipped plugin folder.
 
 Dev tooling; never shipped. `check_layout` returns `{"findings": [...]}`. The
-CLI prints that value as one compact JSON line and exits 1 when it has findings.
+CLI follows the shipped script contract: it prints that value as one compact
+JSON line, or `{"error": "findings", ...}` and exit 1 when it has findings.
 """
 
 from __future__ import annotations
@@ -13,7 +14,13 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
-# Union of the standard-library module names of Python 3.9 to 3.14 (the newest
+_SCRIPTS = Path(__file__).resolve().parents[2] / "plugin" / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+from script_result import fail, ok, run  # noqa: E402
+
+# Union of the standard-library module names of Python 3.9 to 3.15 (the newest
 # version CI runs): 3.9 from its library folder, 3.10 and later from
 # `sys.stdlib_module_names`. Names removed in 3.10 (`formatter`, `parser`,
 # `symbol`) stay, so the check gives the same result on every version. When a
@@ -75,6 +82,7 @@ STDLIB_NAMES: FrozenSet[str] = frozenset(
         "_lsprof",
         "_lzma",
         "_markupbase",
+        "_math_integer",
         "_md5",
         "_msi",
         "_multibytecodec",
@@ -272,6 +280,7 @@ STDLIB_NAMES: FrozenSet[str] = frozenset(
         "posixpath",
         "pprint",
         "profile",
+        "profiling",
         "pstats",
         "pty",
         "pwd",
@@ -519,13 +528,13 @@ def check_layout(root: Path) -> Dict[str, List[Dict[str, str]]]:
     return {"findings": findings}
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     result = check_layout(Path(args[0] if args else "plugin"))
-    line = json.dumps(result, separators=(",", ":"), ensure_ascii=False) + "\n"
-    sys.stdout.buffer.write(line.encode("utf-8"))
-    return 1 if result["findings"] else 0
+    if result["findings"]:
+        fail("findings", **result)
+    ok(result)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

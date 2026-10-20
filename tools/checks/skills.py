@@ -1,13 +1,13 @@
 """Skill-authoring check for the shipped plugin folder.
 
 Dev tooling; never shipped. `check_skills` returns
-`{"skills": <count>, "findings": [...]}`. The CLI prints that value as one
-compact JSON line and exits 1 when it has findings.
+`{"skills": <count>, "findings": [...]}`. The CLI follows the shipped script
+contract: it prints that value as one compact JSON line, or
+`{"error": "findings", ...}` and exit 1 when it has findings.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -16,6 +16,11 @@ from typing import Any, Dict, List, Optional
 
 if __package__ in (None, ""):  # run as a script: put `tools/` on the path
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+_SCRIPTS = Path(__file__).resolve().parents[2] / "plugin" / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+from script_result import fail, ok, run  # noqa: E402
 
 from checks.frontmatter import (  # noqa: E402
     find_h2_headings,
@@ -80,7 +85,9 @@ def check_skills(root: Path) -> Dict[str, Any]:
         skill = folder.name
         skill_file = folder / "SKILL.md"
         try:
-            text = skill_file.read_text(encoding="utf-8")
+            text = skill_file.read_text(encoding="utf-8-sig")
+            if text.splitlines()[:1] != ["---"]:
+                raise ValueError("no frontmatter: the file must start with '---'")
             meta, body, offset = split_frontmatter(text)
         except (OSError, ValueError) as error:
             add(skill, "frontmatter-invalid", skill_file, str(error))
@@ -162,13 +169,13 @@ def check_skills(root: Path) -> Dict[str, Any]:
     return {"skills": len(folders), "findings": findings}
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     result = check_skills(Path(args[0] if args else "plugin"))
-    line = json.dumps(result, separators=(",", ":"), ensure_ascii=False) + "\n"
-    sys.stdout.buffer.write(line.encode("utf-8"))
-    return 1 if result["findings"] else 0
+    if result["findings"]:
+        fail("findings", **result)
+    ok(result)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

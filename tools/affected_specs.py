@@ -3,7 +3,8 @@
 Dev tooling; never shipped. `affected_specs(files, spec_map)` returns
 `{"specs": [...], "files": <count>, "unmapped": <count>}`. The CLI takes
 `--base <ref>`, runs `git diff -z --no-renames --name-only <ref>...HEAD`, reads
-`evals/spec-paths.json` and prints that value as one compact JSON line.
+`evals/spec-paths.json` and prints that value as one compact JSON line. A failure prints
+`{"error": ...}` and exits 1, as the shipped script contract says.
 
 Globs: `*` matches within one path segment, `**` matches any number of
 segments (also none). Every other character matches itself: `?` and `[` are
@@ -18,6 +19,12 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
+
+_SCRIPTS = Path(__file__).resolve().parents[1] / "plugin" / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+from script_result import fail, ok, run  # noqa: E402
 
 
 def _regex(pattern: str) -> "re.Pattern[str]":
@@ -69,22 +76,18 @@ def _changed_files(base: str) -> List[str]:
     return [name for name in names if name]
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 2 or args[0] != "--base":
         sys.stderr.write("usage: affected_specs.py --base <ref>\n")
-        return 2
+        fail("usage")
     try:
         files = _changed_files(args[1])
         spec_map = json.loads(Path("evals/spec-paths.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, subprocess.CalledProcessError):
-        sys.stdout.write(json.dumps({"error": "affected_specs failed"}) + "\n")
-        return 1
-    sys.stdout.write(
-        json.dumps(affected_specs(files, spec_map), separators=(",", ":")) + "\n"
-    )
-    return 0
+        fail("affected_specs failed")
+    ok(affected_specs(files, spec_map))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

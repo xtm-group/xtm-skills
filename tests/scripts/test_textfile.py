@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import ntpath
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+import textfile
 from checks.layout import check_layout
 from script_result import run
 from textfile import (
@@ -55,6 +58,7 @@ def test_read_text_same_line_numbers_for_lf_and_crlf(tmp_path: Path) -> None:
     lines_lf = read_text(lf)[0].splitlines()
     lines_crlf = read_text(crlf)[0].splitlines()
     assert lines_lf == lines_crlf == ["a", "b", "c"]
+    assert read_text(crlf)[0] == "a\r\nb\r\nc\r\n"
 
 
 def test_invalid_utf8_raises_with_file_and_line(tmp_path: Path) -> None:
@@ -108,6 +112,70 @@ def test_po_charset_latin1(tmp_path: Path) -> None:
     text, encoding = read_text(path, declared="po")
     assert "café" in text
     assert encoding == "iso8859-1"
+
+
+def _po(header_comment: str, charset: str, text: str, pad: int = 0) -> bytes:
+    comments = "# translator\n" * pad
+    body = (
+        f"# {header_comment}\n{comments}"
+        f'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset={charset}\\n"\n\n'
+        f'msgid "a"\nmsgstr "{text}"\n'
+    )
+    return body.encode(charset)
+
+
+def test_po_charset_in_a_comment_does_not_win_over_the_header(tmp_path: Path) -> None:
+    data = _po("converted from charset=latin-1", "utf-8", "Zürich")
+    path = _write(tmp_path, data, "a.po")
+    text, encoding = read_text(path, declared="po")
+    assert "Zürich" in text
+    assert encoding == "utf-8"
+
+
+def test_po_charset_in_a_translation_is_ignored(tmp_path: Path) -> None:
+    body = (
+        'msgid ""\nmsgstr ""\n"Content-Type: text/plain\\n"\n\n'
+        'msgid "a"\nmsgstr "see charset=latin-1 café"\n'
+    )
+    path = _write(tmp_path, body.encode("utf-8"), "a.po")
+    assert read_text(path, declared="po")[1] == "utf-8"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        'msgstr "Content-Type: text/plain; charset=ISO-8859-1\\n"\n',
+        'msgstr "Language: de\\nContent-Type: text/plain; charset=ISO-8859-1\\n"\n',
+        'msgstr ""\n"Language: de\\n"\n"Content-Type: text/plain; charset=ISO-8859-1\\n"\n',
+    ],
+)
+def test_po_header_written_in_any_string_layout(tmp_path: Path, header: str) -> None:
+    body = f'msgid ""\n{header}\nmsgid "a"\nmsgstr "café"\n'
+    path = _write(tmp_path, body.encode("iso-8859-1"), "a.po")
+    text, encoding = read_text(path, declared="po")
+    assert "café" in text
+    assert encoding == "iso8859-1"
+
+
+def test_po_header_after_a_long_comment_block_is_still_read(tmp_path: Path) -> None:
+    data = _po("translators", "iso-8859-1", "café", pad=1000)
+    assert len(data.split(b"msgid")[0]) > 4096
+    path = _write(tmp_path, data, "a.po")
+    text, encoding = read_text(path, declared="po")
+    assert "café" in text
+    assert encoding == "iso8859-1"
+
+
+def test_po_header_with_crlf_endings(tmp_path: Path) -> None:
+    data = PO_LATIN1.replace("\n", "\r\n").encode("iso-8859-1")
+    path = _write(tmp_path, data, "a.po")
+    assert read_text(path, declared="po")[1] == "iso8859-1"
+
+
+def test_po_without_a_header_reads_utf8(tmp_path: Path) -> None:
+    body = '# charset=latin-1\nmsgid "a"\nmsgstr "café"\n'
+    path = _write(tmp_path, body.encode("utf-8"), "a.po")
+    assert read_text(path, declared="po")[1] == "utf-8"
 
 
 def test_xml_encoding_latin1(tmp_path: Path) -> None:
@@ -192,6 +260,80 @@ def test_guard_accepts_plain_path(tmp_path: Path) -> None:
 def test_guard_accepts_absolute_path_inside(tmp_path: Path) -> None:
     result = guard_path(tmp_path, str(tmp_path / "a.txt"))
     assert result == tmp_path.resolve() / "a.txt"
+
+
+def test_guard_accepts_absolute_path_when_the_repo_goes_through_a_symlink(
+    tmp_path: Path,
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    _symlink(link, real, is_dir=True)
+    assert guard_path(link, str(link / "a.po")) == real.resolve() / "a.po"
+    assert guard_path(link, str(link)) == real.resolve()
+    with pytest.raises(PathRefused) as info:
+        guard_path(link, str(tmp_path / "other" / "a.po"))
+    assert info.value.code == "outside-repo"
+
+
+def test_guard_keeps_a_backslash_in_a_name_found_on_disk(tmp_path: Path) -> None:
+    if os.sep == "\\":
+        pytest.skip("a backslash separates folders on Windows")
+    result = guard_path(tmp_path, "a\\b.json", written=False)
+    assert result == tmp_path.resolve() / "a\\b.json"
+
+
+def test_guard_refuses_a_folder_that_is_a_junction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Model an NTFS junction on any platform: `is_symlink` is False for it.
+    (tmp_path / "jct").mkdir()
+    monkeypatch.setattr(textfile, "_is_junction", lambda path: path.endswith("jct"))
+    with pytest.raises(PathRefused) as info:
+        guard_path(tmp_path, "jct/en.json")
+    assert info.value.code == "symlinked-folder"
+
+
+def _junction(link: Path, target: Path) -> None:
+    done = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        pytest.skip("cannot create junctions here")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions are Windows only")
+def test_guard_refuses_junctions_out_of_the_repo_and_into_git(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / "config").write_text("x")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "a.txt").write_text("x")
+    _junction(repo / "out", outside)
+    _junction(repo / "jgit", repo / ".git")
+    for candidate, code in (
+        ("out/a.txt", "symlinked-folder"),
+        ("jgit/config", "symlinked-folder"),
+        ("out", "symlink-outside"),
+        ("jgit", "inside-git"),
+    ):
+        with pytest.raises(PathRefused) as info:
+            guard_path(repo, candidate)
+        assert info.value.code == code, candidate
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="short names are Windows only")
+def test_guard_refuses_the_short_name_of_the_git_folder(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("x")
+    if not os.path.realpath(tmp_path / "GIT~1").endswith(".git"):
+        pytest.skip("this volume has no short names")
+    with pytest.raises(PathRefused) as info:
+        guard_path(tmp_path, "GIT~1/config")
+    assert info.value.code == "inside-git"
 
 
 def test_guard_reads_backslash_as_separator(tmp_path: Path) -> None:

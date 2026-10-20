@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from checks.script_contract import check_script_output
 from checks.skills import check_skills
 
 REPO = Path(__file__).resolve().parent.parent
@@ -225,6 +226,19 @@ def test_invalid_frontmatter_is_reported(tmp_path: Path) -> None:
     _only(_findings(root), "frontmatter-invalid")
 
 
+def test_skill_without_frontmatter_is_one_finding(tmp_path: Path) -> None:
+    root = _plugin(tmp_path, "# Title\n\n## Rules\n\nx\n")
+    found = _only(_findings(root), "frontmatter-invalid")
+    assert "---" in found["message"]
+
+
+def test_skill_with_a_byte_order_mark_is_accepted(tmp_path: Path) -> None:
+    root = _plugin(tmp_path)
+    path = root / "skills" / "sync" / "SKILL.md"
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert _findings(root) == []
+
+
 def test_cli_prints_compact_json_and_exit_code(tmp_path: Path) -> None:
     ok = subprocess.run(
         [sys.executable, str(SKILLS_SCRIPT), str(PLUGIN)],
@@ -244,4 +258,7 @@ def test_cli_prints_compact_json_and_exit_code(tmp_path: Path) -> None:
         cwd=REPO,
     )
     assert bad.returncode == 1
-    assert json.loads(bad.stdout)["findings"][0]["rule"] == "name-mismatch"
+    value = json.loads(bad.stdout)
+    assert value["error"] == "findings"
+    assert value["findings"][0]["rule"] == "name-mismatch"
+    assert check_script_output(bad.stdout.encode(), 1) == {"ok": True}

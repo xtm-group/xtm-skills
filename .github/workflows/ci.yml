@@ -20,7 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.9", "3.14"]
+        # the last entry is the newest Python: bump it with each release, since
+        # the stdlib-name test only sees a new module on a new interpreter
+        python: ["3.9", "3.15"]
     env:
       UV_PYTHON: ${{ matrix.python }}
     defaults:
@@ -31,6 +33,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          # pinned so a new uv release cannot change what `uv sync --locked` does
+          version: "0.13.3"
       - name: Install dev dependencies
         run: uv sync --locked
       - name: Install Claude Code (pinned)
@@ -56,6 +61,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.13.3"
       - name: Install dev dependencies
         run: uv sync --locked
       - name: Run the evals of the affected specs

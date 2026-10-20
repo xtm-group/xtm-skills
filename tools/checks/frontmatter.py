@@ -12,14 +12,20 @@ from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
 import yaml
 
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+# a backtick fence's info string holds no backtick, so ```x``` is inline code
+_FENCE = re.compile(r"^ {0,3}(`{3,}(?!.*`)|~{3,})(.*)$")
 _H2 = re.compile(r"^ {0,3}##(?!#)[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 _INLINE_CODE = re.compile(r"(`+).+?\1")
 _LINK = re.compile(
-    r"!?\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]*)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
+    r"!?\[[^\]]*\]\(\s*(<[^>]*>|(?:[^()\s]|\([^()\s]*\))*)"
+    r"(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
 )
 
-_REF_DEFINITION = re.compile(r"^ {0,3}\[[^\]]+\]:[ \t]*(\S+)")
+# a definition is `[label]: target` with an optional title; `[^1]: text` is a footnote
+_REF_DEFINITION = re.compile(
+    r"^ {0,3}\[(?!\^)[^\]]+\]:[ \t]*(\S+)[ \t]*"
+    r"(?:(?:\"[^\"]*\"|'[^']*'|\([^)]*\))[ \t]*)?$"
+)
 
 
 class Link(NamedTuple):

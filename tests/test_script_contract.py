@@ -240,3 +240,34 @@ def test_cli_exits_1_on_findings(tmp_path: Path) -> None:
     )
     assert proc.returncode == 1
     assert json.loads(proc.stdout)["findings"][0]["rule"] == "no-case-file"
+
+
+# the dev tools meet the contract they enforce
+
+
+def _tool_runs(tmp_path: Path) -> List[Any]:
+    """(tool, args) pairs that end in an error or a clean result."""
+    bad = tmp_path / "plugin" / "scripts"
+    bad.mkdir(parents=True)
+    (bad / "tmp_entry.py").write_text(ENTRY)  # no case file: a finding
+    return [
+        ("tools/checks/layout.py", [str(tmp_path / "missing")]),
+        ("tools/checks/script_contract.py", [str(tmp_path)]),
+        ("tools/checks/skills.py", [str(tmp_path / "missing")]),
+        ("tools/affected_specs.py", ["--wrong"]),
+        ("tools/ci_evals.py", ["--wrong"]),
+    ]
+
+
+def test_dev_tool_error_and_clean_runs_pass_the_contract(tmp_path: Path) -> None:
+    for tool, args in _tool_runs(tmp_path):
+        proc = subprocess.run(
+            [sys.executable, "-I", "-B", str(REPO / tool), *args],
+            capture_output=True,
+            cwd=tmp_path,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+        verdict = check_script_output(proc.stdout, proc.returncode)
+        assert verdict == {"ok": True}, (tool, proc.stdout, proc.stderr)
+        assert b"Traceback" not in proc.stderr, tool

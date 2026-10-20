@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from typing import Dict, List
 
+import ci_evals as ci_module
+import pytest
 from ci_evals import ci_evals
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,6 +150,40 @@ def test_cli_missing_key_does_not_print_key(tmp_path: Path) -> None:
 def test_cli_rejects_stdin_json_without_a_specs_list(tmp_path: Path) -> None:
     for text in ('{"error":"x"}', '{"specs":"001"}', "[]", '"001"'):
         proc = _cli(tmp_path, [], text, {})
-        assert proc.returncode == 2, (text, proc.stdout, proc.stderr)
+        assert proc.returncode == 1, (text, proc.stdout, proc.stderr)
         assert "usage" in proc.stderr
-        assert proc.stdout == ""
+        assert json.loads(proc.stdout) == {"error": "usage"}
+
+
+def test_cli_with_a_key_never_prints_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fake(tmp_path)
+    summary = tmp_path / "summary.md"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(ci_module, "DEFAULT_COMMAND", [sys.executable])
+    with pytest.raises(SystemExit) as info:
+        ci_module.main(["--spec", "001"])
+    assert info.value.code == 0
+    out = capfd.readouterr()
+    assert '"status":"ran"' in out.out
+    assert '"key": true' in out.out  # the runner got the key
+    assert SECRET not in out.out + out.err + summary.read_text()
+
+
+def test_cli_passes_the_runner_exit_code_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _fake(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
+    monkeypatch.setenv("FAKE_EXIT", "3")
+    monkeypatch.setattr(ci_module, "DEFAULT_COMMAND", [sys.executable])
+    with pytest.raises(SystemExit) as info:
+        ci_module.main(["--spec", "001"])
+    assert info.value.code == 3
+    last = json.loads(capfd.readouterr().out.strip().splitlines()[-1])
+    assert last["error"] == "Eval runner failed."
+    assert last["exit_code"] == 3

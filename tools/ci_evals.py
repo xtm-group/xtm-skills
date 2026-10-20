@@ -11,6 +11,9 @@ and also appends it to the GitHub step summary when `GITHUB_STEP_SUMMARY` is set
 The key is never printed.
 
 CLI: `--spec <id>` (repeatable), or the JSON of `affected_specs.py` on stdin.
+It follows the shipped script contract: one JSON line; a non-zero exit code
+prints `{"error": <reason>, ...}` with the runner's exit code, and a usage
+error prints `{"error": "usage"}` and exits 1.
 """
 
 from __future__ import annotations
@@ -21,6 +24,12 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence
+
+_SCRIPTS = Path(__file__).resolve().parents[1] / "plugin" / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+from script_result import fail, ok, run  # noqa: E402
 
 KEY_VAR = "ANTHROPIC_API_KEY"
 DEFAULT_COMMAND = ["uv", "run", "python"]
@@ -87,7 +96,7 @@ def _parse(args: List[str]) -> List[str]:
     return specs
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     try:
         specs = _parse(args)
@@ -95,12 +104,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         sys.stderr.write(
             "usage: ci_evals.py [--spec <id> ...] (or affected_specs JSON on stdin)\n"
         )
-        return 2
+        fail("usage")
     result = ci_evals(specs)
-    sys.stdout.write(json.dumps(result, separators=(",", ":")) + "\n")
     code = result["exit_code"]
-    return code if isinstance(code, int) else 1
+    if code != 0:
+        try:
+            fail(str(result["reason"]), **result)
+        except SystemExit:
+            sys.exit(code if isinstance(code, int) else 1)
+    ok(result)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

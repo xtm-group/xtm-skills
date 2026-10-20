@@ -125,7 +125,7 @@ def test_ok_over_limit_defaults_to_system_temp(
     try:
         assert code == 0
         assert printed["counts"] == {}
-        assert path.parent == Path(tempfile.gettempdir()).resolve() or path.is_file()
+        assert path.resolve().parent == Path(tempfile.gettempdir()).resolve()
     finally:
         path.unlink()
 
@@ -297,3 +297,66 @@ def test_checker_accepts_each_case(kind: str, tmp_path: Path) -> None:
     stdout, _, code = _child(tmp_path, bodies[kind], {})
     assert check_script_output(stdout, code) == {"ok": True}
     assert code == (1 if kind == "fail" else 0)
+
+
+def test_run_error_after_ok_goes_to_stderr_and_keeps_exit_zero(tmp_path: Path) -> None:
+    body = (
+        "def main():\n"
+        "    try:\n"
+        "        ok({'a': 1})\n"
+        "    finally:\n"
+        "        raise RuntimeError('late')\n"
+        "\n"
+        "run(main)\n"
+    )
+    stdout, stderr, code = _child(tmp_path, body, {})
+    assert stdout == b'{"a":1}\n'
+    assert code == 0
+    assert b"RuntimeError" in stderr
+
+
+def test_run_error_after_fail_keeps_exit_one_and_one_line(tmp_path: Path) -> None:
+    body = (
+        "def main():\n"
+        "    try:\n"
+        "        fail('first')\n"
+        "    finally:\n"
+        "        raise RuntimeError('late')\n"
+        "\n"
+        "run(main)\n"
+    )
+    stdout, _, code = _child(tmp_path, body, {})
+    assert stdout == b'{"error":"first"}\n'
+    assert code == 1
+
+
+def test_fail_over_limit_writes_details_to_a_file(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    details = [{"rule": "x" * 50}] * 200
+    code, out, _ = _run_in_process(lambda: fail("findings", findings=details), capfd)
+    printed = json.loads(out)
+    path = Path(printed["file"])
+    try:
+        assert code == 1
+        assert set(printed) == {"error", "file", "bytes"}
+        assert printed["error"] == "findings"
+        assert len(out.encode("utf-8")) <= 4096
+        assert json.loads(path.read_text(encoding="utf-8"))["findings"] == details
+    finally:
+        path.unlink()
+
+
+def test_run_exit_in_a_finally_after_fail_keeps_exit_one(tmp_path: Path) -> None:
+    body = (
+        "def main():\n"
+        "    try:\n"
+        "        fail('first')\n"
+        "    finally:\n"
+        "        sys.exit(2)\n"
+        "\n"
+        "run(main)\n"
+    )
+    stdout, _, code = _child(tmp_path, body, {})
+    assert stdout == b'{"error":"first"}\n'
+    assert code == 1

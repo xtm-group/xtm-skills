@@ -15,12 +15,17 @@ from pathlib import Path, PurePath
 from typing import Any, List, Optional, Tuple, Union
 
 _BOM = codecs.BOM_UTF8
-_PO_CHARSET = re.compile(rb"charset=([A-Za-z0-9_.:\-]+)", re.IGNORECASE)
+_MOUNT_POINT_TAG = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT: an NTFS junction
+_PO_HEADER_START = re.compile(rb'^msgid[ \t]+""[ \t]*\r?\n', re.MULTILINE)
+_PO_CHARSET = re.compile(
+    rb'Content-Type:[^"\r\n]*?charset=([A-Za-z0-9_.:\-]+)', re.IGNORECASE
+)
+_BLANK_LINE = re.compile(rb"\r?\n[ \t]*\r?\n")
 _XML_ENCODING = re.compile(
     rb"""^\s*<\?xml[^>]*?\sencoding\s*=\s*["']([A-Za-z0-9_.:\-]+)["']""",
     re.IGNORECASE,
 )
-_HEADER_BYTES = 4096
+_XML_DECL_BYTES = 4096
 
 
 class TextDecodeError(ValueError):
@@ -46,11 +51,17 @@ class PathRefused(ValueError):
 def _declared_name(data: bytes, declared: Optional[str]) -> Optional[str]:
     if declared is None:
         return None
-    head = data[:_HEADER_BYTES]
     if declared == "po":
-        match = _PO_CHARSET.search(head)
+        # only the Content-Type line of the first `msgid ""` entry counts, not a
+        # comment or a translation that happens to say `charset=`
+        start = _PO_HEADER_START.search(data)
+        if start is None:
+            return None
+        rest = data[start.end() :]
+        blank = _BLANK_LINE.search(rest)
+        match = _PO_CHARSET.search(rest[: blank.start()] if blank else rest)
     elif declared == "xml":
-        match = _XML_ENCODING.search(head)
+        match = _XML_ENCODING.search(data[:_XML_DECL_BYTES])
     else:
         raise ValueError(f"unknown declared kind: {declared!r}")
     return match.group(1).decode("ascii") if match else None
@@ -76,9 +87,9 @@ def read_text(
     """Return `(text, encoding)` for the file at `path`.
 
     A UTF-8 byte-order mark is dropped (encoding `utf-8-sig`) and wins over any
-    declaration. Without one, `declared="po"` uses the PO header `charset=` and
-    `declared="xml"` the XML declaration `encoding=`; a missing, `CHARSET` or
-    unknown name reads as UTF-8. Line endings are kept as they are, so a line
+    declaration. Without one, `declared="po"` uses the `charset=` of the PO
+    header entry (`msgid ""`) and `declared="xml"` the XML declaration
+    `encoding=`; a missing, `CHARSET` or unknown name reads as UTF-8. Line endings are kept as they are, so a line
     number is the same for `\\n` and `\\r\\n` files. A decoding error raises
     `TextDecodeError` with the file name and line.
     """
@@ -164,21 +175,45 @@ def _parts_under(root: str, target: str, pathmod: Any = os.path) -> Optional[Lis
     return [part for part in parts if part]
 
 
+def _is_junction(path: str) -> bool:
+    """True for an NTFS junction, which `is_symlink` does not report before Python 3.12."""
+    isjunction = getattr(os.path, "isjunction", None)
+    if isjunction is not None:
+        return bool(isjunction(path))
+    try:
+        return getattr(os.lstat(path), "st_reparse_tag", 0) == _MOUNT_POINT_TAG
+    except OSError:
+        return False
+
+
 def guard_path(
-    repo: Union[str, "os.PathLike[str]"], candidate: Union[str, PurePath]
+    repo: Union[str, "os.PathLike[str]"],
+    candidate: Union[str, PurePath],
+    written: bool = True,
 ) -> Path:
     """Resolve a repo-relative `candidate` under `repo` without reading any file.
 
     Raises `PathRefused` for a path outside the repo (`outside-repo`), inside a
     `.git` folder, or a symlink into one (`inside-git`), through a symlinked
     folder (`symlinked-folder`), or a symlink pointing outside the repo
-    (`symlink-outside`). A `\\` in a path with no `/` is read as a separator.
-    A missing path is accepted.
+    (`symlink-outside`). A junction counts as a symlink. A missing path is
+    accepted. A symlink as the last part that points inside the repo is
+    accepted, and the result is the link path, not its target.
+
+    `written=True` is for a path a tool printed: a `\\` in a path with no `/` is
+    read as a separator. Pass `written=False` for a name found on disk, where
+    `\\` is part of the name.
     """
     root = Path(os.path.realpath(repo))
     text = str(candidate)
-    if "\\" in text and "/" not in text:
+    if written and "\\" in text and "/" not in text:
         text = text.replace("\\", "/")
+    if os.path.isabs(text):
+        # an absolute path under the repo as given, even when `repo` goes
+        # through a symlink such as macOS `/tmp`, is rebased onto the real root
+        below = _parts_under(os.path.abspath(repo), os.path.normpath(text))
+        if below is not None:
+            text = os.path.join(str(root), *below)
     if not os.path.isabs(text) and os.path.splitdrive(text)[0]:
         # a drive-relative path such as `C:x` resolves against another folder
         raise PathRefused("outside-repo", "path names a drive")
@@ -196,7 +231,7 @@ def guard_path(
     current = root
     for index, part in enumerate(parts):
         current = current / part
-        if not current.is_symlink():
+        if not current.is_symlink() and not _is_junction(str(current)):
             continue
         if index < len(parts) - 1:
             raise PathRefused(

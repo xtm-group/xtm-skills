@@ -4,8 +4,9 @@ Dev tooling; never shipped. `check_script_output` judges the raw stdout and exit
 code of one run. `check_contract` runs every shipped entry-point script on its
 `tests/contract/` cases and finds modules that no test imports. `check_samples`
 runs the sample scripts in `tests/fixtures/scripts/` and compares each with the
-reason its file name promises. The CLI prints the combined value as one compact
-JSON line and exits 1 when it has findings.
+reason its file name promises. The CLI follows the same contract: it prints the combined value as one
+compact JSON line, or `{"error": "findings", ...}` and exit 1 when it has
+findings.
 """
 
 from __future__ import annotations
@@ -16,6 +17,12 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+_SCRIPTS = Path(__file__).resolve().parents[2] / "plugin" / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+from script_result import fail, ok, run  # noqa: E402
 
 MAX_BYTES = 4096
 TIMEOUT_SECONDS = 30
@@ -206,7 +213,7 @@ def check_contract(root: Path) -> Result:
     return {"scripts": entries, "findings": findings}
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     root = Path(args[0] if args else ".").resolve()
     contract = check_contract(root)
@@ -216,10 +223,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         "samples": samples["samples"],
         "findings": contract["findings"] + samples["findings"],
     }
-    line = json.dumps(result, separators=(",", ":"), ensure_ascii=False) + "\n"
-    sys.stdout.buffer.write(line.encode("utf-8"))
-    return 1 if result["findings"] else 0
+    if result["findings"]:
+        fail("findings", **result)
+    ok(result)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    run(main)

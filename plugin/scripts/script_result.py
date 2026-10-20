@@ -2,8 +2,8 @@
 
 Every entry-point script prints one JSON line on stdout and nothing else.
 `ok` prints a result and exits 0, `fail` prints `{"error": ...}` and exits 1,
-`run` wraps a script's main function so an uncaught exception becomes `fail`.
-Standard library only; no network access.
+`run` wraps a script's main function so an uncaught exception becomes `fail`
+(unless a result was already printed). Standard library only; no network access.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, NoReturn, Optional
 
 MAX_BYTES = 4096
 _printed = False
+_code = 0
 
 
 def _dumps(value: Any) -> str:
@@ -32,6 +33,13 @@ def _print(value: Any) -> None:
     sys.stdout.flush()
     global _printed
     _printed = True
+
+
+def _exit(code: int) -> NoReturn:
+    """Exit with `code`, remembering it for `run`."""
+    global _code
+    _code = code
+    sys.exit(code)
 
 
 def ok(
@@ -52,13 +60,25 @@ def ok(
         with os.fdopen(fd, "wb") as handle:
             handle.write(text.encode("utf-8"))
         _print({"file": path, "bytes": size, "counts": counts or {}})
-    sys.exit(0)
+    _exit(0)
 
 
 def fail(message: str, **details: Any) -> NoReturn:
-    """Print `{"error": message, ...}` and exit 1."""
-    _print({"error": message, **details})
-    sys.exit(1)
+    """Print `{"error": message, ...}` and exit 1.
+
+    Over 4096 bytes, the details go to a file and the line holds `error`,
+    `file` and `bytes`, as in `ok`.
+    """
+    payload = {"error": message, **details}
+    text = _dumps(payload)
+    size = len(text.encode("utf-8"))
+    if size + 1 > MAX_BYTES:
+        fd, path = tempfile.mkstemp(suffix=".json")
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(text.encode("utf-8"))
+        payload = {"error": message, "file": path, "bytes": size}
+    _print(payload)
+    _exit(1)
 
 
 def run(main: Callable[[], Any]) -> None:
@@ -66,15 +86,20 @@ def run(main: Callable[[], Any]) -> None:
 
     The result holds only the exception class name and the file name (no
     folder) and line where it was raised. An exit with a non-zero code that
-    `ok` and `fail` did not print becomes `fail("usage")`. Never `str(exc)` or a traceback: a
-    message can carry file content or a token.
+    `ok` and `fail` did not print becomes `fail("usage")`. An exception after
+    `ok` or `fail` has printed goes to stderr only. Never `str(exc)` or a
+    traceback: a message can carry file content or a token.
     """
-    global _printed
+    global _printed, _code
     _printed = False
+    _code = 0
     try:
         main()
     except SystemExit as exc:
-        if exc.code in (0, None) or _printed:
+        if _printed:
+            # keep the printed result's exit code, even if a `finally` exits
+            sys.exit(_code)
+        if exc.code in (0, None):
             raise
         # an exit nobody printed for, such as an argument parser's usage error
         fail("usage")
@@ -88,4 +113,8 @@ def run(main: Callable[[], Any]) -> None:
         sys.stderr.write(
             f"{name} in {details.get('file', '?')}:{details.get('line', '?')}\n"
         )
+        if _printed:
+            # a `finally` or a context manager raised while `ok` or `fail` was
+            # exiting: stdout keeps its one line and the exit code stays as printed
+            sys.exit(_code)
         fail(name, **details)

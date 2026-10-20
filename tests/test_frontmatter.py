@@ -137,3 +137,29 @@ def test_finds_reference_style_definitions() -> None:
 
 def test_reference_definition_indented_four_spaces_is_code() -> None:
     assert find_links("    [ref]: x.md\n") == []
+
+
+def test_inline_code_with_triple_backticks_is_not_a_fence() -> None:
+    body = "```tx push``` is the command.\n\n## Rules\n\n[x](missing.md)\n"
+    assert [h.text for h in find_h2_headings(body)] == ["Rules"]
+    assert [link.target for link in find_links(body)] == ["missing.md"]
+
+
+def test_a_real_fence_still_hides_its_content() -> None:
+    body = "```bash\n[x](missing.md)\n```\n[y](there.md)\n"
+    assert [link.target for link in find_links(body)] == ["there.md"]
+
+
+def test_footnotes_and_prose_are_not_link_definitions() -> None:
+    body = "[^1]: A footnote.\n[Note]: keep this short.\n"
+    assert find_links(body) == []
+
+
+def test_reference_definitions_are_links() -> None:
+    body = '[ref]: ../x.md\n[r]: other.md "Title"\n[a]: <b.md>\n'
+    assert [link.target for link in find_links(body)] == ["../x.md", "other.md", "b.md"]
+
+
+def test_link_target_with_balanced_parentheses() -> None:
+    body = "[b](references/a(1).md) and [c](d.md)\n"
+    assert [link.target for link in find_links(body)] == ["references/a(1).md", "d.md"]
