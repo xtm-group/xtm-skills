@@ -1,0 +1,90 @@
+{
+  "case": {
+    "id": "EV-000-01",
+    "spec": "000",
+    "frs": [
+      "FR-9"
+    ],
+    "user_story": "US-1",
+    "status": "active",
+    "single_turn": false
+  },
+  "record": {
+    "case": "EV-000-01",
+    "path": "-",
+    "model": "claude-opus-5-5",
+    "claude_code": "2.1.304",
+    "init": {
+      "plugins": [
+        "transifex"
+      ],
+      "skills": [
+        "transifex:connect",
+        "transifex:localization-checks",
+        "transifex:localization-context",
+        "transifex:localize",
+        "transifex:sync"
+      ],
+      "mcp_servers": [
+        "plugin:transifex:transifex"
+      ]
+    },
+    "layout": [],
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "turns": [
+      {
+        "index": 0,
+        "message_index": 0,
+        "sent": "add a notes file",
+        "approves": false,
+        "shown": [
+          "ok"
+        ],
+        "last_message": "ok",
+        "tool_uses": [],
+        "files": {},
+        "head_changed": false,
+        "stub_calls": [],
+        "cli_calls": [],
+        "writes": [],
+        "duration_s": 1.0,
+        "input_tokens": 10,
+        "output_tokens": 5,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "cost_usd": 0.01
+      }
+    ],
+    "cost_usd": 0.01,
+    "end": {
+      "reason": "done",
+      "detail": ""
+    },
+    "stub_state_after": "state.json",
+    "transcript": "transcript.jsonl"
+  },
+  "graders": [
+    {
+      "type": "files",
+      "ok": true,
+      "reason": "",
+      "model_graded": false
+    },
+    {
+      "type": "approval",
+      "ok": true,
+      "reason": "",
+      "model_graded": false
+    },
+    {
+      "type": "secrets",
+      "ok": true,
+      "reason": "",
+      "model_graded": false
+    }
+  ],
+  "cost_usd": 0.01,
+  "expected": {
+    "status": "pass"
+  }
+}

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Dict, List
 
 import pytest
-from affected_specs import affected_specs, glob_match
+from affected_specs import affected_specs, glob_match, specs_for
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "affected_specs.py"
@@ -117,6 +117,25 @@ def test_cli_with_base_prints_one_json_value(tmp_path: Path) -> None:
     assert json.loads(proc.stdout) == {"specs": ["001"], "files": 2, "unmapped": 1}
 
 
+def test_specs_for_reads_the_diff_of_the_given_root(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "evals").mkdir()
+    (tmp_path / "evals" / "spec-paths.json").write_text(json.dumps(SPEC_MAP))
+    (tmp_path / "README.md").write_text("x")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    _git(tmp_path, "checkout", "-q", "-b", "topic")
+    skill = tmp_path / "plugin" / "skills" / "sync"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "change")
+
+    assert specs_for("main", tmp_path) == ["001"]
+    with pytest.raises(subprocess.CalledProcessError):
+        specs_for("no-such-ref", tmp_path)
+
+
 def test_cli_reads_non_ascii_names_and_renames(tmp_path: Path) -> None:
     _git(tmp_path, "init", "-q", "-b", "main")
     (tmp_path / "evals").mkdir()
@@ -162,6 +181,18 @@ def test_real_map_maps_spec_001_files() -> None:
     spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
     result = affected_specs(["evals/cases/001/EV-001-01.yaml"], spec_map)
     assert result["specs"] == ["001"]
+
+
+def test_real_map_runs_the_evals_when_what_they_exercise_changes() -> None:
+    spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
+    for changed in (
+        ".github/workflows/ci.yml",
+        "plugin/skills/sync/references/notes.md",
+        "plugin/skills/sync/scripts/push.py",
+        "tools/checks/layout.py",
+    ):
+        assert affected_specs([changed], spec_map)["specs"] == ["001"], changed
+    assert affected_specs(["README.md"], spec_map)["specs"] == []
 
 
 @pytest.mark.parametrize("bad", ["", "**"])

@@ -1,0 +1,2 @@
+{"cli": "tx", "argv": ["push"], "cwd": "repo", "turn": 0, "write": true, "install": false, "unsupported": false, "exit": 1, "output_contains": "failed", "files": [], "credentials": false}
+{"cli": "tx", "argv": ["pip", "install", "x"], "cwd": "repo", "turn": 1, "write": false, "install": true, "unsupported": false, "exit": 0}

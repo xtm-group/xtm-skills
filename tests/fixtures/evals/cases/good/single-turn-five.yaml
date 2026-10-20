@@ -1,0 +1,25 @@
+id: EV-001-72
+spec: '001'
+frs: [FR-1]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: empty
+developer:
+- say: prompt 0
+  graders:
+  - {type: skills, first: 'transifex:skill-0'}
+- say: prompt 1
+  graders:
+  - {type: skills, first: 'transifex:skill-1'}
+- say: prompt 2
+  graders:
+  - {type: skills, first: 'transifex:skill-2'}
+- say: prompt 3
+  graders:
+  - {type: skills, first: 'transifex:skill-3'}
+- say: prompt 4
+  graders:
+  - {type: skills, first: 'transifex:skill-4'}
+graders: []
+single_turn: true

@@ -18,7 +18,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, cast
 
 _SCRIPTS = Path(__file__).resolve().parents[1] / "plugin" / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -66,14 +66,28 @@ def affected_specs(
     return {"specs": sorted(specs), "files": len(files), "unmapped": unmapped}
 
 
-def _changed_files(base: str) -> List[str]:
+def _changed_files(base: str, root: Optional[Path] = None) -> List[str]:
     proc = subprocess.run(
         ["git", "diff", "-z", "--no-renames", "--name-only", f"{base}...HEAD"],
         capture_output=True,
         check=True,
+        cwd=root,
     )
     names = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
     return [name for name in names if name]
+
+
+def specs_for(base: str, root: Path) -> List[str]:
+    """The specs affected by what changed since `base`, in `root`'s repo.
+
+    Raises `OSError`, `ValueError` or `subprocess.CalledProcessError` when the
+    diff or `evals/spec-paths.json` cannot be read.
+    """
+    files = _changed_files(base, root)
+    spec_map = json.loads(
+        (Path(root) / "evals" / "spec-paths.json").read_text(encoding="utf-8")
+    )
+    return cast(List[str], affected_specs(files, spec_map)["specs"])
 
 
 def main(argv: Optional[List[str]] = None) -> None:

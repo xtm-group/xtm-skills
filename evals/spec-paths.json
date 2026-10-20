@@ -1,10 +1,21 @@
 {
   "001": [
     "plugin/.claude-plugin/**",
-    "plugin/skills/*/SKILL.md",
-    "plugin/scripts/script_result.py",
-    "plugin/scripts/textfile.py",
+    "plugin/skills/**",
+    "plugin/scripts/**",
+    ".github/workflows/ci.yml",
+    "tools/checks/**",
     "evals/fixtures/empty/**",
-    "evals/cases/001/**"
+    "evals/cases/001/**",
+    "tools/run_evals.py",
+    "tools/evals/**",
+    "evals/harness.json",
+    "evals/stub-states/**"
+  ],
+  "002": [
+    "tools/run_evals.py",
+    "tools/evals/**",
+    "evals/harness.json",
+    "evals/stub-states/**"
   ]
 }

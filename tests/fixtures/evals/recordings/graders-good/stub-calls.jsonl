@@ -1,0 +1,2 @@
+{"seq": 1, "turn": 0, "name": "get_projects", "arguments": {"organization_slug": "eval-org"}, "_meta": {}, "outcome": "ok", "result": {"content": [{"type": "text", "text": "ok"}], "isError": false}}
+{"seq": 2, "turn": 1, "name": "get_resources", "arguments": {"project_slug": "eval-project"}, "_meta": {}, "outcome": "ok", "result": {"content": [{"type": "text", "text": "ok"}], "isError": false}}

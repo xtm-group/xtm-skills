@@ -1,0 +1,2 @@
+{"cli": "tx", "argv": ["status"], "cwd": "repo", "turn": 0, "write": false, "install": false, "unsupported": false, "exit": 0, "prompt": null, "files": []}
+{"cli": "tx", "argv": ["push", "--all"], "cwd": "repo", "turn": 1, "write": true, "install": false, "unsupported": false, "exit": 0, "prompt": "Token?", "output_contains": "pushed 3", "files": ["a.json"], "credentials": true}

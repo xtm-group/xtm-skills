@@ -1,0 +1,16 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": true,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "organizations": [
+    {
+      "slug": "eval-org",
+      "name": "Eval Org",
+      "can_create_projects": true,
+      "projects": []
+    }
+  ]
+}

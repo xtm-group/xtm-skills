@@ -51,8 +51,10 @@ jobs:
 
   evals:
     name: evals
+    # Fork PRs get no secrets, so the sessions cannot start there.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       BASE_REF: ${{ github.base_ref }}
     steps:
@@ -65,9 +67,13 @@ jobs:
           version: "0.13.3"
       - name: Install dev dependencies
         run: uv sync --locked
+      - name: Install Claude Code (pinned)
+        run: npm install -g @anthropic-ai/claude-code@2.1.304
+      - name: Install Linux sandbox packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap socat
       - name: Run the evals of the affected specs
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          uv run python tools/affected_specs.py --base "origin/$BASE_REF" > "$RUNNER_TEMP/affected.json"
-          uv run python tools/ci_evals.py < "$RUNNER_TEMP/affected.json"
+        run: uv run python tools/run_evals.py --affected-base "origin/$BASE_REF"
