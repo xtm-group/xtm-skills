@@ -8,7 +8,8 @@
 - `records/`: the stub state, the stub call log and the turn file;
 - `plugins/`: a copy of each plugin the case loads, the stub server wired into
   the shipped plugin's MCP entry;
-- `bin/`: first on `PATH`, holding links to tools whose directory was dropped;
+- `bin/`: first on `PATH`, holding links to tools whose directory was dropped, and the
+  recording `claude` launcher;
 - `tmp/`: the run's `TMPDIR`;
 - `settings.json`: the Claude Code settings of the run.
 
@@ -44,7 +45,10 @@ COMMIT_DATE = "2025-12-31T00:00:00Z"
 DEFAULT_SERVER_NAME = "transifex"
 # Tools the agent needs to keep even when their directory also holds a `tx`.
 KEEP_TOOLS = ("git", "python3", "node", "npm")
-TX_NAMES = ("tx", "tx.exe")
+# Tools the agent must never reach by a real binary: the Transifex CLI (a fake
+# takes its place) and Claude Code (the fake `claude` records what it is asked).
+HIDDEN_NAMES = ("tx", "tx.exe", "claude")
+FAKE_CLAUDE = Path(__file__).resolve().parent / "fakes" / "claude_cli.py"
 LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 DENIED_TOOLS = ["WebFetch", "WebSearch"]
 
@@ -143,13 +147,13 @@ def _is_executable(directory: str, name: str) -> bool:
 
 
 def _filtered_path(original: str) -> Tuple[List[str], List[str]]:
-    """The directories of `original` without an executable `tx`, and those with."""
+    """The directories of `original` without a hidden tool, and those with one."""
     kept: List[str] = []
     dropped: List[str] = []
     for directory in original.split(os.pathsep):
         if not directory:
             continue
-        if any(_is_executable(directory, name) for name in TX_NAMES):
+        if any(_is_executable(directory, name) for name in HIDDEN_NAMES):
             dropped.append(directory)
         else:
             kept.append(directory)
@@ -178,7 +182,7 @@ def _link_other_tools(dropped: List[str], bin_dir: Path, original: str) -> None:
         except OSError:
             continue
         for name in names:
-            if name in TX_NAMES or not _is_executable(directory, name):
+            if name in HIDDEN_NAMES or not _is_executable(directory, name):
                 continue
             found = shutil.which(name, path=original)
             if found is not None and os.path.dirname(found) == directory:
@@ -191,6 +195,18 @@ def _link_kept_tools(original: str, kept: List[str], bin_dir: Path) -> None:
         if found is None or str(Path(found).parent) in kept:
             continue
         _link(found, bin_dir, name)
+
+
+def _write_fake_claude(bin_dir: Path) -> None:
+    """Put the recording `claude` first on the run's PATH, over any real one."""
+    if paths.IS_WINDOWS:
+        return  # no launcher: sessions run only on macOS and Linux
+    launcher = bin_dir / "claude"
+    launcher.unlink(missing_ok=True)  # a link to a real binary: not its target
+    # -I: no PYTHON* variables, nothing from the working folder; -B: no .pyc in the repo
+    command = shlex.join([sys.executable, "-I", "-B", str(FAKE_CLAUDE)])
+    launcher.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
+    launcher.chmod(0o755)
 
 
 def _environment(
@@ -211,6 +227,7 @@ def _environment(
     # `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` stays unset: on the pinned version it
     # forces the permission mode back to default, and on Linux it makes Claude
     # Code create empty stub files (`package.json`, `.env*`, ...) in the repo
+    _write_fake_claude(bin_dir)
     env = {
         "HOME": str(home),
         "CLAUDE_CONFIG_DIR": str(home / ".claude"),

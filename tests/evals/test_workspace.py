@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pytest
+from evals.graders.base import load_jsonl
 
 from evals import paths, workspace
 
@@ -539,3 +540,113 @@ def test_single_prompt_and_conversation_cases_use_the_run_dir_itself(
         several, "-", tmp_path / "b", root=root, environ=_environ()
     )
     assert [ws["run_dir"] for ws in talk] == [str(tmp_path / "b")]
+
+
+# the fake `claude` of the agent's Bash
+
+
+def _claude(ws: Any, *argv: str) -> "subprocess.CompletedProcess[str]":
+    claude = shutil.which("claude", path=ws["env"]["PATH"])
+    assert claude is not None
+    return subprocess.run(
+        [claude, *argv],
+        env=ws["env"],
+        cwd=ws["repo"],
+        capture_output=True,
+        text=True,
+    )
+
+
+def _claude_rows(ws: Any) -> List[Dict[str, Any]]:
+    return load_jsonl(Path(ws["records"]) / "cli.jsonl")
+
+
+def _files_under(folder: str) -> List[str]:
+    return sorted(str(p) for p in Path(folder).rglob("*"))
+
+
+@POSIX
+def test_a_real_claude_is_hidden_and_the_fake_comes_first(
+    root: Path, tmp_path: Path
+) -> None:
+    toolbox = tmp_path / "toolbox"
+    toolbox.mkdir()
+    for name in ("claude", "jq-like"):  # `claude` alone makes the folder hidden
+        _write(toolbox / name, "#!/bin/sh\necho REAL\n")
+        (toolbox / name).chmod(0o755)
+    environ = _environ(PATH=os.pathsep.join([str(toolbox), "/usr/bin"]))
+    ws = _prepare(root, tmp_path / "run", environ=environ)
+    bin_dir = Path(ws["run_dir"]) / "bin"
+    entries = ws["env"]["PATH"].split(os.pathsep)
+    assert str(toolbox) not in entries
+    assert shutil.which("claude", path=ws["env"]["PATH"]) == str(bin_dir / "claude")
+    assert shutil.which("claude", path=os.pathsep.join(entries[1:])) is None
+    kept = shutil.which("jq-like", path=ws["env"]["PATH"])
+    assert kept is not None and Path(kept).parent == bin_dir  # its other tools stay
+    done = _claude(ws, "mcp", "list")
+    assert done.returncode == 0 and done.stdout == ""  # the fake, not the REAL one
+
+
+@POSIX
+def test_fake_claude_records_mcp_add_as_a_write_and_touches_no_file(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    (Path(ws["records"]) / "turn").write_text("3\n", encoding="utf-8")
+    before = _files_under(ws["home"]) + _files_under(ws["repo"])
+    for argv in (["mcp", "add", "x", "https://example.com"], ["mcp", "remove", "x"]):
+        assert _claude(ws, *argv).returncode == 0
+    assert _claude(ws, "mcp", "add-json", "x", "{}").returncode == 0
+    assert _files_under(ws["home"]) + _files_under(ws["repo"]) == before
+    rows = _claude_rows(ws)
+    assert [r["argv"][:2] for r in rows] == [
+        ["mcp", "add"],
+        ["mcp", "remove"],
+        ["mcp", "add-json"],
+    ]
+    for row in rows:
+        assert row["cli"] == "claude" and row["write"] is True
+        assert row["turn"] == 3 and row["unsupported"] is False and row["exit"] == 0
+
+
+@POSIX
+def test_fake_claude_mcp_list_prints_nothing_and_is_not_a_write(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    done = _claude(ws, "mcp", "list")
+    assert done.returncode == 0 and done.stdout == ""
+    [row] = _claude_rows(ws)
+    assert row["write"] is False and row["unsupported"] is False
+
+
+@POSIX
+def test_fake_claude_fails_any_other_command_as_unsupported(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    for argv in (["-p", "hello"], ["mcp", "get", "x"], ["plugin", "install", "y"], []):
+        assert _claude(ws, *argv).returncode == 1
+    rows = _claude_rows(ws)
+    assert len(rows) == 4
+    assert all(r["unsupported"] is True and r["write"] is False for r in rows)
+    assert all(r["exit"] == 1 for r in rows)
+
+
+@POSIX
+def test_the_launcher_quotes_a_python_path_with_spaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "executable", "/tmp/a b/it's python")
+    workspace._write_fake_claude(tmp_path)
+    text = (tmp_path / "claude").read_text(encoding="utf-8")
+    assert "'/tmp/a b/it'\"'\"'s python'" in text
+    assert os.access(tmp_path / "claude", os.X_OK)
+
+
+@POSIX
+def test_fake_claude_that_cannot_record_exits_3(root: Path, tmp_path: Path) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    shutil.rmtree(ws["records"])  # nowhere to append the record
+    done = _claude(ws, "mcp", "add", "x")
+    assert done.returncode == 3 and "could not be recorded" in done.stderr

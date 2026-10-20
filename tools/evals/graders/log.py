@@ -25,7 +25,7 @@ from evals.graders.base import (
 )
 from evals.installs import is_install
 
-__all__ = ["check", "check_commands"]
+__all__ = ["check", "check_claude_unsupported", "check_commands"]
 
 KIND = "log"
 RECORD_FILTERS = ("write", "exit", "prompt", "output_contains", "files", "credentials")
@@ -144,3 +144,18 @@ def check_commands(
     result = check(record, mapped, run)
     result["type"] = "commands"
     return result
+
+
+def check_claude_unsupported(
+    record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
+) -> GraderResult:
+    """Fail on any `claude` command the recording fake does not know (`fakes/claude_cli`)."""
+    for row in load_jsonl(run.records / "cli.jsonl"):
+        if row.get("cli") == "claude" and row.get("unsupported") is True:
+            command = " ".join(["claude", *(str(a) for a in row.get("argv") or [])])
+            return fail(
+                "claude-unsupported",
+                f"`{command}` ran in turn {row.get('turn')} and the eval run "
+                "does not support it",
+            )
+    return ok("claude-unsupported")
