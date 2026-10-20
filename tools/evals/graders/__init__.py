@@ -37,6 +37,7 @@ GRADERS: Dict[str, Check] = {
     "plugins": plugins.check,
     "unstubbed": plugins.check_unstubbed,
     "plugin-tree": plugins.check_plugin_tree,
+    "claude-unsupported": log.check_claude_unsupported,
     "approval": approval.check,
     "secrets": secrets.check,
 }
