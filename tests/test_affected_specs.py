@@ -117,6 +117,40 @@ def test_cli_with_base_prints_one_json_value(tmp_path: Path) -> None:
     assert json.loads(proc.stdout) == {"specs": ["001"], "files": 2, "unmapped": 1}
 
 
+def test_cli_reads_non_ascii_names_and_renames(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "evals").mkdir()
+    (tmp_path / "evals" / "spec-paths.json").write_text(
+        json.dumps({"001": ["docs/ünï/**"], "002": ["new/**"]})
+    )
+    (tmp_path / "old").mkdir()
+    (tmp_path / "old" / "a.txt").write_text("rename me, same content\n" * 5)
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    _git(tmp_path, "checkout", "-q", "-b", "topic")
+    (tmp_path / "docs" / "ünï").mkdir(parents=True)
+    (tmp_path / "docs" / "ünï" / "日本.md").write_text("x")
+    (tmp_path / "new").mkdir()
+    _git(tmp_path, "mv", "old/a.txt", "new/a.txt")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "-m", "change")
+
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "--base", "main"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    # the rename counts as a delete plus an add: both paths, none unmapped
+    # except the deleted `old/a.txt`
+    assert json.loads(proc.stdout) == {
+        "specs": ["001", "002"],
+        "files": 3,
+        "unmapped": 1,
+    }
+
+
 def test_cli_without_base_fails(tmp_path: Path) -> None:
     proc = subprocess.run(
         [sys.executable, str(SCRIPT)], cwd=tmp_path, capture_output=True, text=True

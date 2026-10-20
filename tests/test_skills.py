@@ -149,6 +149,35 @@ def test_reference_link_to_other_file_passes(tmp_path: Path) -> None:
     assert _findings(root) == []
 
 
+def test_reference_style_link_to_a_file_outside_the_plugin_is_found(
+    tmp_path: Path,
+) -> None:
+    body = "## Rules\n\nSee [t][ref].\n\n[ref]: ../../../x.md\n"
+    root = _plugin(tmp_path, _skill_text(body=body))
+    (root.parent / "x.md").write_text("x\n")
+    found = _only(_findings(root), "link-unresolved")
+    assert found["line"] == 9  # 4 frontmatter lines, definition on body line 5
+
+
+def test_reference_style_definition_in_a_fence_is_ignored(tmp_path: Path) -> None:
+    body = "## Rules\n\n```\n[ref]: nowhere.md\n```\n"
+    root = _plugin(tmp_path, _skill_text(body=body))
+    assert _findings(root) == []
+
+
+def test_reference_file_with_bad_frontmatter_is_still_scanned(tmp_path: Path) -> None:
+    root = _plugin(tmp_path)
+    refs = root / "skills" / "sync" / "references"
+    _write(refs / "a.md", "---\nname: [unclosed\n---\nSee [b](b.md).\n")
+    _write(refs / "b.md", "# B\n")
+    _write(refs / "c.md", "---\nnever closed\nSee [b](b.md).\n")
+    hits = [f for f in _findings(root) if f["rule"] == "reference-links-reference"]
+    assert sorted(f["path"] for f in hits) == [
+        "plugin/skills/sync/references/a.md",
+        "plugin/skills/sync/references/c.md",
+    ]
+
+
 def test_description_empty(tmp_path: Path) -> None:
     root = _plugin(tmp_path, _skill_text(description="'   '"))
     found = _only(_findings(root), "description-empty")

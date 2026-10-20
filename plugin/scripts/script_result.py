@@ -16,6 +16,7 @@ import traceback
 from typing import Any, Callable, Dict, NoReturn, Optional
 
 MAX_BYTES = 4096
+_printed = False
 
 
 def _dumps(value: Any) -> str:
@@ -29,6 +30,8 @@ def _print(value: Any) -> None:
         reconfigure(encoding="utf-8", newline="\n")
     sys.stdout.write(_dumps(value) + "\n")
     sys.stdout.flush()
+    global _printed
+    _printed = True
 
 
 def ok(
@@ -36,10 +39,13 @@ def ok(
     counts: Optional[Dict[str, int]] = None,
     overflow_dir: Optional[str] = None,
 ) -> NoReturn:
-    """Print `value` and exit 0; over 4096 bytes, write it to a file and print its path."""
+    """Print `value` and exit 0; over 4096 bytes, write it to a file and print its path.
+
+    The limit counts the line with its newline: the output is at most 4096 bytes.
+    """
     text = _dumps(value)
     size = len(text.encode("utf-8"))
-    if size <= MAX_BYTES:
+    if size + 1 <= MAX_BYTES:
         _print(value)
     else:
         fd, path = tempfile.mkstemp(suffix=".json", dir=overflow_dir)
@@ -59,11 +65,19 @@ def run(main: Callable[[], Any]) -> None:
     """Run `main`; an uncaught exception becomes `fail`.
 
     The result holds only the exception class name and the file name (no
-    folder) and line where it was raised. Never `str(exc)` or a traceback: a
+    folder) and line where it was raised. An exit with a non-zero code that
+    `ok` and `fail` did not print becomes `fail("usage")`. Never `str(exc)` or a traceback: a
     message can carry file content or a token.
     """
+    global _printed
+    _printed = False
     try:
         main()
+    except SystemExit as exc:
+        if exc.code in (0, None) or _printed:
+            raise
+        # an exit nobody printed for, such as an argument parser's usage error
+        fail("usage")
     except Exception as exc:
         details: Dict[str, Any] = {}
         frames = traceback.extract_tb(exc.__traceback__)

@@ -19,6 +19,8 @@ _LINK = re.compile(
     r"!?\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]*)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
 )
 
+_REF_DEFINITION = re.compile(r"^ {0,3}\[[^\]]+\]:[ \t]*(\S+)")
+
 
 class Link(NamedTuple):
     line: int
@@ -80,12 +82,18 @@ def _lines_outside_fences(body: str) -> Iterator[Tuple[int, str]]:
 
 
 def find_links(body: str) -> List[Link]:
-    """Markdown links and images outside code fences and inline code."""
+    """Markdown links, images and reference definitions outside code fences and inline code."""
     found: List[Link] = []
     for number, line in _lines_outside_fences(body):
         stripped = _INLINE_CODE.sub(lambda m: " " * len(m.group(0)), line)
         for match in _LINK.finditer(stripped):
             target = match.group(1)
+            if target.startswith("<") and target.endswith(">"):
+                target = target[1:-1]
+            found.append(Link(number, target))
+        definition = _REF_DEFINITION.match(stripped)
+        if definition:
+            target = definition.group(1)
             if target.startswith("<") and target.endswith(">"):
                 target = target[1:-1]
             found.append(Link(number, target))

@@ -125,3 +125,15 @@ def test_unclosed_fence_hides_the_rest() -> None:
 def test_closing_fence_must_use_the_same_character() -> None:
     body = "```\n~~~\n## Rules\n```\n## After\n"
     assert [h.text for h in find_h2_headings(body)] == ["After"]
+
+
+def test_finds_reference_style_definitions() -> None:
+    body = 'See [t][ref].\n\n[ref]: ../x.md\n   [two]: <y.md> "title"\n'
+    assert [(link.line, link.target) for link in find_links(body)] == [
+        (3, "../x.md"),
+        (4, "y.md"),
+    ]
+
+
+def test_reference_definition_indented_four_spaces_is_code() -> None:
+    assert find_links("    [ref]: x.md\n") == []

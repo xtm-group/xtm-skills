@@ -2,48 +2,43 @@
 
 Dev tooling; never shipped. `affected_specs(files, spec_map)` returns
 `{"specs": [...], "files": <count>, "unmapped": <count>}`. The CLI takes
-`--base <ref>`, runs `git diff --name-only <ref>...HEAD`, reads
+`--base <ref>`, runs `git diff -z --no-renames --name-only <ref>...HEAD`, reads
 `evals/spec-paths.json` and prints that value as one compact JSON line.
 
 Globs: `*` matches within one path segment, `**` matches any number of
-segments (also none). `fnmatch` is not used because its `*` crosses `/`.
+segments (also none). Every other character matches itself: `?` and `[` are
+not wildcards. Backslashes are read as `/`.
 """
 
 from __future__ import annotations
 
-import fnmatch
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 
-def _norm(path: str) -> List[str]:
-    return [part for part in path.replace("\\", "/").split("/") if part != ""]
-
-
-def _segment_match(pattern: str, segment: str) -> bool:
-    # `*` inside one segment never sees a `/`, so fnmatch is safe here.
-    # `[` is escaped so the only wildcards are `*` and `?`-free literals.
-    escaped = pattern.replace("[", "[[]").replace("?", "[?]")
-    return fnmatch.fnmatchcase(segment, escaped)
-
-
-def _match(pattern: Sequence[str], parts: Sequence[str]) -> bool:
-    if not pattern:
-        return not parts
-    head = pattern[0]
-    if head == "**":
-        return any(_match(pattern[1:], parts[i:]) for i in range(len(parts) + 1))
-    if not parts:
-        return False
-    return _segment_match(head, parts[0]) and _match(pattern[1:], parts[1:])
+def _regex(pattern: str) -> "re.Pattern[str]":
+    """Translate a glob into a regex over a path with `/` after every segment."""
+    parts = [p for p in pattern.replace("\\", "/").split("/") if p != ""]
+    out = []
+    for part in parts:
+        if part == "**":
+            out.append(r"(?:[^/]+/)*")
+        else:
+            out.append(
+                "[^/]*".join(re.escape(piece) for piece in part.split("*")) + "/"
+            )
+    return re.compile("".join(out))
 
 
 def glob_match(pattern: str, path: str) -> bool:
     """True when `path` matches `pattern`; both accept `\\` or `/`."""
-    return _match(_norm(pattern), _norm(path))
+    parts = [p for p in path.replace("\\", "/").split("/") if p != ""]
+    text = "".join(f"{p}/" for p in parts)
+    return _regex(pattern).fullmatch(text) is not None
 
 
 def affected_specs(
@@ -66,13 +61,12 @@ def affected_specs(
 
 def _changed_files(base: str) -> List[str]:
     proc = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}...HEAD"],
+        ["git", "diff", "-z", "--no-renames", "--name-only", f"{base}...HEAD"],
         capture_output=True,
-        text=True,
-        encoding="utf-8",
         check=True,
     )
-    return [line for line in proc.stdout.splitlines() if line.strip()]
+    names = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    return [name for name in names if name]
 
 
 def main(argv: Optional[List[str]] = None) -> int:

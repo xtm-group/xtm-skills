@@ -135,11 +135,14 @@ def check_skills(root: Path) -> Dict[str, Any]:
         if references.is_dir():
             for ref in sorted(references.glob("*.md")):
                 try:
-                    _, ref_body, ref_offset = split_frontmatter(
-                        ref.read_text(encoding="utf-8")
-                    )
-                except (OSError, ValueError):
+                    ref_text = ref.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
                     continue
+                try:
+                    _, ref_body, ref_offset = split_frontmatter(ref_text)
+                except ValueError:
+                    # unreadable frontmatter counts as none: scan the whole text
+                    ref_body, ref_offset = ref_text, 0
                 for link in find_links(ref_body):
                     found = _resolve(root, ref, link.target)
                     if (

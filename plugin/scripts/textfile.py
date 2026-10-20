@@ -12,7 +12,7 @@ import codecs
 import os
 import re
 from pathlib import Path, PurePath
-from typing import Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple, Union
 
 _BOM = codecs.BOM_UTF8
 _PO_CHARSET = re.compile(rb"charset=([A-Za-z0-9_.:\-]+)", re.IGNORECASE)
@@ -61,9 +61,13 @@ def _usable_encoding(name: Optional[str]) -> str:
     if not name or name.upper() == "CHARSET":
         return "utf-8"
     try:
-        return codecs.lookup(name).name
+        info = codecs.lookup(name)
     except LookupError:
         return "utf-8"
+    # rot13, hex, bz2 and the like are codecs but not text encodings
+    if not getattr(info, "_is_text_encoding", True):
+        return "utf-8"
+    return info.name
 
 
 def read_text(
@@ -89,10 +93,75 @@ def read_text(
     except UnicodeDecodeError as exc:
         line = data.count(b"\n", 0, exc.start) + 1
         raise TextDecodeError(file_path.name, line, encoding) from None
+    except (LookupError, UnicodeError):
+        raise TextDecodeError(file_path.name, 1, encoding) from None
 
 
 def _is_git(part: str) -> bool:
-    return part.casefold() == ".git"
+    # Windows drops trailing dots and spaces, so `.git.` is the `.git` folder
+    return part.rstrip(". ").casefold() == ".git"
+
+
+_MAX_HOPS = 40
+_EXTENDED_PREFIX = "\\\\?\\"
+_EXTENDED_UNC = "\\\\?\\UNC\\"
+
+
+def _check_chain(link: str) -> None:
+    """Raise `RuntimeError` when a symlink chain loops or is longer than `_MAX_HOPS`.
+
+    Only detects a cycle or an over-long chain, the same way on every platform
+    and Python version; the result says nothing about where the chain ends.
+    """
+    seen = set()
+    current = link
+    for _ in range(_MAX_HOPS):
+        if not os.path.islink(current):
+            return
+        key = os.path.normcase(current)
+        if key in seen:
+            raise RuntimeError("symlink loop")
+        seen.add(key)
+        target = os.readlink(current)
+        current = os.path.normpath(os.path.join(os.path.dirname(current), target))
+    raise RuntimeError("symlink chain too long")
+
+
+def _plain(path: str) -> str:
+    """Drop a Windows extended-length prefix (`\\\\?\\C:\\x`, `\\\\?\\UNC\\h\\s`)."""
+    if path.startswith(_EXTENDED_UNC):
+        return "\\\\" + path[len(_EXTENDED_UNC) :]
+    if path.startswith(_EXTENDED_PREFIX):
+        return path[len(_EXTENDED_PREFIX) :]
+    return path
+
+
+def _parts_under(root: str, target: str, pathmod: Any = os.path) -> Optional[List[str]]:
+    """Return the components of `target` below `root`, or None when not under it.
+
+    Both arguments must come from the same `realpath` call style. They are
+    compared with `normcase` and a whole-component prefix test; paths on
+    different drives are not under the root. `pathmod` is `os.path` unless a
+    test models another platform.
+    """
+    root = _plain(root)
+    target = _plain(target)
+    try:
+        if pathmod.commonpath(
+            [pathmod.normcase(root), pathmod.normcase(target)]
+        ) != pathmod.normcase(root):
+            return None
+    except ValueError:
+        return None
+    rest = target[len(root) :]
+    seps = {pathmod.sep, pathmod.altsep} - {None}
+    parts = [""]
+    for char in rest:
+        if char in seps:
+            parts.append("")
+        else:
+            parts[-1] += char
+    return [part for part in parts if part]
 
 
 def guard_path(
@@ -106,10 +175,13 @@ def guard_path(
     (`symlink-outside`). A `\\` in a path with no `/` is read as a separator.
     A missing path is accepted.
     """
-    root = Path(repo).resolve()
+    root = Path(os.path.realpath(repo))
     text = str(candidate)
     if "\\" in text and "/" not in text:
         text = text.replace("\\", "/")
+    if not os.path.isabs(text) and os.path.splitdrive(text)[0]:
+        # a drive-relative path such as `C:x` resolves against another folder
+        raise PathRefused("outside-repo", "path names a drive")
     joined = text if os.path.isabs(text) else os.path.join(str(root), text)
     normal = os.path.normpath(joined)
     try:
@@ -119,6 +191,8 @@ def guard_path(
     parts = relative.parts
     if any(_is_git(part) for part in parts):
         raise PathRefused("inside-git", "path is inside a .git folder")
+    if any(":" in part for part in parts):
+        raise PathRefused("outside-repo", "path part holds a colon")
     current = root
     for index, part in enumerate(parts):
         current = current / part
@@ -128,13 +202,25 @@ def guard_path(
             raise PathRefused(
                 "symlinked-folder", "path goes through a symlinked folder"
             )
-        target = current.resolve()
         try:
-            inside = target.relative_to(root)
-        except ValueError:
-            raise PathRefused(
-                "symlink-outside", "symlink points outside the repo"
-            ) from None
-        if any(_is_git(p) for p in inside.parts):
+            _check_chain(str(current))
+            target = os.path.realpath(current)
+        except (RuntimeError, OSError):
+            raise PathRefused("symlink-outside", "symlink cannot be resolved") from None
+        inside = _parts_under(str(root), target)
+        if inside is None:
+            raise PathRefused("symlink-outside", "symlink points outside the repo")
+        if any(_is_git(p) for p in inside):
             raise PathRefused("inside-git", "symlink points into a .git folder")
+    # Last check: what the operating system resolves, such as a junction or a
+    # short name, must still be under the repo and outside `.git`.
+    try:
+        real = os.path.realpath(root / relative)
+    except (OSError, RuntimeError):
+        raise PathRefused("outside-repo", "path is outside the repo") from None
+    real_parts = _parts_under(str(root), real)
+    if real_parts is None:
+        raise PathRefused("outside-repo", "path is outside the repo")
+    if any(_is_git(part) for part in real_parts):
+        raise PathRefused("inside-git", "path is inside a .git folder")
     return root / relative

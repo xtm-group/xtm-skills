@@ -241,9 +241,25 @@ def test_stdlib_name_ignores_case_and_covers_removed_modules(tmp_path: Path) -> 
     ]
 
 
+def test_stdlib_name_matches_mixed_case_module_names(tmp_path: Path) -> None:
+    root = _good_plugin(tmp_path)
+    _write(root / "scripts" / "cProfile.py", "x = 1\n")
+    assert _hits(_findings(root), "stdlib-name") == ["plugin/scripts/cProfile.py"]
+
+
 @pytest.mark.parametrize(
     "name",
-    ["test_a.py", "a_test.py", "a.test.py", "a.spec.js", "conftest.py"],
+    [
+        "test_a.py",
+        "a_test.py",
+        "a.test.py",
+        "a.spec.js",
+        "conftest.py",
+        "Test_foo.py",
+        "Conftest.py",
+        "foo_TEST.py",
+        "a.Test.py",
+    ],
 )
 def test_marker_file_names(tmp_path: Path, name: str) -> None:
     root = _good_plugin(tmp_path)

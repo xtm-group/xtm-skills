@@ -369,6 +369,8 @@ STDLIB_NAMES: FrozenSet[str] = frozenset(
     }
 )
 
+_STDLIB_LOWER: FrozenSet[str] = frozenset(n.lower() for n in STDLIB_NAMES)
+
 _MARKER_SEGMENTS = frozenset(
     {
         "test",
@@ -386,6 +388,7 @@ _MARKER_SEGMENTS = frozenset(
 
 def _is_marker(name: str) -> bool:
     """Test-only marker: a segment name, `test_*`, `*_test.py`, `*.test.*`, `*.spec.*`."""
+    name = name.lower()
     if (
         name in _MARKER_SEGMENTS
         or name.startswith("test_")
@@ -499,7 +502,7 @@ def check_layout(root: Path) -> Dict[str, List[Dict[str, str]]]:
             if entry.name.endswith(".py"):
                 python_files.setdefault(entry.name.lower(), []).append(rel)
                 stem = entry.name[:-3]
-                if stem.lower() in STDLIB_NAMES:
+                if stem.lower() in _STDLIB_LOWER:
                     add("stdlib-name", rel, f"{stem} is a standard-library module name")
 
     walk(root, ())

@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import ntpath
 import os
 from pathlib import Path
 
 import pytest
 from checks.layout import check_layout
 from script_result import run
-from textfile import PathRefused, TextDecodeError, guard_path, read_text
+from textfile import (
+    PathRefused,
+    TextDecodeError,
+    _parts_under,
+    guard_path,
+    read_text,
+)
 
 PLUGIN = Path(__file__).resolve().parents[2] / "plugin"
 
@@ -126,6 +133,36 @@ def test_unknown_charset_reads_utf8(tmp_path: Path) -> None:
     assert encoding == "utf-8"
 
 
+@pytest.mark.parametrize("codec", ["rot13", "hex", "bz2"])
+def test_non_text_codec_reads_utf8(tmp_path: Path, codec: str) -> None:
+    body = f'<?xml version="1.0" encoding="{codec}"?>\n<r>café</r>\n'
+    path = _write(tmp_path, body.encode("utf-8"), "a.xml")
+    text, encoding = read_text(path, declared="xml")
+    assert "café" in text
+    assert encoding == "utf-8"
+
+
+@pytest.mark.parametrize("codec", ["rot13", "hex", "bz2"])
+def test_non_text_codec_bad_utf8_is_a_decode_error(tmp_path: Path, codec: str) -> None:
+    body = f'<?xml version="1.0" encoding="{codec}"?>\nsecret-token \xff\n'
+    path = _write(tmp_path, body.encode("latin-1"), "a.xml")
+    with pytest.raises(TextDecodeError) as info:
+        read_text(path, declared="xml")
+    assert info.value.file == "a.xml"
+    assert info.value.line == 2
+    assert "secret-token" not in str(info.value)
+
+
+def test_codec_that_cannot_decode_is_a_decode_error(tmp_path: Path) -> None:
+    body = '<?xml version="1.0" encoding="undefined"?>\nsecret-token\n'
+    path = _write(tmp_path, body.encode("utf-8"), "a.xml")
+    with pytest.raises(TextDecodeError) as info:
+        read_text(path, declared="xml")
+    assert info.value.file == "a.xml"
+    assert info.value.line == 1
+    assert "secret-token" not in str(info.value)
+
+
 def test_declared_without_declaration_reads_utf8(tmp_path: Path) -> None:
     path = _write(tmp_path, "<r>café</r>".encode("utf-8"), "a.xml")
     assert read_text(path, declared="xml")[1] == "utf-8"
@@ -216,6 +253,77 @@ def test_guard_accepts_symlink_to_file_inside_repo(tmp_path: Path) -> None:
     assert guard_path(tmp_path, "alias.txt") == tmp_path.resolve() / "alias.txt"
 
 
+def test_guard_refuses_a_symlink_loop(tmp_path: Path) -> None:
+    _symlink(tmp_path / "loop", tmp_path / "loop")
+    with pytest.raises(PathRefused) as info:
+        guard_path(tmp_path, "loop")
+    assert info.value.code == "symlink-outside"
+    assert str(tmp_path) not in str(info.value)
+
+
+def test_guard_refuses_a_symlink_chain_that_is_too_long(tmp_path: Path) -> None:
+    (tmp_path / "end.txt").write_text("x")
+    previous = tmp_path / "end.txt"
+    for number in range(45):
+        link = tmp_path / f"l{number}"
+        _symlink(link, previous)
+        previous = link
+    with pytest.raises(PathRefused) as info:
+        guard_path(tmp_path, previous.name)
+    assert info.value.code == "symlink-outside"
+
+
+def test_guard_refuses_a_two_link_loop(tmp_path: Path) -> None:
+    _symlink(tmp_path / "a", tmp_path / "b")
+    _symlink(tmp_path / "b", tmp_path / "a")
+    with pytest.raises(PathRefused) as info:
+        guard_path(tmp_path, "a")
+    assert info.value.code == "symlink-outside"
+
+
+def test_guard_accepts_a_dangling_symlink_inside_the_repo(tmp_path: Path) -> None:
+    _symlink(tmp_path / "dangling", tmp_path / "missing.txt")
+    assert guard_path(tmp_path, "dangling") == tmp_path.resolve() / "dangling"
+
+
+def test_guard_refuses_a_drive_relative_path_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Exercise the Windows rule on any platform: split drives the Windows way.
+    monkeypatch.setattr(os.path, "splitdrive", ntpath.splitdrive)
+    with pytest.raises(PathRefused) as info:
+        guard_path(tmp_path, "D:x")
+    assert info.value.code == "outside-repo"
+
+
+def test_guard_accepts_a_name_without_a_drive_when_splitting_the_windows_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os.path, "splitdrive", ntpath.splitdrive)
+    assert guard_path(tmp_path, "sub/a.txt") == tmp_path.resolve() / "sub" / "a.txt"
+
+
+def test_guard_accepts_an_absolute_path_inside_the_repo(tmp_path: Path) -> None:
+    inside = tmp_path / "sub" / "a.txt"
+    assert guard_path(tmp_path, str(inside)) == tmp_path.resolve() / "sub" / "a.txt"
+
+
+@pytest.mark.parametrize("name", [".git.", ".git ", ".GIT.. ", "sub/.git."])
+def test_guard_refuses_git_names_with_trailing_dots_or_spaces(
+    tmp_path: Path, name: str
+) -> None:
+    with pytest.raises(PathRefused) as info:
+        guard_path(tmp_path, name + "/config")
+    assert info.value.code == "inside-git"
+
+
+@pytest.mark.parametrize("name", ["a:b", "C:x", ".git::$INDEX_ALLOCATION", "a/b:c/d"])
+def test_guard_refuses_a_part_with_a_colon(tmp_path: Path, name: str) -> None:
+    with pytest.raises(PathRefused) as info:
+        guard_path(tmp_path, name)
+    assert info.value.code == "outside-repo"
+
+
 def test_guard_reads_no_file(tmp_path: Path) -> None:
     assert guard_path(tmp_path, "missing/none.txt").name == "none.txt"
 
@@ -231,3 +339,32 @@ def test_refusal_message_has_no_folder(tmp_path: Path) -> None:
 
 def test_check_layout_still_clean_on_plugin() -> None:
     assert check_layout(PLUGIN)["findings"] == []
+
+
+ROOT_WIN = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\repo"
+
+
+@pytest.mark.parametrize(
+    "target, expected",
+    [
+        (ROOT_WIN + "\\real.txt", ["real.txt"]),
+        (ROOT_WIN, []),
+        (ROOT_WIN + "\\.git\\config", [".git", "config"]),
+        (ROOT_WIN.lower() + "\\Sub\\a.txt", ["Sub", "a.txt"]),
+        (ROOT_WIN.replace("\\", "/") + "/sub/a.txt", ["sub", "a.txt"]),
+        ("\\\\?\\" + ROOT_WIN + "\\real.txt", ["real.txt"]),
+        (ROOT_WIN + "-other\\real.txt", None),
+        (ROOT_WIN[:-5] + "\\x.txt", None),
+        ("D:\\Users\\runneradmin\\AppData\\Local\\Temp\\repo\\a.txt", None),
+        ("\\\\host\\share\\repo\\a.txt", None),
+    ],
+)
+def test_parts_under_with_windows_paths(target: str, expected: object) -> None:
+    assert _parts_under(ROOT_WIN, target, ntpath) == expected
+
+
+def test_parts_under_accepts_an_extended_prefix_on_the_root() -> None:
+    root = "\\\\?\\" + ROOT_WIN
+    assert _parts_under(root, ROOT_WIN + "\\a.txt", ntpath) == ["a.txt"]
+    unc = "\\\\?\\UNC\\host\\share\\repo"
+    assert _parts_under(unc, "\\\\host\\share\\repo\\a", ntpath) == ["a"]

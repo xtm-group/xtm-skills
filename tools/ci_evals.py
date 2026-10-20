@@ -80,7 +80,10 @@ def _parse(args: List[str]) -> List[str]:
     if not specs and not sys.stdin.isatty():
         text = sys.stdin.read().strip()
         if text:
-            specs = [str(s) for s in json.loads(text).get("specs", [])]
+            data = json.loads(text)
+            if not isinstance(data, dict) or not isinstance(data.get("specs"), list):
+                raise ValueError("bad stdin")
+            specs = [str(s) for s in data["specs"]]
     return specs
 
 

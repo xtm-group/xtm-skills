@@ -143,3 +143,11 @@ def test_cli_missing_key_does_not_print_key(tmp_path: Path) -> None:
     assert proc.returncode == 1
     assert json.loads(proc.stdout.strip().splitlines()[-1])["status"] == "error"
     assert SECRET not in proc.stdout + proc.stderr
+
+
+def test_cli_rejects_stdin_json_without_a_specs_list(tmp_path: Path) -> None:
+    for text in ('{"error":"x"}', '{"specs":"001"}', "[]", '"001"'):
+        proc = _cli(tmp_path, [], text, {})
+        assert proc.returncode == 2, (text, proc.stdout, proc.stderr)
+        assert "usage" in proc.stderr
+        assert proc.stdout == ""

@@ -63,13 +63,23 @@ def test_ok_small_value_is_compact_json(capfd: pytest.CaptureFixture[str]) -> No
     assert out == '{"files":3,"names":["a","b"]}\n'
 
 
-def test_ok_at_limit_stays_inline(capfd: pytest.CaptureFixture[str]) -> None:
-    # '{"a":"' + x * n + '"}' is 8 + n bytes; make the JSON exactly 4096 bytes
-    value = {"a": "x" * (4096 - 8)}
-    code, out, _ = _run_in_process(lambda: ok(value), capfd)
+def test_ok_output_with_newline_is_at_most_4096_bytes(
+    capfd: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    # '{"a":"' + x * n + '"}' is 8 + n bytes of JSON; the line adds a newline
+    inline = {"a": "x" * (4095 - 8)}  # 4095 JSON bytes: 4096 with the newline
+    code, out, _ = _run_in_process(lambda: ok(inline), capfd)
     assert code == 0
-    assert len(out.encode("utf-8")) == 4096 + 1  # JSON plus one newline
-    assert json.loads(out) == value
+    assert len(out.encode("utf-8")) == 4096
+    assert json.loads(out) == inline
+
+    over = {"a": "x" * (4096 - 8)}  # 4096 JSON bytes: 4097 with the newline
+    code, out, _ = _run_in_process(lambda: ok(over, overflow_dir=str(tmp_path)), capfd)
+    assert code == 0
+    printed = json.loads(out)
+    assert set(printed) == {"file", "bytes", "counts"}
+    assert printed["bytes"] == 4096
+    assert len(out.encode("utf-8")) <= 4096
 
 
 def test_ok_non_ascii_is_utf8_whatever_the_console(tmp_path: Path) -> None:
@@ -222,6 +232,55 @@ def test_run_without_traceback_still_fails_cleanly(
     assert code == 1
     assert FAKE_SECRET not in out + err
     assert json.loads(out)["error"] == "ValueError"
+
+
+def test_run_turns_a_usage_exit_into_fail(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    import argparse
+
+    def main() -> None:
+        parser = argparse.ArgumentParser(prog="x")
+        parser.add_argument("path")
+        parser.parse_args([])
+
+    code, out, _ = _run_in_process(lambda: run(main), capfd)
+    assert code == 1
+    assert json.loads(out) == {"error": "usage"}
+    assert out.count("\n") == 1
+
+
+def test_run_usage_exit_in_child_is_valid_contract(tmp_path: Path) -> None:
+    body = (
+        "import argparse\n"
+        "def main():\n"
+        "    argparse.ArgumentParser(prog='x').parse_args(['--nope'])\n"
+        "\n"
+        "run(main)\n"
+    )
+    stdout, _, code = _child(tmp_path, body, {})
+    assert code == 1
+    assert json.loads(stdout) == {"error": "usage"}
+    assert check_script_output(stdout, code) == {"ok": True}
+
+
+def test_run_passes_through_exit_raised_by_fail(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    code, out, _ = _run_in_process(lambda: run(lambda: fail("boom", n=1)), capfd)
+    assert code == 1
+    assert json.loads(out) == {"error": "boom", "n": 1}
+    assert out.count("\n") == 1
+
+
+@pytest.mark.parametrize("value", [0, None])
+def test_run_passes_through_exit_zero_and_none(
+    value: Any, capfd: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as info:
+        run(lambda: sys.exit(value))
+    assert info.value.code == value
+    assert capfd.readouterr().out == ""
 
 
 # check_script_output accepts each result shape

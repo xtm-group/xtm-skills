@@ -4,9 +4,27 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any, Dict
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
+
+
+def parse_report(stdout: str) -> Dict[str, Any]:
+    try:
+        report = json.loads(stdout)
+    except json.JSONDecodeError:
+        pytest.fail(f"claude plugin validate did not print JSON:\n{stdout}")
+    assert isinstance(report, dict), f"unexpected report:\n{stdout}"
+    return report
+
+
+def test_parse_report_fails_on_non_json_output() -> None:
+    with pytest.raises(pytest.fail.Exception) as info:
+        parse_report("not json at all")
+    assert "not json at all" in str(info.value)
 
 
 def test_claude_plugin_validate_accepts_the_plugin() -> None:
@@ -24,8 +42,6 @@ def test_claude_plugin_validate_accepts_the_plugin() -> None:
     )
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, f"claude plugin validate failed:\n{output}"
-    try:
-        report = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        return
-    assert not (isinstance(report, dict) and report.get("errors")), output
+    report = parse_report(proc.stdout)
+    assert report.get("success") is True, output
+    assert report["manifest"]["errors"] == [], output
