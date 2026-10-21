@@ -1,8 +1,6 @@
 {
   "001": [
-    "plugin/.claude-plugin/**",
-    "plugin/skills/**",
-    "plugin/scripts/**",
+    "plugin/**",
     ".github/workflows/ci.yml",
     "tools/checks/**",
     "evals/fixtures/empty/**",
@@ -10,7 +8,11 @@
     "tools/run_evals.py",
     "tools/evals/**",
     "evals/harness.json",
-    "evals/stub-states/**"
+    "evals/stub-states/**",
+    "tools/affected_specs.py",
+    "uv.lock",
+    "pyproject.toml",
+    ".python-version"
   ],
   "002": [
     "tools/run_evals.py",

@@ -615,6 +615,29 @@ def test_a_session_stopped_by_the_run_cap_is_an_error_naming_it(repo: Path) -> N
     assert bad["status"] == "error" and "0.20 USD" in bad["reason"]
 
 
+@needs_sandbox
+def test_the_run_deadline_stops_the_sessions_and_the_report_is_still_written(
+    repo: Path,
+) -> None:
+    for number in (1, 2):
+        _put(repo / f"evals/cases/999/EV-999-0{number}.yaml", _case_yaml(number))
+    code, out = _main(
+        repo, ["--spec", "999", "--deadline-minutes", "0.0001"], _sessions(2)
+    )
+    data = _json(out)
+    assert code == 1
+    assert data["counts"]["pass"] == 0
+    assert _calls_made(repo.parent) == 0
+    assert (repo / data["report"]).is_file()
+    second = [row for row in data["not_passed"] if row["id"] == "EV-999-02"]
+    assert second and second[0]["reason"] == "run deadline reached"
+
+
+def test_a_bad_deadline_is_exit_2(repo: Path) -> None:
+    code, out = _main(repo, ["--deadline-minutes", "0"])
+    assert code == 2 and _json(out)["exit_code"] == 2
+
+
 def test_validation_problems_are_exit_2_and_nothing_runs(repo: Path) -> None:
     _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
     _put(repo / "evals/cases/999/EV-999-02.yaml", "id: EV-999-02\nspec: '999'\n")

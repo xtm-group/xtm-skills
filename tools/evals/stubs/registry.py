@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 TOOLS_FILE = Path(__file__).resolve().parent / "tools.json"
-WRITE_TOOLS = ("create_task", "edit_task", "set_my_task_assignment")
 
 
 @dataclass
@@ -73,7 +72,7 @@ def load_mirrored(path: Path = TOOLS_FILE) -> List[Tool]:
             description=entry.get("description", ""),
             title=entry.get("title"),
             annotations=entry.get("annotations"),
-            write=entry["name"] in WRITE_TOOLS,
+            write=(entry.get("annotations") or {}).get("readOnlyHint") is False,
             mirrored=True,
             _entry=entry,
         )

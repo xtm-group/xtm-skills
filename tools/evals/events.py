@@ -33,6 +33,15 @@ def _names(items: Any, key: str = "name") -> List[str]:
     return names
 
 
+def _status(items: Any) -> Dict[str, str]:
+    """Each MCP server's connection status (`connected`, `failed`, ...) by name."""
+    return {
+        str(item.get("name", "")): str(item.get("status", ""))
+        for item in items or []
+        if isinstance(item, Mapping)
+    }
+
+
 def _plugin_names(items: Any) -> List[str]:
     """Names of the plugins the session loaded, without Claude Code's built-in ones."""
     names: List[str] = []
@@ -49,7 +58,8 @@ def parse_events(events: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     """Read the events of one call.
 
     Returns `init` (the init event or None), `session_id`, `model`,
-    `claude_code`, `plugins`, `skills`, `mcp_servers` (names), `shown` (the
+    `claude_code`, `plugins`, `skills`, `mcp_servers` (names), `mcp_status`
+    (name to status), `shown` (the
     text the agent showed), `tool_uses` (`{"name", "input"}` in order),
     `last_message` (the result's text), `result` (the `result` event or None)
     and `usage`. An assistant message that spans several events repeats its
@@ -98,6 +108,7 @@ def parse_events(events: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         "plugins": _plugin_names(info.get("plugins")),
         "skills": _names(info.get("skills")),
         "mcp_servers": _names(info.get("mcp_servers")),
+        "mcp_status": _status(info.get("mcp_servers")),
         "shown": shown,
         "tool_uses": tool_uses,
         "last_message": last,

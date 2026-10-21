@@ -20,6 +20,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 import yaml
 
 from evals import stubstate
+from evals.graders.log import RECORD_FILTERS
+from evals.stubs.server import default_registry
 
 Problem = Dict[str, str]
 
@@ -46,25 +48,49 @@ REPLY_ONLY = ("when", "approves", "stub_change", "stub_set", "on_path")
 
 GRADER_TYPES = (
     "files",
-    "file_content",
     "stub_calls",
     "stub_state",
     "log",
     "commands",
-    "fake_native",
     "skills",
     "text",
     "plugins",
 )
+# The options each grader reads; anything else is a typo that the grader would
+# ignore, which can turn a check into a pass.
+GRADER_KEYS: Dict[str, Sequence[str]] = {
+    "files": ("none", "only", "exact"),
+    "stub_calls": (
+        "tool",
+        "turn",
+        "outcome",
+        "args",
+        "error_contains",
+        "made",
+        "count",
+    ),
+    "stub_state": ("query", "equals", "count", "contains", "absent"),
+    "log": ("log", "pattern", "install", "turn", "made", "count", *RECORD_FILTERS),
+    "commands": (
+        "source",
+        "pattern",
+        "install",
+        "turn",
+        "made",
+        "count",
+        *RECORD_FILTERS,
+    ),
+    "skills": ("first", "order", "not_started"),
+    "text": ("turn", "contains", "not_contains", "matches"),
+    "plugins": ("loaded", "only"),
+}
 # Graders that decide on the state after the run; `text` only judges the answer.
 STATE_GRADERS = (
     "files",
-    "file_content",
     "stub_calls",
     "stub_state",
     "log",
     "commands",
-    "fake_native",
     "skills",
 )
 
@@ -200,6 +226,13 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
         shown = kind if isinstance(kind, str) else _kind(kind)
         chk.add(f"{field}.type", f"unknown grader type {shown}")
         return
+    for key in grader:
+        if key != "type" and key not in GRADER_KEYS[kind]:
+            chk.add(f"{field}.{key}", f"unknown option for a {kind} grader")
+    if kind == "stub_calls":
+        tool = grader.get("tool")
+        if not isinstance(tool, str) or default_registry().get(tool) is None:
+            chk.add(f"{field}.tool", f"{tool!r} is not a registered stub tool")
     if kind == "files":
         _check_files_grader(chk, grader, field)
 
@@ -302,8 +335,8 @@ def _check_developer(chk: _Checker, case: Mapping[str, Any]) -> None:
         if not _has_state(case_types):
             chk.add(
                 "graders",
-                "no grader on state (files, file_content, stub_calls, stub_state, log, "
-                "commands, fake_native or skills): the case would be graded only on the text shown",
+                "no grader on state (files, stub_calls, stub_state, log, commands or "
+                "skills): the case would be graded only on the text shown",
             )
 
 
@@ -432,6 +465,10 @@ def _normalize(data: Dict[str, Any], file: str) -> Dict[str, Any]:
     return case
 
 
+def _as_list(value: Any) -> List[Any]:
+    return list(value) if isinstance(value, list) else [value]
+
+
 def _case_files(root: Path, specs: Sequence[str]) -> List[Path]:
     base = root / "evals" / "cases"
     if not base.is_dir():
@@ -543,6 +580,17 @@ def load(selection: Mapping[str, Any], root: Optional[Path] = None) -> Dict[str,
             problems.append(
                 {"file": "", "field": "ids", "message": f"no case has the id {value}"}
             )
+    for key, field in (("frs", "frs"), ("stories", "stories")):
+        for value in selection.get(key) or []:
+            spec, _, item = value.partition(":")
+            listed = "frs" if key == "frs" else "user_story"
+            if not any(
+                case["spec"] == spec and item in _as_list(case[listed])
+                for case in parsed
+            ):
+                problems.append(
+                    {"file": "", "field": field, "message": f"no case lists {value}"}
+                )
     for spec in specs:
         if not any(case["spec"] == spec for case in parsed) and not any(
             p["file"].startswith(f"evals/cases/{spec}/") for p in problems

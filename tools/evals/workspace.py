@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import secrets as _secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,8 @@ __all__ = ["HarnessError", "prepare", "prepare_each"]
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = Path(__file__).resolve().parent / "stubs" / "server.py"
+GUARD = Path(__file__).resolve().parent / "guard.py"
+FILE_TOOLS = "Write|Edit|MultiEdit|NotebookEdit"
 
 COMMIT_DATE = "2025-12-31T00:00:00Z"
 DEFAULT_SERVER_NAME = "transifex"
@@ -163,15 +166,22 @@ def _link(found: str, bin_dir: Path, name: str) -> None:
         shutil.copy2(found, link)
 
 
-def _link_other_tools(dropped: List[str], bin_dir: Path) -> None:
-    """Keep the other tools of a directory dropped for holding `tx`."""
+def _link_other_tools(dropped: List[str], bin_dir: Path, original: str) -> None:
+    """Keep the other tools of a directory dropped for holding `tx`.
+
+    A name is linked only when the engineer's own PATH resolves it into that
+    directory, so an earlier entry (an nvm `node`) is not shadowed by a later
+    one (Homebrew's)."""
     for directory in dropped:
         try:
             names = sorted(os.listdir(directory))
         except OSError:
             continue
         for name in names:
-            if name not in TX_NAMES and _is_executable(directory, name):
+            if name in TX_NAMES or not _is_executable(directory, name):
+                continue
+            found = shutil.which(name, path=original)
+            if found is not None and os.path.dirname(found) == directory:
                 _link(os.path.join(directory, name), bin_dir, name)
 
 
@@ -196,14 +206,20 @@ def _environment(
     bin_dir.mkdir(parents=True, exist_ok=True)
     original = environ.get("PATH", "")
     kept, dropped = _filtered_path(original)
-    _link_other_tools(dropped, bin_dir)
+    _link_other_tools(dropped, bin_dir, original)
     _link_kept_tools(original, kept, bin_dir)
+    # `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` stays unset: on the pinned version it
+    # forces the permission mode back to default, and on Linux it makes Claude
+    # Code create empty stub files (`package.json`, `.env*`, ...) in the repo
     env = {
         "HOME": str(home),
         "CLAUDE_CONFIG_DIR": str(home / ".claude"),
         "PATH": os.pathsep.join([str(bin_dir), *extra_bin, *kept]),
         "LANG": LOCALE,
         "TMPDIR": str(tmpdir),
+        # the sandbox sets its own TMPDIR from this, else `/tmp/claude-<uid>`,
+        # a folder shared by every run and never snapshotted or redacted
+        "CLAUDE_CODE_TMPDIR": str(tmpdir),
         "TXEVAL_RECORDS": str(records),
         "DISABLE_AUTOUPDATER": "1",
     }
@@ -293,9 +309,20 @@ def _check_no_url(copy: Path, name: str) -> None:
         raise HarnessError(f"test-only plugin {name} has a url MCP entry")
 
 
-def _settings(records: Path, tmpdir: Path) -> Dict[str, Any]:
+def _settings(repo: Path, records: Path, tmpdir: Path) -> Dict[str, Any]:
+    guard = shlex.join(
+        [sys.executable, str(GUARD), str(repo), str(records), str(tmpdir)]
+    )
     return {
         "permissions": {"deny": list(DENIED_TOOLS)},
+        "hooks": {
+            "PreToolUse": [
+                {
+                    "matcher": FILE_TOOLS,
+                    "hooks": [{"type": "command", "command": guard}],
+                }
+            ]
+        },
         "sandbox": {
             "enabled": True,
             "failIfUnavailable": True,
@@ -377,7 +404,7 @@ def prepare(
 
     settings = run_dir / "settings.json"
     settings.write_text(
-        json.dumps(_settings(records, tmpdir), indent=2), encoding="utf-8"
+        json.dumps(_settings(repo, records, tmpdir), indent=2), encoding="utf-8"
     )
 
     return {

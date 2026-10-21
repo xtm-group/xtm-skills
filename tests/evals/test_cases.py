@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
-from evals import cases
+from evals import cases, graders
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "evals" / "cases"
@@ -83,6 +83,12 @@ BAD: List[Tuple[str, str]] = [
     ("single-turn-on-path", "developer[1].on_path"),
     ("single-turn-stub-change", "developer[1].stub_change"),
     ("single-turn-prompt-no-state", "developer[1].graders"),
+    ("grader-file-content", "graders[0].type"),
+    ("grader-fake-native", "graders[0].type"),
+    ("grader-typo-key", "graders[0].not_startd"),
+    ("stub-calls-typo-tool", "graders[0].tool"),
+    ("stub-calls-unknown-key", "graders[0].arg"),
+    ("stub-calls-no-tool", "graders[0].tool"),
 ]
 
 
@@ -245,6 +251,22 @@ def test_malformed_fr_or_story_selector_is_a_problem(tmp_path: Path) -> None:
     assert any(
         p["field"] == "stories" for p in _load(root, stories=["US-1"])["problems"]
     )
+
+
+def test_fr_or_story_that_selects_no_case_is_a_problem(tmp_path: Path) -> None:
+    root = _selection_root(tmp_path)
+    fr = _load(root, frs=["001:FR-9"])
+    assert any(
+        p["field"] == "frs" and "001:FR-9" in p["message"] for p in fr["problems"]
+    )
+    story = _load(root, stories=["001:US-9"])
+    assert any(p["field"] == "stories" for p in story["problems"])
+    assert _load(root, frs=["002:FR-1"])["problems"] == []
+
+
+def test_every_grader_type_the_validator_accepts_has_a_grader() -> None:
+    assert set(cases.GRADER_TYPES) <= set(graders.GRADERS)
+    assert set(cases.GRADER_KEYS) <= set(cases.GRADER_TYPES)
 
 
 def test_spec_with_no_cases_is_a_warning(tmp_path: Path) -> None:
