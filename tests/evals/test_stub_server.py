@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 import pytest
-from evals.stubs import errors, registry, transifex_read
+from evals.stubs import errors, registry, server, transifex_read
 
 from evals import stubstate
 
@@ -659,11 +659,27 @@ def test_every_read_handler_rejects_a_bad_connection(
     for name in HANDLED:
         result = stub.call(name, arguments)
         assert result["isError"] is True
-        assert _text(result) == "Invalid or missing token"
+        assert _text(result) == f"Error calling tool '{name}'"
     assert {line["outcome"] for line in stub.log_lines()} == {"error"}
 
 
-def test_unauthorized_text_does_not_hide_unstubbed_tools(make_stub: Any) -> None:
+def test_tool_list_is_empty_until_signed_in(make_stub: Any) -> None:
+    stub = make_stub()
+    _set_connection(stub, authorized=False)
+    assert stub.send("tools/list")["result"]["tools"] == []
+    _set_connection(stub, authorized=True, token_valid=False)
+    assert stub.send("tools/list")["result"]["tools"]
+
+
+def test_an_unreachable_state_stops_the_server_at_start(tmp_path: Path) -> None:
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"connection": {"reachable": False}}), encoding="utf-8")
+    code = server.main(["--state", str(state), "--log", str(tmp_path / "log")])
+    assert code == 1
+    assert not (tmp_path / "log").exists()
+
+
+def test_a_bad_connection_does_not_hide_unstubbed_tools(make_stub: Any) -> None:
     stub = make_stub()
     _set_connection(stub, authorized=False)
     result = stub.call("get_task", {})
@@ -691,7 +707,6 @@ def test_an_error_object_is_logged_as_the_object_and_plain_text_as_text(
 
 
 def test_error_texts() -> None:
-    assert errors.UNAUTHORIZED == "Invalid or missing token"
     assert errors.masked("get_project") == "Error calling tool 'get_project'"
     assert errors.unstubbed("x") == "No stub for tool x"
 

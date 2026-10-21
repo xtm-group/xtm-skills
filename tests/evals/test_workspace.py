@@ -363,15 +363,28 @@ def test_mcp_entry_is_rewritten_to_the_stub_with_no_url(
     assert "--http-port" not in args
 
 
-def test_mcp_entry_without_a_plugin_file_is_a_transifex_stub(
+@pytest.mark.parametrize("configured", [True, False])
+def test_a_missing_mcp_declaration_is_a_harness_error(
+    root: Path, tmp_path: Path, configured: bool
+) -> None:
+    (root / "plugin" / ".mcp.json").unlink()
+    case = _case(
+        stub_state={
+            "base": "empty",
+            "patch": {"connection": {"configured": configured}},
+        }
+    )
+    with pytest.raises(workspace.HarnessError, match=r"\.mcp\.json does not exist"):
+        _prepare(root, tmp_path / "run", case)
+
+
+def test_mcp_entry_from_the_shipped_declaration_is_rewritten_to_the_stub(
     root: Path, tmp_path: Path
 ) -> None:
     ws = _prepare(root, tmp_path / "run")
-    assert ws["mcp_server"] == "transifex"
     data = _mcp(ws["plugin_dirs"][0])
-    assert list(data["mcpServers"]) == ["transifex"]
+    assert "url" not in json.dumps(data)
     assert data["mcpServers"]["transifex"]["command"] == sys.executable
-    assert not (root / "plugin" / ".mcp.json").exists()
 
 
 def test_mcp_entry_is_removed_when_not_configured(root: Path, tmp_path: Path) -> None:
@@ -386,9 +399,6 @@ def test_mcp_entry_is_removed_when_not_configured(root: Path, tmp_path: Path) ->
     data = _mcp(ws["plugin_dirs"][0])
     assert data["mcpServers"] == {}
     assert "url" not in json.dumps(data)
-
-    without_file = _prepare(root, tmp_path / "run2", case)
-    assert "transifex" not in json.dumps(_mcp(without_file["plugin_dirs"][0]))
 
 
 def test_more_than_one_mcp_server_is_a_harness_error(

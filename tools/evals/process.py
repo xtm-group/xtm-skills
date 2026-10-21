@@ -113,6 +113,8 @@ def command(
     ]
     for directory in ws["plugin_dirs"]:
         argv += ["--plugin-dir", str(directory)]
+    if ws.get("mcp_config"):
+        argv += ["--mcp-config", str(ws["mcp_config"])]
     if resume:
         argv += ["--resume", resume]
     return argv

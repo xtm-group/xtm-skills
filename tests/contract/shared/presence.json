@@ -1,0 +1,10 @@
+[
+  {"args": ["--env", "TXFAKE_CONTRACT_UNSET_VARIABLE"], "expect": "ok"},
+  {"args": ["--env", "PATH", "--env", "TXFAKE_CONTRACT_UNSET_VARIABLE"], "expect": "ok"},
+  {"args": ["--dotenv", ".env.txfake-missing", "--key", "TXFAKE_KEY"], "expect": "ok"},
+  {"args": ["--dotenv", ".gitignore", "--key", "TXFAKE_KEY"], "expect": "error"},
+  {"args": ["--env", "bad name"], "expect": "error"},
+  {"args": ["--key", "TXFAKE_KEY"], "expect": "error"},
+  {"args": [], "expect": "error"},
+  {"args": ["--bogus"], "expect": "error"}
+]

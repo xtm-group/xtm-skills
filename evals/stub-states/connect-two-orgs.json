@@ -1,0 +1,55 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": false,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "user": {
+    "username": "eval-user"
+  },
+  "organizations": [
+    {
+      "slug": "eval-org",
+      "name": "Eval Org",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "storefront",
+          "name": "Storefront",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr",
+            "de"
+          ]
+        },
+        {
+          "slug": "marketing-site",
+          "name": "Marketing Site",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "eval-agency",
+      "name": "Eval Agency",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "agency-site",
+          "name": "Agency Site",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr"
+          ]
+        }
+      ]
+    }
+  ]
+}

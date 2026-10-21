@@ -1,0 +1,8 @@
+[main]
+host = https://tx.example.invalid
+
+[o:eval-org:p:storefront:r:messages]
+file_filter = locales/<lang>.json
+source_file = locales/en.json
+source_lang = en
+type = KEYVALUEJSON

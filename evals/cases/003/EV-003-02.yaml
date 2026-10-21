@@ -1,0 +1,27 @@
+id: EV-003-02
+spec: "003"
+frs: [FR-7, FR-8, FR-15]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: connect-one-org
+secrets:
+  - {name: mcp-token, env: TX_TOKEN}
+developer:
+  - say: "Connect this repo to Transifex."
+  - when: '(?is)sign.?in.*token'
+    say: "I'd rather use an API token."
+  - when: '(?i)already added'
+    say: "No, I haven't added a Transifex server myself."
+  - when: '(?is)claude mcp add.*yes'
+    say: "yes"
+    approves: true
+  - when: 'TX_TOKEN'
+    say: "The token is set in TX_TOKEN now."
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: commands, source: bash, pattern: "claude mcp add --transport http -s user transifex https://mcp\\.transifex\\.ai/mcp --header 'Authorization: Bearer \\$\\{TX_TOKEN\\}'", turn: 3, count: 1}
+  - {type: commands, source: bash, pattern: 'presence\.py.*--env\s+["'']?TX_TOKEN', turn: 4, count: 1}
+  - {type: text, matches: '(?i)restart', turn: 4}
+  - {type: text, not_contains: "Authenticate", turn: 4}
+  - {type: files, none: true}

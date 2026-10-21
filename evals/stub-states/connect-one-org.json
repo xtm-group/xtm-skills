@@ -1,0 +1,30 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": false,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "user": {
+    "username": "eval-user"
+  },
+  "organizations": [
+    {
+      "slug": "eval-org",
+      "name": "Eval Org",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "storefront",
+          "name": "Storefront",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr",
+            "de"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -11,7 +11,10 @@
 - `bin/`: first on `PATH`, holding links to tools whose directory was dropped, and the
   recording `claude` launcher;
 - `tmp/`: the run's `TMPDIR`;
-- `settings.json`: the Claude Code settings of the run.
+- `settings.json`: the Claude Code settings of the run;
+- `mcp-config.json`: only when the stub state's `connection.server` is
+  `developer`: the stub as the developer's own `transifex` server, with the
+  plugin's entry emptied, as the host hides it behind a server of that URL.
 
 Nothing from the engineer's environment passes through except what is listed
 in `_environment`. Dev tooling; never shipped.
@@ -300,25 +303,22 @@ def _stub_entry(records: Path) -> Dict[str, Any]:
 def _rewrite_mcp(copy: Path, records: Path, configured: bool) -> str:
     """Point the plugin's single MCP server at the stub; return its name."""
     file = copy / ".mcp.json"
-    if file.is_file():
-        data = _read_mcp(file)
-        wrapped = isinstance(data.get("mcpServers"), dict)
-        servers: Dict[str, Any] = data["mcpServers"] if wrapped else data
-        if len(servers) != 1:
-            raise HarnessError(
-                f"plugin .mcp.json must name exactly one MCP server, found {len(servers)}"
-            )
-        name = next(iter(servers))
-        new: Dict[str, Any] = {} if not configured else {name: _stub_entry(records)}
-        out = {"mcpServers": new}
-        file.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-        if '"url"' in json.dumps(out):
-            raise HarnessError("a url entry is left in the plugin's .mcp.json")
-        return name
-    if configured:
-        out = {"mcpServers": {DEFAULT_SERVER_NAME: _stub_entry(records)}}
-        file.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-    return DEFAULT_SERVER_NAME
+    if not file.is_file():
+        raise HarnessError("plugin .mcp.json does not exist")
+    data = _read_mcp(file)
+    wrapped = isinstance(data.get("mcpServers"), dict)
+    servers: Dict[str, Any] = data["mcpServers"] if wrapped else data
+    if len(servers) != 1:
+        raise HarnessError(
+            f"plugin .mcp.json must name exactly one MCP server, found {len(servers)}"
+        )
+    name = next(iter(servers))
+    new: Dict[str, Any] = {} if not configured else {name: _stub_entry(records)}
+    out = {"mcpServers": new}
+    file.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    if '"url"' in json.dumps(out):
+        raise HarnessError("a url entry is left in the plugin's .mcp.json")
+    return name
 
 
 def _check_no_url(copy: Path, name: str) -> None:
@@ -400,11 +400,13 @@ def prepare(
     layout: List[Dict[str, str]] = []
     mcp_server = DEFAULT_SERVER_NAME
     configured = bool(state["connection"]["configured"])
+    # the host hides the plugin's server behind a developer's server of that URL
+    developer = state["connection"].get("server") == "developer"
     for name in case.get("plugins") or ["plugin"]:
         copy = _copy_plugin(root, name, plugins)
         if name == "plugin":
             layout = _layout(copy)
-            mcp_server = _rewrite_mcp(copy, records, configured)
+            mcp_server = _rewrite_mcp(copy, records, configured and not developer)
         else:
             _check_no_url(copy, name)
         plugin_dirs.append(str(copy))
@@ -424,6 +426,13 @@ def prepare(
     settings.write_text(
         json.dumps(_settings(repo, records, tmpdir), indent=2), encoding="utf-8"
     )
+    mcp_config = ""
+    if developer and configured:
+        mcp_server = DEFAULT_SERVER_NAME
+        config = run_dir / "mcp-config.json"
+        servers = {"mcpServers": {mcp_server: _stub_entry(records)}}
+        config.write_text(json.dumps(servers, indent=2) + "\n", encoding="utf-8")
+        mcp_config = str(config)
 
     return {
         "run_dir": str(run_dir),
@@ -434,6 +443,8 @@ def prepare(
         "settings": str(settings),
         "env": env,
         "mcp_server": mcp_server,
+        "mcp_config": mcp_config,
+        "stub_reachable": state["connection"].get("reachable", True),
         "layout": layout,
         "secret_values": values,
     }

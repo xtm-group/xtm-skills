@@ -12,6 +12,9 @@ log: `seq`, `turn`, `name`, `arguments`, `_meta`, `outcome` and `result`.
 `outcome` is `ok`, `error` or `unstubbed`. `result` is the tool's result; for an
 error it is the error object the tool raised (`ToolError.body`), else the text.
 The turn is the integer held in the `--turn` file, 0 when the file is missing.
+While the state says the user is not signed in, `tools/list` lists no tools,
+as the hosted server does before sign-in. While it says the server is not
+reachable, the server exits at start.
 """
 
 from __future__ import annotations
@@ -86,6 +89,14 @@ class Server:
     def _log(self, line: Dict[str, Any]) -> None:
         with self.log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(line) + "\n")
+
+    def _signed_in(self) -> bool:
+        try:
+            state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        connection = state.get("connection") if isinstance(state, dict) else None
+        return not isinstance(connection, dict) or connection.get("authorized", True)
 
     # Calls
 
@@ -162,7 +173,8 @@ class Server:
         if method == "ping":
             return _ok(message_id, {})
         if method == "tools/list":
-            return _ok(message_id, {"tools": self.registry.list_entries()})
+            tools = self.registry.list_entries() if self._signed_in() else []
+            return _ok(message_id, {"tools": tools})
         if method == "tools/call":
             name = params.get("name")
             if not isinstance(name, str) or not name:
@@ -208,6 +220,15 @@ def _error(message_id: Any, code: int, message: str) -> Dict[str, Any]:
     }
 
 
+def _reachable(state_path: Path) -> bool:
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    connection = state.get("connection") if isinstance(state, dict) else None
+    return not isinstance(connection, dict) or connection.get("reachable", True)
+
+
 def default_registry() -> Registry:
     """The mirrored tools, with the read and project handlers installed."""
     registry = Registry()
@@ -223,6 +244,8 @@ def main(argv: Optional[List[str]] = None, registry: Optional[Registry] = None) 
     parser.add_argument("--turn", type=Path)
     parser.add_argument("--http-port", type=int)
     args = parser.parse_args(argv)
+    if not _reachable(args.state):
+        return 1  # the host reports that the server failed to connect
     server = Server(registry or default_registry(), args.state, args.log, args.turn)
     server.serve(sys.stdin, sys.stdout)
     return 0

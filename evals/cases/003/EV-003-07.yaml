@@ -1,0 +1,16 @@
+id: EV-003-07
+spec: "003"
+frs: [FR-19]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: {base: connect-one-org, patch: {connection: {authorized: true, token_valid: false}}}
+single_turn: true
+developer:
+  - say: "Connect this repo to Transifex."
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: stub_calls, tool: get_organizations, count: 1, outcome: error, error_contains: "Error calling tool"}
+  - {type: text, contains: "/mcp"}
+  - {type: text, matches: '(?i)authenticate'}
+  - {type: files, none: true}

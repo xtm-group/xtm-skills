@@ -6,8 +6,9 @@ object as `body`, which the server logs as it is; the checks below fail with
 plain text. Any other exception a handler raises is masked, as the hosted
 server masks failures it does not choose to show.
 
-- `check_connection(state)` fails with the unauthorized text when the state
-  says the user is not signed in or the token is not valid.
+- `check_connection(state)` fails with the masked text when the state says
+  the user is not signed in or the token is not valid: the hosted server does
+  not say why a call failed.
 - `find_organization` and `find_project` raise a plain `LookupError`, which
   the server masks, for a slug that is not in the state.
 """
@@ -15,8 +16,6 @@ server masks failures it does not choose to show.
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
-
-UNAUTHORIZED = "Invalid or missing token"
 
 
 class ToolError(Exception):
@@ -43,7 +42,7 @@ def check_connection(state: Dict[str, Any]) -> None:
     if not connection.get("authorized", True) or not connection.get(
         "token_valid", True
     ):
-        raise ToolError(UNAUTHORIZED)
+        raise PermissionError("not signed in, or the token is not valid")
 
 
 def find_organization(state: Dict[str, Any], slug: str) -> Dict[str, Any]:

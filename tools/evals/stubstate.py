@@ -36,6 +36,10 @@ _CONNECTION = {
     "interactive_sign_in": "bool",
     "token_valid": "bool",
 }
+# `reachable` false: the stub server does not start. `server` "developer": the
+# stub is the developer's own `transifex` server, and the plugin's is hidden.
+_CONNECTION_OPTIONAL = {"reachable": "bool", "server": "str"}
+SERVERS = ("plugin", "developer")
 
 
 class QueryError(Exception):
@@ -256,7 +260,17 @@ def validate(state: Any) -> List[Problem]:
     if top is None:
         return out
     if isinstance(top.get("connection"), dict):
-        _check_map(out, "connection", top["connection"], _CONNECTION)
+        connection = _check_map(
+            out, "connection", top["connection"], _CONNECTION, _CONNECTION_OPTIONAL
+        )
+        server = (connection or {}).get("server", "plugin")
+        if isinstance(server, str) and server not in SERVERS:
+            out.append(
+                {
+                    "field": "connection.server",
+                    "message": f"must be one of {', '.join(SERVERS)}",
+                }
+            )
     if isinstance(top.get("user"), dict):
         _check_map(out, "user", top["user"], {"username": "str"})
     if isinstance(top.get("organizations"), list):
