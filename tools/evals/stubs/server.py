@@ -26,7 +26,7 @@ from typing import IO, Any, Dict, List, Optional
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from evals.stubs import errors, transifex_read  # noqa: E402
+from evals.stubs import errors, transifex_projects, transifex_read  # noqa: E402
 from evals.stubs.registry import Context, Registry  # noqa: E402
 
 SERVER_NAME = "transifex-stub"
@@ -54,6 +54,15 @@ def _write_json(path: Path, value: Any) -> None:
     temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     temp.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)
+
+
+def _json_object_or_text(text: str) -> Any:
+    """The parsed object when `text` is a JSON object, else the text itself."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return text
+    return value if isinstance(value, dict) else text
 
 
 def _text_result(text: str, is_error: bool) -> Dict[str, Any]:
@@ -115,7 +124,7 @@ class Server:
                 outcome = "error"
                 text = str(error)
                 reply = _text_result(text, True)
-                result = text
+                result = _json_object_or_text(text)
             except Exception:  # failures are masked, as the real server does
                 outcome = "error"
                 text = errors.masked(name)
@@ -208,9 +217,10 @@ def _error(message_id: Any, code: int, message: str) -> Dict[str, Any]:
 
 
 def default_registry() -> Registry:
-    """The mirrored tools, with the read handlers installed."""
+    """The mirrored tools, with the read and project handlers installed."""
     registry = Registry()
     transifex_read.install(registry)
+    transifex_projects.install(registry)
     return registry
 
 
