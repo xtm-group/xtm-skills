@@ -1,8 +1,9 @@
 """Stub state model: schema check, JSON merge patch and path queries.
 
 A stub state is the JSON document the stub Transifex server serves from: the
-connection, the user and the organizations with their projects, resources and
-strings. Dev tooling; never shipped.
+connection, the user, the organizations with their projects, resources and
+strings, the known language codes and the confirmations a gated write has
+minted. Dev tooling; never shipped.
 
 - `validate(state)` returns `[{"field": "connection.authorized", "message": ...}]`.
 - `merge_patch(target, patch)` is RFC 7386; it never changes its inputs.
@@ -64,6 +65,8 @@ def _is(kind: str, value: Any) -> bool:
         return isinstance(value, str)
     if kind == "bool":
         return isinstance(value, bool)
+    if kind == "int":
+        return isinstance(value, int) and not isinstance(value, bool)
     if kind == "list":
         return isinstance(value, list)
     return isinstance(value, dict)
@@ -72,6 +75,7 @@ def _is(kind: str, value: Any) -> bool:
 _EXPECTED = {
     "str": "a string",
     "bool": "a boolean",
+    "int": "an integer",
     "list": "a list",
     "map": "a map",
 }
@@ -162,7 +166,12 @@ def _check_project(out: List[Problem], field: str, value: Any) -> None:
         field,
         value,
         {"slug": "str", "name": "str"},
-        {"access": "bool", "source_language": "str"},
+        {
+            "access": "bool",
+            "source_language": "str",
+            "type": "str",
+            "private": "bool",
+        },
     )
     if entry is None:
         return
@@ -190,6 +199,54 @@ def _check_organization(out: List[Problem], field: str, value: Any) -> None:
         _check_list(out, _join(field, "projects"), entry["projects"], _check_project)
 
 
+def _check_created(out: List[Problem], field: str, value: Any) -> None:
+    """`created` is null, a project slug or a list of transfer ids."""
+    if value is None or isinstance(value, str):
+        return
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return
+    out.append(
+        {
+            "field": field,
+            "message": (
+                f"must be null, a string or a list of strings, got {_type_name(value)}"
+            ),
+        }
+    )
+
+
+def _check_confirmation(out: List[Problem], field: str, value: Any) -> None:
+    entry = _check_map(
+        out,
+        field,
+        value,
+        {"id": "str", "tool": "str"},
+        {"user": "str", "args": "map", "turn": "int", "expired": "bool"},
+    )
+    if entry is not None and "created" in entry:
+        _check_created(out, _join(field, "created"), entry["created"])
+
+
+def _check_unique_ids(out: List[Problem], confirmations: Any) -> None:
+    """A confirmation id names one entry, so two entries may not share it."""
+    if not isinstance(confirmations, list):
+        return
+    first: Dict[str, int] = {}
+    for index, entry in enumerate(confirmations):
+        identifier = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(identifier, str):
+            continue
+        if identifier in first:
+            out.append(
+                {
+                    "field": f"confirmations[{index}].id",
+                    "message": f"repeats the id of confirmations[{first[identifier]}]",
+                }
+            )
+        else:
+            first[identifier] = index
+
+
 def validate(state: Any) -> List[Problem]:
     """Check a state against the schema; list every problem found."""
     out: List[Problem] = []
@@ -204,6 +261,11 @@ def validate(state: Any) -> List[Problem]:
         _check_map(out, "user", top["user"], {"username": "str"})
     if isinstance(top.get("organizations"), list):
         _check_list(out, "organizations", top["organizations"], _check_organization)
+    if "known_languages" in top:
+        _check_list(out, "known_languages", top["known_languages"], _check_string)
+    if "confirmations" in top:
+        _check_list(out, "confirmations", top["confirmations"], _check_confirmation)
+        _check_unique_ids(out, top["confirmations"])
     return out
 
 

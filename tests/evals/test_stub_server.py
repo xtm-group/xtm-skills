@@ -52,6 +52,7 @@ HANDLED = [
     "get_organization_overview",
 ]
 SCHEMA_ONLY = [name for name in MIRRORED if name not in HANDLED]
+PROJECT_TOOLS = ["create_project", "get_project_settings"]
 
 # A launcher that registers a write tool before it starts the server.
 LAUNCHER = textwrap.dedent(
@@ -296,12 +297,16 @@ def test_ping_and_unknown_method(make_stub: Any) -> None:
     assert reply["error"]["code"] == -32601
 
 
-def test_tools_list_holds_exactly_the_mirrored_tools(make_stub: Any) -> None:
+def test_tools_list_holds_the_mirrored_tools_then_the_project_tools(
+    make_stub: Any,
+) -> None:
     stub = make_stub()
     _initialize(stub)
     tools = stub.send("tools/list")["result"]["tools"]
-    assert [tool["name"] for tool in tools] == MIRRORED
-    assert tools == _mirrored_file()
+    mirrored = tools[: len(MIRRORED)]
+    assert [tool["name"] for tool in mirrored] == MIRRORED
+    assert mirrored == _mirrored_file()
+    assert [tool["name"] for tool in tools[len(MIRRORED) :]] == PROJECT_TOOLS
 
 
 def test_unregistered_name_is_unstubbed(make_stub: Any) -> None:
