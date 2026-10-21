@@ -7,6 +7,8 @@ by equality (`true` is not `1`). `result_keys` maps a path in the result (`""`,
 dotted fields, `[n]`, `[*]` for every element, and it must match at least one) to the
 exact keys of the object found there. Like `args` and `turn`, it narrows the calls
 first, so with `made: false` it means "no call whose result has these keys".
+`error_contains` searches the text of any call's result, an `ok` one too: add
+`outcome: error` to look only at failures.
 """
 
 from __future__ import annotations

@@ -52,7 +52,7 @@ HANDLED = [
     "get_organization_overview",
 ]
 SCHEMA_ONLY = [name for name in MIRRORED if name not in HANDLED]
-PROJECT_TOOLS = ["create_project", "get_project_settings"]
+PROJECT_TOOLS = ["create_project"]
 
 # A launcher that registers a write tool before it starts the server.
 LAUNCHER = textwrap.dedent(

@@ -200,17 +200,13 @@ def _check_organization(out: List[Problem], field: str, value: Any) -> None:
 
 
 def _check_created(out: List[Problem], field: str, value: Any) -> None:
-    """`created` is null, a project slug or a list of transfer ids."""
+    """`created` is null or a project slug."""
     if value is None or isinstance(value, str):
-        return
-    if isinstance(value, list) and all(isinstance(item, str) for item in value):
         return
     out.append(
         {
             "field": field,
-            "message": (
-                f"must be null, a string or a list of strings, got {_type_name(value)}"
-            ),
+            "message": f"must be null or a string, got {_type_name(value)}",
         }
     )
 

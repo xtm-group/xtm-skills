@@ -17,8 +17,9 @@ workspace (`workspace.prepare`'s result) and returns the run record:
 session, or one per prompt of a single-turn case with several prompts, and
 applies the graders to each session with `grade(record, spec, run)`, where `run`
 is the `Run` of that session (its folders, and the case's `expected/` folder
-when `expected` is given). The secret
-grader runs on every session without being listed; right after grading, also
+when `expected` is given). The always-on graders (approval, unstubbed,
+plugin-tree, claude-unsupported and the secret grader) run on every session
+without being listed; right after grading, also
 when the session ended in error, the values it searched for are removed from
 what is on disk and from what `run_case` returns (`[secret:<name>]` instead).
 

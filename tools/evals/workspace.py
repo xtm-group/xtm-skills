@@ -43,7 +43,8 @@ FILE_TOOLS = "Write|Edit|MultiEdit|NotebookEdit"
 
 COMMIT_DATE = "2025-12-31T00:00:00Z"
 DEFAULT_SERVER_NAME = "transifex"
-# Tools the agent needs to keep even when their directory also holds a `tx`.
+# Tools the agent needs to keep even when their directory also holds a hidden
+# tool (see HIDDEN_NAMES).
 KEEP_TOOLS = ("git", "python3", "node", "npm")
 # Tools the agent must never reach by a real binary: the Transifex CLI (a fake
 # takes its place) and Claude Code (the fake `claude` records what it is asked).
@@ -171,7 +172,7 @@ def _link(found: str, bin_dir: Path, name: str) -> None:
 
 
 def _link_other_tools(dropped: List[str], bin_dir: Path, original: str) -> None:
-    """Keep the other tools of a directory dropped for holding `tx`.
+    """Keep the other tools of a directory dropped for holding a hidden tool.
 
     A name is linked only when the engineer's own PATH resolves it into that
     directory, so an earlier entry (an nvm `node`) is not shadowed by a later

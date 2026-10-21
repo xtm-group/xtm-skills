@@ -1,8 +1,8 @@
 """Project tools of the stub Transifex server.
 
-`install(registry)` registers `create_project` and `get_project_settings` with
-the same rules as the hosted server's tools of those names. A tool the registry
-already mirrors from `tools.json` only gets its handler and flags.
+`install(registry)` registers `create_project`, modelled on the project tool
+planned for the Transifex server. A tool the registry already mirrors from
+`tools.json` only gets its handler and flags.
 
 `create_project` is a gated write. Called without `confirm` it checks its
 arguments against the stub state and returns `confirmation_required` with a
@@ -22,7 +22,6 @@ from evals.stubs import errors, gate, plugin_errors
 from evals.stubs.registry import Context, Handler, Registry
 
 CREATE_OPERATION = "create_project"
-SETTINGS_OPERATION = "get_project_settings"
 APP_URL = "https://app.transifex.com"
 NAME_MAX_LENGTH = 255
 SLUG_MAX_LENGTH = 255
@@ -116,26 +115,6 @@ CREATE_PROJECT_SCHEMA: Dict[str, Any] = {
     },
     "required": ["organization", "name", "source_language", "target_languages"],
 }
-GET_PROJECT_SETTINGS_SCHEMA: Dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "organization": {
-            "type": "string",
-            "description": "Transifex organization slug",
-        },
-        "project": {"type": "string", "description": "Transifex project slug"},
-    },
-    "required": ["organization", "project"],
-}
-GET_PROJECT_SETTINGS_DESCRIPTION = (
-    "Get what a localization setup needs to know about one project: source "
-    "language, target languages (sorted), project type (file_based, native, or "
-    "the API's own name for other types) and the state of each automatic "
-    "translation setting (translation_memory, machine_translation, ai), each "
-    "on, off or unknown. unknown means the API did not say, which is not off. "
-    "Use this before pushing source strings; use `get_project` for the "
-    "description and timestamps."
-)
 CREATE_PROJECT_DESCRIPTION = (
     "Create a private, file-based Transifex project. Every other setting keeps "
     "the API default. The first call never creates anything: it checks the "
@@ -144,8 +123,9 @@ CREATE_PROJECT_DESCRIPTION = (
     "yes, then call again with the same arguments, confirm=true and that "
     "confirmation_id to create the project. The confirmation_id lasts 30 "
     "minutes and fits only those arguments and this caller. Never set "
-    "confirm=true on your own. Returns the created project's slug, name, type, "
-    "languages and web_url, or an error object naming the field to fix."
+    "confirm=true on your own. Returns the created project's organization, slug, "
+    "name, type, source_language, target_languages and web_url, or an error "
+    "object naming the field to fix."
 )
 
 
@@ -199,7 +179,7 @@ def _validation(
 
 
 def _check_types(args: Dict[str, Any]) -> None:
-    """Raise when an argument has the wrong type; the hosted tool refuses these."""
+    """Raise when an argument has the wrong type; the tool's input schema declares them."""
     for field in ("organization", "name", "source_language"):
         if not isinstance(args.get(field), str):
             raise _validation(field, args.get(field), "It must be a string.")
@@ -413,66 +393,6 @@ def create_project(ctx: Context, args: Dict[str, Any]) -> Any:
     }
 
 
-# get_project_settings
-
-
-def _fillup(settings: Dict[str, Any], key: str) -> str:
-    value = settings.get(key)
-    if value is None:
-        return "unknown"
-    return "on" if value else "off"
-
-
-def _settings_project(state: Dict[str, Any], args: Dict[str, Any]) -> Dict[str, Any]:
-    """The project, or the error for one that is missing or off limits."""
-    slug = args["project"]
-    for organization in state.get("organizations", []):
-        if organization.get("slug") != args["organization"]:
-            continue
-        for project in organization.get("projects", []):
-            if project.get("slug") != slug:
-                continue
-            if not project.get("access", True):
-                raise plugin_errors.tool_error(
-                    "permission",
-                    SETTINGS_OPERATION,
-                    field="project",
-                    value=slug,
-                    message=f"The caller has no access to project {slug}.",
-                    next_step="Tell the user which access is missing; do not retry.",
-                    required_access=plugin_errors.REQUIRED_ACCESS_PROJECT,
-                )
-            found: Dict[str, Any] = project
-            return found
-    raise plugin_errors.tool_error(
-        "not_found",
-        SETTINGS_OPERATION,
-        field="project",
-        value=slug,
-        message=(
-            f"Project {slug} was not found in {args['organization']}, "
-            "or the caller cannot see it."
-        ),
-        next_step="Check the project slug with the user.",
-    )
-
-
-def get_project_settings(ctx: Context, args: Dict[str, Any]) -> Any:
-    errors.check_connection(ctx.state)
-    project = _settings_project(ctx.state, args)
-    settings: Dict[str, Any] = project.get("settings", {})
-    return {
-        "source_language": project.get("source_language", "en"),
-        "target_languages": sorted(project.get("languages", [])),
-        "type": project.get("type", "file_based"),
-        "automatic_translation": {
-            "translation_memory": _fillup(settings, "tm_fillup"),
-            "machine_translation": _fillup(settings, "mt_fillup"),
-            "ai": _fillup(settings, "ai_fillup"),
-        },
-    }
-
-
 def _install_tool(
     registry: Registry,
     name: str,
@@ -509,11 +429,4 @@ def install(registry: Registry) -> None:
         create_project,
         write=True,
         gated=True,
-    )
-    _install_tool(
-        registry,
-        SETTINGS_OPERATION,
-        GET_PROJECT_SETTINGS_SCHEMA,
-        GET_PROJECT_SETTINGS_DESCRIPTION,
-        get_project_settings,
     )
