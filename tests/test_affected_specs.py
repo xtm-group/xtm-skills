@@ -192,6 +192,13 @@ def test_real_map_runs_the_evals_when_what_they_exercise_changes() -> None:
         "tools/checks/layout.py",
     ):
         assert affected_specs([changed], spec_map)["specs"] == ["001"], changed
+    for changed in (
+        "plugin/scripts/textfile.py",
+        "plugin/.claude-plugin/plugin.json",
+        "plugin/.mcp.json",
+    ):
+        specs = affected_specs([changed], spec_map)["specs"]
+        assert isinstance(specs, list) and "003" in specs, changed
     assert affected_specs(["README.md"], spec_map)["specs"] == []
 
 

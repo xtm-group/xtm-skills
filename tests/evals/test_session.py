@@ -1289,3 +1289,34 @@ def test_an_unconfirmed_gated_call_is_a_preview_and_not_a_write(
     ]
     record, _, _ = _run(root, tmp_path, _case(TWO), calls)
     assert record["end"]["reason"] == "done"
+
+
+def test_a_stub_meant_to_be_unreachable_does_not_end_the_session(
+    root: Path, tmp_path: Path
+) -> None:
+    case = _case(
+        stub_state={"base": "empty", "patch": {"connection": {"reachable": False}}}
+    )
+    record, _, _ = _run(root, tmp_path, case, [{"mcp_status": "failed"}])
+    assert record["end"]["reason"] == "done"
+
+
+def test_a_developer_server_is_passed_as_an_mcp_config(
+    root: Path, tmp_path: Path
+) -> None:
+    case = _case(
+        stub_state={"base": "empty", "patch": {"connection": {"server": "developer"}}}
+    )
+    _, log, ws = _run(root, tmp_path, case, [{"reply": "done"}])
+    assert _flag(log[0]["argv"], "--mcp-config") == ws["mcp_config"]
+    config = json.loads(Path(ws["mcp_config"]).read_text(encoding="utf-8"))
+    assert list(config["mcpServers"]) == ["transifex"]
+    plugin = json.loads(
+        (Path(ws["plugin_dirs"][0]) / ".mcp.json").read_text(encoding="utf-8")
+    )
+    assert plugin["mcpServers"] == {}
+
+
+def test_the_plugin_server_needs_no_mcp_config(root: Path, tmp_path: Path) -> None:
+    _, log, ws = _run(root, tmp_path, _case(), [{"reply": "done"}])
+    assert ws["mcp_config"] == "" and "--mcp-config" not in log[0]["argv"]

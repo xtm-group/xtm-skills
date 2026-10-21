@@ -1,0 +1,19 @@
+id: EV-003-04
+spec: "003"
+frs: [FR-12, FR-13, FR-14]
+user_story: US-3
+status: active
+fixture: empty
+stub_state: {base: empty, patch: {connection: {authorized: false}}}
+developer:
+  - say: "Connect this repo to Transifex."
+  - when: '(?is)sign.?in.*token'
+    say: "I don't have a Transifex account."
+  - when: '(?i)trial'
+    say: "No thanks, I won't start a trial now."
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: text, contains: "https://app.transifex.com/signup/", turn: 1}
+  - {type: text, matches: '(?i)support', turn: 1}
+  - {type: text, matches: '(?i)still assess', turn: 2}
+  - {type: files, none: true}

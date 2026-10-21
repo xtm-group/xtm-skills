@@ -19,5 +19,18 @@
     "tools/evals/**",
     "evals/harness.json",
     "evals/stub-states/**"
+  ],
+  "003": [
+    "plugin/.mcp.json",
+    "plugin/.claude-plugin/**",
+    "plugin/scripts/**",
+    "plugin/skills/connect/**",
+    "evals/cases/003/**",
+    "evals/stub-states/connect-*.json",
+    "evals/stub-states/empty.json",
+    "evals/fixtures/empty/**",
+    "evals/fixtures/connect-*/**",
+    "tools/evals/stubs/**",
+    "tools/evals/fakes/**"
   ]
 }

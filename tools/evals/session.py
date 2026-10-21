@@ -357,7 +357,7 @@ def _play(
             record["session_id"] = session_id
 
         failed = _failed_stub(parsed["mcp_status"], str(ws.get("mcp_server") or ""))
-        if failed:
+        if failed and ws.get("stub_reachable", True):
             _end(
                 record,
                 "session_error",

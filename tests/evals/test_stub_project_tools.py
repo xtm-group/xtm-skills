@@ -324,7 +324,7 @@ def test_a_state_that_is_not_signed_in_fails_like_the_read_tools(
     is_error, text = _preview(client)
 
     assert is_error is True
-    assert text == errors.UNAUTHORIZED
+    assert text == errors.masked("create_project")
 
 
 # The confirmed call
@@ -655,7 +655,7 @@ def test_a_plain_text_failure_is_still_logged_as_text(
     client = make_client(state)
     _preview(client)
 
-    assert client.log_lines()[-1]["result"] == errors.UNAUTHORIZED
+    assert client.log_lines()[-1]["result"] == errors.masked("create_project")
     run = Run(run_dir=tmp_path, records=tmp_path)
-    spec = {"tool": "create_project", "error_contains": "Invalid or missing"}
+    spec = {"tool": "create_project", "error_contains": "Error calling tool"}
     assert stub_calls.check({}, spec, run)["ok"] is True

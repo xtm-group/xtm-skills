@@ -62,6 +62,22 @@ def test_missing_connection_key_names_the_field() -> None:
     assert _fields(state) == ["connection.token_valid"]
 
 
+@pytest.mark.parametrize(
+    "change, fields",
+    [
+        ({"reachable": False, "server": "developer"}, []),
+        ({"server": "plugin"}, []),
+        ({"reachable": "no"}, ["connection.reachable"]),
+        ({"server": "elsewhere"}, ["connection.server"]),
+        ({"server": 1}, ["connection.server"]),
+    ],
+)
+def test_optional_connection_fields(change: Any, fields: List[str]) -> None:
+    state = _state(EMPTY)
+    state["connection"].update(change)
+    assert _fields(state) == fields
+
+
 def test_nested_wrong_type_names_the_full_path() -> None:
     state = _state()
     state["organizations"][0]["projects"][0]["resources"][0]["strings"][0][

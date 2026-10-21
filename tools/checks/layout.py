@@ -437,7 +437,7 @@ def _is_module_file(name: str) -> bool:
 
 
 def _file_allowed(parts: Tuple[str, ...], skills: Set[str]) -> bool:
-    if parts == (".claude-plugin", "plugin.json"):
+    if parts in ((".claude-plugin", "plugin.json"), (".mcp.json",)):
         return True
     if len(parts) == 2 and parts[0] == "scripts":
         return _is_module_file(parts[1])

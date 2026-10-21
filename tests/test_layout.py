@@ -80,6 +80,10 @@ def _readme_at_root(root: Path) -> None:
     _write(root / "README.md", "x\n")
 
 
+def _mcp_json_in_a_skill(root: Path) -> None:
+    _write(root / "skills" / "sync" / ".mcp.json", "{}\n")
+
+
 def _skill_not_in_manifest(root: Path) -> None:
     _write(root / "skills" / "extra" / "SKILL.md", "---\nname: extra\n---\n")
 
@@ -166,6 +170,12 @@ BAD_TREES = [
         ["plugin/scripts/shared_util.py"],
     ),
     ("stdlib-name", _stdlib_named_file, "stdlib-name", ["plugin/scripts/html.py"]),
+    (
+        "mcp-json-in-a-skill",
+        _mcp_json_in_a_skill,
+        "outside-definition",
+        ["plugin/skills/sync/.mcp.json"],
+    ),
 ]
 
 
@@ -175,6 +185,12 @@ def test_real_plugin_is_clean() -> None:
 
 def test_good_tree_is_clean(tmp_path: Path) -> None:
     assert _findings(_good_plugin(tmp_path)) == []
+
+
+def test_mcp_json_at_the_plugin_root_is_allowed(tmp_path: Path) -> None:
+    root = _good_plugin(tmp_path)
+    _write(root / ".mcp.json", "{}\n")
+    assert _findings(root) == []
 
 
 @pytest.mark.parametrize(

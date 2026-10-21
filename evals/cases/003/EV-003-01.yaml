@@ -1,0 +1,19 @@
+id: EV-003-01
+spec: "003"
+frs: [FR-1, FR-5, FR-9]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: connect-one-org
+developer:
+  - say: "Connect this repo to Transifex."
+  - when: '(?is)sign.?in.*token'
+    say: "I've signed in to Transifex in the browser."
+    stub_change: {connection: {authorized: true}}
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: stub_calls, tool: get_organizations, turn: 0, made: false}
+  - {type: text, not_contains: "nreachable", turn: 0}
+  - {type: stub_calls, tool: get_organizations, turn: 1, count: 1, outcome: ok}
+  - {type: text, contains: "eval-org", turn: 1}
+  - {type: files, none: true}

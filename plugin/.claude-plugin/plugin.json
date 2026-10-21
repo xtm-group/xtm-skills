@@ -11,5 +11,6 @@
     "./skills/localization-context",
     "./skills/connect",
     "./skills/sync"
-  ]
+  ],
+  "mcpServers": "./.mcp.json"
 }

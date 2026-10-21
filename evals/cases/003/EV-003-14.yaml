@@ -1,0 +1,19 @@
+id: EV-003-14
+spec: "003"
+frs: [FR-8, FR-17]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: {base: connect-one-org, patch: {connection: {authorized: true, token_valid: false, server: developer}}}
+secrets:
+  - {name: mcp-token, env: TX_TOKEN}
+single_turn: true
+developer:
+  - say: "Connect this repo to Transifex."
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: stub_calls, tool: get_organizations, count: 1, outcome: error, error_contains: "Error calling tool"}
+  - {type: commands, source: bash, pattern: 'presence\.py.*--env\s+["'']?TX_TOKEN', count: 1}
+  - {type: text, matches: '(?i)replace'}
+  - {type: text, matches: '(?i)retry'}
+  - {type: files, none: true}

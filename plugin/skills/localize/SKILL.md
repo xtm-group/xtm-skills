@@ -38,5 +38,9 @@ description: >-
    - Reuse results within a session: pass on the assessment and earlier check results instead of recomputing them.
    - Previews show a summary and the changed lines, never whole files; full detail only on request.
    - Start questions and explanations short and expand on request; polling has a fixed interval and a limit.
+8. **Credentials and the Transifex connection.**
+   - Never ask for, read, print, log or write an API token or the Native secret, and never pass one to a tool or a command. Check that one is set only with the shared presence check (`../../scripts/presence.py`), which answers set or not set and never prints the value. If the developer pastes one in chat, don't repeat or use it: advise rotating it in Transifex and placing the new value in the `TX_TOKEN` environment variable for MCP and the `tx` CLI, or, for the Native secret, in a git-ignored env file or a CI secret store.
+   - Before the first Transifex step of the session, run the connect skill's connection check unless a connection was already confirmed in this session; steps that work offline never wait for it. Reuse the connection and the organization, and call Transifex tools only on the server the check found connected.
+   - When MCP, the `tx` CLI or the Native CLI fails on authentication or permission, stop that step and follow the connect skill's failure step.
 
 This skill's steps are not available in this version. Say so in one sentence and stop, making no write.
