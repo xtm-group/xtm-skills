@@ -310,3 +310,110 @@ def test_missing_state_file_is_still_one_problem(tmp_path: Path) -> None:
     root = _root(tmp_path)
     _write_case(root, "nope")
     assert _problem_fields(root) == ["stub_state"]
+
+
+# Fields the project tools use
+
+
+def _confirmation(**fields: Any) -> Dict[str, Any]:
+    entry: Dict[str, Any] = {
+        "id": "cf-1",
+        "tool": "create_project",
+        "user": "eval-user",
+        "args": {"name": "Shop App", "target_languages": ["de", "fr"]},
+        "turn": 1,
+        "expired": False,
+        "created": None,
+    }
+    entry.update(fields)
+    return entry
+
+
+def test_project_type_private_and_ai_fillup_are_accepted() -> None:
+    state = _state()
+    project = state["organizations"][0]["projects"][0]
+    project.update({"type": "native", "private": False})
+    project["settings"]["ai_fillup"] = True
+    assert stubstate.validate(state) == []
+
+
+def test_project_type_must_be_a_string_and_private_a_boolean() -> None:
+    state = _state()
+    project = state["organizations"][0]["projects"][0]
+    project.update({"type": 1, "private": "yes"})
+    assert _fields(state) == [
+        "organizations[0].projects[0].type",
+        "organizations[0].projects[0].private",
+    ]
+
+
+def test_known_languages_and_confirmations_are_accepted() -> None:
+    state = _state()
+    state["known_languages"] = ["en", "fr", "pt_BR"]
+    state["confirmations"] = [_confirmation()]
+    assert stubstate.validate(state) == []
+
+
+@pytest.mark.parametrize(
+    "created",
+    [None, "shop-app", ["transfer-1", "transfer-2"], []],
+    ids=["null", "slug", "transfer ids", "empty list"],
+)
+def test_created_may_be_null_a_slug_or_a_list_of_transfer_ids(created: Any) -> None:
+    state = _state()
+    state["confirmations"] = [_confirmation(created=created)]
+    assert stubstate.validate(state) == []
+
+
+@pytest.mark.parametrize(
+    "created",
+    [3, 1.5, True, {"slug": "shop-app"}, ["transfer-1", 2], [None]],
+    ids=["number", "float", "boolean", "map", "list with a number", "list with null"],
+)
+def test_created_rejects_any_other_type(created: Any) -> None:
+    state = _state()
+    state["confirmations"] = [_confirmation(created=created)]
+    assert _fields(state) == ["confirmations[0].created"]
+
+
+def test_known_languages_must_be_a_list_of_strings() -> None:
+    state = _state()
+    state["known_languages"] = ["en", 5]
+    assert _fields(state) == ["known_languages[1]"]
+    state["known_languages"] = "en"
+    assert _fields(state) == ["known_languages"]
+
+
+def test_confirmations_must_be_a_list_of_maps_with_typed_fields() -> None:
+    state = _state()
+    state["confirmations"] = [
+        _confirmation(turn="1", expired="no", user=4, args=[]),
+        "cf-2",
+    ]
+    assert sorted(_fields(state)) == [
+        "confirmations[0].args",
+        "confirmations[0].expired",
+        "confirmations[0].turn",
+        "confirmations[0].user",
+        "confirmations[1]",
+    ]
+
+
+def test_a_confirmation_needs_an_id_and_a_tool() -> None:
+    state = _state()
+    entry = _confirmation()
+    del entry["id"], entry["tool"]
+    state["confirmations"] = [entry]
+    assert sorted(_fields(state)) == ["confirmations[0].id", "confirmations[0].tool"]
+
+
+def test_a_turn_is_an_integer_not_a_boolean() -> None:
+    state = _state()
+    state["confirmations"] = [_confirmation(turn=True)]
+    assert _fields(state) == ["confirmations[0].turn"]
+
+
+def test_two_confirmations_may_not_share_an_id() -> None:
+    state = _state()
+    state["confirmations"] = [_confirmation(), _confirmation(tool="other")]
+    assert _fields(state) == ["confirmations[1].id"]

@@ -1,8 +1,10 @@
 """Error texts and checks of the stub server.
 
 `ToolError` carries a message the caller is meant to see: the server returns
-it as the tool's error text. Any other exception a handler raises is masked,
-as the hosted server masks failures it does not choose to show.
+it as the tool's error text. A text that is a JSON error object comes from
+`plugin_errors`; the checks below still fail with plain text. Any other
+exception a handler raises is masked, as the hosted server masks failures it
+does not choose to show.
 
 - `check_connection(state)` fails with the unauthorized text when the state
   says the user is not signed in or the token is not valid.
