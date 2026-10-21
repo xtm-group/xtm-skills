@@ -11,6 +11,7 @@ first, so with `made: false` it means "no call whose result has these keys".
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
@@ -118,11 +119,16 @@ def _keys_problem(value: Any, wanted: Mapping[str, Sequence[str]]) -> Optional[s
 
 
 def _error_text(call: Mapping[str, Any]) -> str:
+    """The text of a failed call; a successful call has none."""
+    if call.get("outcome") == "ok":
+        return ""
     result = call.get("result")
     if isinstance(result, str):
         return result
     if not isinstance(result, Mapping):
         return ""
+    if "content" not in result:
+        return json.dumps(result, separators=(",", ":"), ensure_ascii=False)
     return " ".join(
         str(block.get("text", ""))
         for block in result.get("content") or []

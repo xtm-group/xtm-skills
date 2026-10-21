@@ -2,9 +2,10 @@
 
 A `Registry` starts with the mirrored Transifex tools, loaded from
 `tools.json` (name, title, description, input schema and annotations as the
-hosted server lists them). Stub modules add their own tools with `register`.
-A tool without a handler is registered but unstubbed: the server answers a
-call to it like a call to an unknown name.
+hosted server lists them). Stub modules add their own tools with `register`;
+tools that are not in `tools.json` (the project tools of `transifex_projects`)
+are registered but not mirrored. A tool without a handler is registered but
+unstubbed: the server answers a call to it like a call to an unknown name.
 
 A handler is `handler(ctx, arguments)`. `ctx.state` is the stub state, loaded
 for this call; the server saves it back after a handler that changed it.
