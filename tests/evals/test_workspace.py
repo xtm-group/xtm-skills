@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -177,10 +178,13 @@ def test_environment_holds_only_the_listed_names(root: Path, tmp_path: Path) -> 
         "PATH",
         "LANG",
         "TMPDIR",
+        "CLAUDE_CODE_TMPDIR",
         "TXEVAL_RECORDS",
         "ANTHROPIC_API_KEY",
         "DISABLE_AUTOUPDATER",
     }
+    assert env["CLAUDE_CODE_TMPDIR"] == env["TMPDIR"]
+    assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in env
     assert env["ANTHROPIC_API_KEY"] == "key-1"
     assert env["DISABLE_AUTOUPDATER"] == "1"
     assert env["LANG"] == workspace.LOCALE
@@ -247,6 +251,25 @@ def test_other_tools_of_a_directory_with_tx_stay_on_path(
     assert shutil.which("tx", path=ws["env"]["PATH"]) is None
     found = shutil.which("jq-like", path=ws["env"]["PATH"])
     assert found is not None and Path(found).parent == Path(ws["run_dir"]) / "bin"
+
+
+@POSIX
+def test_a_tool_is_linked_only_when_the_engineers_path_resolves_it_there(
+    root: Path, tmp_path: Path
+) -> None:
+    first, toolbox = tmp_path / "first", tmp_path / "toolbox"
+    for folder in (first, toolbox):
+        folder.mkdir()
+    for folder in (first, toolbox):
+        _write(folder / "node", "#!/bin/sh\nexit 0\n")
+        (folder / "node").chmod(0o755)
+    _write(toolbox / "tx", "#!/bin/sh\nexit 0\n")
+    (toolbox / "tx").chmod(0o755)
+    environ = _environ(PATH=os.pathsep.join([str(first), str(toolbox), "/usr/bin"]))
+    ws = _prepare(root, tmp_path / "run", environ=environ)
+    found = shutil.which("node", path=ws["env"]["PATH"])
+    assert found is not None
+    assert Path(found).resolve() == (first / "node").resolve()
 
 
 @POSIX
@@ -407,6 +430,41 @@ def test_settings_deny_web_tools_and_turn_the_sandbox_on(
     writable = sandbox["filesystem"]["allowWrite"]
     assert ws["records"] in writable
     assert ws["env"]["TMPDIR"] in writable
+
+
+def _hook(ws: Any) -> List[str]:
+    settings = json.loads(Path(ws["settings"]).read_text(encoding="utf-8"))
+    (entry,) = settings["hooks"]["PreToolUse"]
+    assert set(entry["matcher"].split("|")) == {
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit",
+    }
+    return shlex.split(entry["hooks"][0]["command"])
+
+
+def _guard(ws: Any, tool_input: Dict[str, Any]) -> int:
+    payload = json.dumps({"tool_input": tool_input, "cwd": ws["repo"]})
+    return subprocess.run(
+        _hook(ws), input=payload, text=True, capture_output=True
+    ).returncode
+
+
+def test_file_tools_are_refused_outside_the_run_folders(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    inside = Path(ws["repo"]) / "a.txt"
+    scratch = Path(ws["env"]["TMPDIR"]) / "b.txt"
+    assert _guard(ws, {"file_path": str(inside)}) == 0
+    assert _guard(ws, {"file_path": "relative.txt"}) == 0
+    assert _guard(ws, {"file_path": str(scratch)}) == 0
+    assert _guard(ws, {"file_path": str(tmp_path / "elsewhere.txt")}) == 2
+    assert _guard(ws, {"file_path": "../../escape.txt"}) == 2
+    assert _guard(ws, {"file_path": "~/.bashrc"}) == 2
+    assert _guard(ws, {"notebook_path": "/etc/n.ipynb"}) == 2
+    assert _guard(ws, {"command": "ls"}) == 0
 
 
 def test_prepare_path_returns_nothing_for_the_single_run(

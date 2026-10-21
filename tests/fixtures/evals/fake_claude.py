@@ -19,6 +19,7 @@ An entry may hold:
 - `model`, `session_id`: values for the init event (the id of a resumed call
   is the one it resumes);
 - `api_error`: the call fails the way a rejected API key does;
+- `mcp_status`: the stub server's status in the init event (default `connected`);
 - `no_result`: the call ends without a `result` event, exit code 1;
 - `sleep`: seconds to wait before any output; `spawn_child`: path of a file
   that gets the pid of a grandchild process that outlives a plain kill.
@@ -213,7 +214,7 @@ def main() -> int:
             "mcp_servers": [
                 {
                     "name": "plugin:transifex:transifex",
-                    "status": "connected",
+                    "status": call.get("mcp_status", "connected"),
                     "source": "plugin",
                 }
             ],

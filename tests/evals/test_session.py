@@ -532,6 +532,43 @@ def test_a_timeout_kills_the_whole_process_group(root: Path, tmp_path: Path) -> 
     assert not alive
 
 
+def test_a_killed_turn_is_charged_the_budget_it_was_given(
+    root: Path, tmp_path: Path
+) -> None:
+    case = _case(timeout_s=1.5)
+    record, _, _ = _run(root, tmp_path, case, [{"reply": "x", "sleep": 30}])
+    assert record["end"]["reason"] == "timeout"
+    assert record["cost_usd"] == SETTINGS["session_budget_usd"]
+
+
+def test_a_turn_without_a_result_is_charged_the_budget_it_was_given(
+    root: Path, tmp_path: Path
+) -> None:
+    record, _, _ = _run(root, tmp_path, _case(), [{"no_result": True}])
+    assert record["end"]["reason"] == "session_error"
+    assert record["cost_usd"] == SETTINGS["session_budget_usd"]
+
+
+def test_a_stub_server_that_failed_to_connect_ends_the_session(
+    root: Path, tmp_path: Path
+) -> None:
+    record, _, _ = _run(root, tmp_path, _case(), [{"mcp_status": "failed"}])
+    assert record["end"]["reason"] == "session_error"
+    assert "failed to connect" in record["end"]["detail"]
+    assert record["init"]["mcp_status"] == {"plugin:transifex:transifex": "failed"}
+
+
+def test_the_run_deadline_ends_a_session_as_a_timeout(
+    root: Path, tmp_path: Path
+) -> None:
+    settings = {**SETTINGS, "deadline": time.monotonic() + 1.5}
+    record, _, _ = _run(
+        root, tmp_path, _case(), [{"reply": "x", "sleep": 30}], settings=settings
+    )
+    assert record["end"]["reason"] == "timeout"
+    assert record["end"]["detail"] == "run deadline passed"
+
+
 # errors and caps
 
 

@@ -76,4 +76,13 @@ jobs:
       - name: Run the evals of the affected specs
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: uv run python tools/run_evals.py --affected-base "origin/$BASE_REF"
+        # the deadline keeps the run, and its report, inside the job timeout
+        run: uv run python tools/run_evals.py --affected-base "origin/$BASE_REF" --deadline-minutes 40
+      - name: Upload the run folder
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eval-runs
+          path: evals/runs
+          if-no-files-found: ignore
+          retention-days: 7

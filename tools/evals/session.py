@@ -157,6 +157,15 @@ def _last_line(text: str, secrets: Mapping[str, str]) -> str:
     return lines[-1][:300] if lines else ""
 
 
+def _failed_stub(status: Mapping[str, str], server: str) -> str:
+    """The init name of the stub server when it did not connect, else an empty string."""
+    for name, state in status.items():
+        if server and (name == server or name.endswith(":" + server)):
+            if state == "failed":
+                return name
+    return ""
+
+
 def _error_detail(result: Mapping[str, Any]) -> str:
     reason = str(result.get("terminal_reason") or result.get("subtype") or "error")
     status = result.get("api_error_status")
@@ -232,6 +241,9 @@ def _play(
     timeout_s = float(
         case.get("timeout_s") or settings.get("timeout_s") or DEFAULT_TIMEOUT_S
     )
+    # `deadline` is a time.monotonic() value for the whole eval run, set by the
+    # eval command; a session never outlives it
+    deadline = settings.get("deadline")
     session_budget = float(settings.get("session_budget_usd") or budget_left)
     cap = min(session_budget, budget_left)
     pinned = str(settings.get("model") or "")
@@ -252,8 +264,12 @@ def _play(
             _end(record, "cost_cap", _cost_cap_detail(session_budget, budget_left))
             break
         remaining = timeout_s - (time.monotonic() - started)
+        limit = f"time limit of {timeout_s:g} s passed"
+        if deadline is not None and float(deadline) - time.monotonic() < remaining:
+            remaining = float(deadline) - time.monotonic()
+            limit = "run deadline passed"
         if remaining <= 0:
-            _end(record, "timeout", f"time limit of {timeout_s:g} s passed")
+            _end(record, "timeout", limit)
             break
 
         _set_turn(records, turn)
@@ -284,6 +300,11 @@ def _play(
         # difference from the previous total.
         total = float(result.get("total_cost_usd") or 0.0) if result else previous_total
         cost = max(total - previous_total, 0.0)
+        if result is None or timed_out:
+            # a killed turn reports no cost: charge the budget this call was
+            # given, its worst case, so the run's cap cannot drift
+            cost = left
+            total = previous_total + cost
         previous_total = max(total, previous_total)
         spent += cost
         record["cost_usd"] = round(spent, 6)
@@ -319,6 +340,7 @@ def _play(
             parsed["tool_uses"],
             write_tools,
             repo,
+            scratch=[run_dir / "tmp"],
         )
         if parsed["init"] is not None and not record["model"]:
             record["model"] = parsed["model"]
@@ -327,11 +349,20 @@ def _play(
                 "plugins": parsed["plugins"],
                 "skills": parsed["skills"],
                 "mcp_servers": parsed["mcp_servers"],
+                "mcp_status": parsed["mcp_status"],
             }
         if parsed["session_id"] and not session_id:
             session_id = parsed["session_id"]
             record["session_id"] = session_id
 
+        failed = _failed_stub(parsed["mcp_status"], str(ws.get("mcp_server") or ""))
+        if failed:
+            _end(
+                record,
+                "session_error",
+                f"the stub MCP server {failed} failed to connect",
+            )
+            break
         if pinned and parsed["model"] and not parsed["model"].startswith(pinned):
             _end(
                 record,
@@ -348,7 +379,7 @@ def _play(
             )
             break
         if timed_out:
-            _end(record, "timeout", f"time limit of {timeout_s:g} s passed")
+            _end(record, "timeout", limit)
             break
         if result is None:
             _end(

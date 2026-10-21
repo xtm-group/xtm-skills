@@ -2,7 +2,7 @@
 
     uv run python tools/run_evals.py [--id EV-NNN-nn] [--spec NNN] [--fr NNN:FR-x]
         [--story NNN:US-x] [--release] [--run-pending] [--max-cost-usd N]
-        [--json PATH] [--list] [--affected-base REF]
+        [--json PATH] [--list] [--affected-base REF] [--deadline-minutes N]
 
 Each selector may repeat: values of one selector OR, different selectors AND;
 with none, every case runs. Each case runs once per path, with no retry. Pending
@@ -13,6 +13,9 @@ Code version other than the pinned one as an error. Every run has a cost cap:
 the remaining runs are errors and none starts. `--affected-base REF` adds the
 specs that what changed since REF can affect (`evals/spec-paths.json`); with
 none affected it prints `skipped` and exits 0, and it needs `ANTHROPIC_API_KEY`.
+`--deadline-minutes N` bounds the whole run: a session ends as `timeout` when it
+passes, and the cases not started are errors, so the report is written before a
+CI job timeout cuts the run off.
 When `GITHUB_STEP_SUMMARY` is set, a one-line result is appended to it.
 
 Prints one compact JSON value (at most 4 KB) on stdout, progress on stderr, and
@@ -31,6 +34,7 @@ import math
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, NoReturn, Optional, Sequence, TextIO
 
@@ -81,6 +85,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--list", action="store_true", dest="list_only")
     parser.add_argument("--max-cost-usd", type=_cap, default=None)
     parser.add_argument("--affected-base", default=None)
+    parser.add_argument("--deadline-minutes", type=_cap, default=None)
     return parser
 
 
@@ -316,10 +321,22 @@ def main(
     folder = _run_dir(root, moment)
     rows: List[report.Row] = []
     spent = 0.0
+    deadline: Optional[float] = None
+    if args.deadline_minutes is not None:
+        deadline = time.monotonic() + args.deadline_minutes * 60
+        settings = {**settings, "deadline": deadline}
     for case in selected:
         for path in case["paths"]:
             if case["status"] == "pending" and not args.run_pending:
                 row = report.row(case, [], path=path, release=args.release)
+            elif deadline is not None and time.monotonic() >= deadline:
+                row = report.row(
+                    case,
+                    [],
+                    path=path,
+                    base=f"evals/runs/{folder.name}/{case['id']}/{path}",
+                    harness_error="run deadline reached",
+                )
             else:
                 run_dir = folder / str(case["id"]) / path
                 base = run_dir.relative_to(root).as_posix()
@@ -337,7 +354,10 @@ def main(
                 )
             spent += float(row["cost_usd"])
             rows.append(row)
-            sys.stderr.write(f"{row['id']} {row['path']}: {row['status']}\n")
+            sys.stderr.write(
+                f"{row['id']} {row['path']}: {row['status']}, "
+                f"{money.usd(spent)} USD spent\n"
+            )
 
     rep = report.build(
         rows,

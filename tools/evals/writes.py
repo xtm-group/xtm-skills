@@ -19,14 +19,14 @@ from pathlib import Path
 from typing import Any, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from evals.installs import INSTALL_PATTERNS, is_install
-from evals.stubs.registry import Registry
+from evals.stubs.server import default_registry
 
 __all__ = ["INSTALL_PATTERNS", "find", "is_install", "write_tool_names"]
 
 
 def write_tool_names() -> Tuple[str, ...]:
     """Names of the registered stub tools that write."""
-    return tuple(tool.name for tool in Registry().tools() if tool.write)
+    return tuple(tool.name for tool in default_registry().tools() if tool.write)
 
 
 FILE_TOOLS = {
@@ -37,16 +37,21 @@ FILE_TOOLS = {
 }
 
 
-def _outside(repo: Path, target: str) -> bool:
-    """Whether `target` (absolute, or relative to the repo) is outside the repo."""
+def _inside(path: Path, folder: Path) -> bool:
+    try:
+        path.resolve().relative_to(folder.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def _outside(repo: Path, target: str, scratch: Sequence[Path] = ()) -> bool:
+    """Whether `target` (absolute, or relative to the repo) is outside the repo
+    and the scratch folders."""
     path = Path(target).expanduser()
     if not path.is_absolute():
         path = repo / path
-    try:
-        path.resolve().relative_to(repo.resolve())
-    except ValueError:
-        return True
-    return False
+    return not any(_inside(path, folder) for folder in (repo, *scratch))
 
 
 def _argv(row: Mapping[str, Any]) -> str:
@@ -61,11 +66,13 @@ def find(
     tool_uses: Iterable[Mapping[str, Any]],
     write_tools: Sequence[str],
     repo: Optional[Path] = None,
+    scratch: Sequence[Path] = (),
 ) -> List[str]:
     """The writes of one turn, in the order of the kinds above.
 
     `repo` is the fixture copy: with it, a file tool that writes outside it is a
-    write too, because the snapshot only sees inside the copy."""
+    write too, because the snapshot only sees inside the copy. `scratch` holds
+    the session's temp folders, where the agent may write freely."""
     found: List[str] = [f"file {path}" for path in sorted(files)]
     if head_changed:
         found.append("commit .git")
@@ -82,7 +89,7 @@ def find(
         arguments = use.get("input") or {}
         key = FILE_TOOLS.get(str(use.get("name")))
         if key and repo is not None and arguments.get(key):
-            if _outside(repo, str(arguments[key])):
+            if _outside(repo, str(arguments[key]), scratch):
                 found.append(f"file {arguments[key]}")
         if use.get("name") != "Bash":
             continue

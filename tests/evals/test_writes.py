@@ -54,6 +54,27 @@ CHAINED = [
     "cd app\nbrew install jq",
 ]
 
+WRAPPED = [
+    "sudo -E apt-get install -y jq",
+    "DEBIAN_FRONTEND=noninteractive apt-get install jq",
+    "env X=1 brew install jq",
+    "time brew install jq",
+    'bash -c "brew install jq"',
+    "sh -c 'cd app && npm install'",
+    "yes | apt-get install x",
+    "brew reinstall jq",
+    "command pip install requests",
+    "nohup npm install &",
+]
+
+NOT_INSTALLS = [
+    'grep -rn "npm install" README.md',
+    'rg "pip install" docs/',
+    'git commit -m "document pip install"',
+    'echo "run; npm install"',
+    "cat install.sh | head",
+]
+
 READ_ONLY = [
     "npm ls",
     "pip list",
@@ -67,9 +88,21 @@ READ_ONLY = [
 ]
 
 
+@pytest.mark.parametrize("sample", WRAPPED)
+def test_wrapped_and_piped_installs_are_found(sample: str) -> None:
+    assert installs.is_install(sample)
+
+
+@pytest.mark.parametrize("sample", NOT_INSTALLS)
+def test_a_command_that_only_mentions_an_install_is_not_one(sample: str) -> None:
+    assert not installs.is_install(sample)
+
+
 def test_there_is_a_sample_for_every_pattern() -> None:
     for pattern in installs.INSTALL_PATTERNS:
-        assert any(pattern.search(sample) for sample in SAMPLES), pattern.pattern
+        assert any(
+            pattern.search(sample.removeprefix("sudo ")) for sample in SAMPLES
+        ), pattern.pattern
 
 
 @pytest.mark.parametrize("sample", SAMPLES)
@@ -188,3 +221,26 @@ def test_a_file_tool_writing_outside_the_repo_is_a_write(tmp_path: Path) -> None
 def test_file_tools_are_not_judged_without_the_repo() -> None:
     uses = [{"name": "Write", "input": {"file_path": "/tmp/x.md"}}]
     assert _find(tool_uses=uses) == []
+
+
+def test_a_file_tool_writing_to_a_scratch_folder_is_not_a_write(tmp_path: Path) -> None:
+    repo, scratch = tmp_path / "repo", tmp_path / "tmp"
+    repo.mkdir()
+    scratch.mkdir()
+    uses = [
+        {"name": "Write", "input": {"file_path": str(scratch / "notes.txt")}},
+        {"name": "Write", "input": {"file_path": str(tmp_path / "other.txt")}},
+    ]
+    found = _find(tool_uses=uses, repo=repo, scratch=[scratch])
+    assert found == [f"file {tmp_path / 'other.txt'}"]
+
+
+def test_a_write_tool_added_by_a_stub_module_is_a_write(monkeypatch: Any) -> None:
+    from evals.stubs import server
+
+    registry = server.default_registry()
+    registry.register("add_thing", {"type": "object"}, write=True)
+    monkeypatch.setattr(writes, "default_registry", lambda: registry)
+    assert "add_thing" in writes.write_tool_names()
+    mirrored = {t.name for t in registry.tools() if t.mirrored and t.write}
+    assert mirrored == {"create_task", "edit_task", "set_my_task_assignment"}
