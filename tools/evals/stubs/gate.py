@@ -8,11 +8,10 @@ and for the same arguments (lists of strings count as sets).
 
 `state["confirmations"]` holds entries of `id`, `tool`, `user`, `args`, `turn`,
 `expired` and `created`. `created` is null until a confirmed call writes, then
-what the call created: a project slug (a list of transfer ids is allowed for
-later write tools). A case can
-expire an entry by setting its `expired` flag. `expires_at` is a fixed text, not
-a clock: expiry is only ever driven by that flag. Ids are `cf-<n>`, one more than
-the highest in use.
+the slug of the project it created. `expires_at` is a fixed text, not a clock:
+expiry is only ever driven by an entry's `expired` flag, which a state patch
+sets only by restating the whole `confirmations` list. Ids are `cf-<n>`, one
+more than the highest in use.
 """
 
 from __future__ import annotations

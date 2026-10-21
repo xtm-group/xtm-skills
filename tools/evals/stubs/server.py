@@ -9,7 +9,8 @@ Every call reloads the state file, so a patch written between calls, or by an
 earlier server process, is seen by the next call. A handler that changes the
 state has it written back before the reply. Each call appends one line to the
 log: `seq`, `turn`, `name`, `arguments`, `_meta`, `outcome` and `result`.
-`outcome` is `ok`, `error` or `unstubbed`. The turn is the integer held in the
+`outcome` is `ok`, `error` or `unstubbed`. `result` is the tool's result; for an
+error it is the parsed error object when the text is a JSON object, else the text. The turn is the integer held in the
 `--turn` file, 0 when the file is missing.
 """
 

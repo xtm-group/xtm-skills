@@ -58,7 +58,8 @@ GRADER_TYPES = (
     "plugins",
 )
 # The options each grader reads; anything else is a typo that the grader would
-# ignore, which can turn a check into a pass.
+# ignore, which can turn a check into a pass. `stub_calls` is not listed: its
+# fields are checked by `_check_stub_calls_grader` against `stub_calls.FIELDS`.
 GRADER_KEYS: Dict[str, Sequence[str]] = {
     "files": ("none", "only", "exact"),
     "stub_state": ("query", "equals", "count", "contains", "absent"),
@@ -218,14 +219,14 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
         shown = kind if isinstance(kind, str) else _kind(kind)
         chk.add(f"{field}.type", f"unknown grader type {shown}")
         return
-    if kind != "stub_calls":  # its fields are checked by `_check_stub_calls_grader`
-        for key in grader:
-            if key != "type" and key not in GRADER_KEYS[kind]:
-                chk.add(f"{field}.{key}", f"unknown option for a {kind} grader")
+    if kind == "stub_calls":
+        _check_stub_calls_grader(chk, grader, field)
+        return
+    for key in grader:
+        if key != "type" and key not in GRADER_KEYS[kind]:
+            chk.add(f"{field}.{key}", f"unknown option for a {kind} grader")
     if kind == "files":
         _check_files_grader(chk, grader, field)
-    elif kind == "stub_calls":
-        _check_stub_calls_grader(chk, grader, field)
 
 
 def _check_stub_calls_grader(chk: _Checker, grader: Dict[str, Any], field: str) -> None:

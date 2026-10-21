@@ -2,7 +2,7 @@
 and for the rule that a gated tool's call is a write only when it is confirmed.
 
 The stub server logs a call's `result` as the parsed JSON the handler returned, or
-the error text; the recording `results` holds calls in that shape.
+the error text; the recording `stub-results` holds calls in that shape.
 """
 
 from __future__ import annotations
@@ -22,11 +22,11 @@ Spec = Dict[str, Any]
 
 
 def _passes(spec: Spec) -> None:
-    _passes_on("results", spec)
+    _passes_on("stub-results", spec)
 
 
 def _fails(spec: Spec, *words: str) -> str:
-    return _fails_on("results", spec, *words)
+    return _fails_on("stub-results", spec, *words)
 
 
 # result
@@ -59,20 +59,18 @@ def test_result_matches_an_error_text_exactly() -> None:
     _passes(
         {
             "type": "stub_calls",
-            "tool": "get_project_settings",
+            "tool": "get_project",
             "result": "Project nope was not found",
         }
     )
-    _fails(
-        {"type": "stub_calls", "tool": "get_project_settings", "result": "Forbidden"}
-    )
+    _fails({"type": "stub_calls", "tool": "get_project", "result": "Forbidden"})
 
 
 def test_error_contains_reads_the_error_text_of_a_real_log_line() -> None:
     _passes(
         {
             "type": "stub_calls",
-            "tool": "get_project_settings",
+            "tool": "get_project",
             "outcome": "error",
             "error_contains": "was not found",
         }

@@ -1,7 +1,7 @@
 """The error object the stub tools return.
 
-The error object of the stub project tools, shaped like the hosted server's tool
-errors: a failed call is an error whose text is the compact JSON
+The error object of the stub project tools, shaped like the errors planned for
+the Transifex server's project tools: a failed call is an error whose text is the compact JSON
 `{"error": {...}}`, so a skill can read the category and the offending field
 instead of parsing prose.
 

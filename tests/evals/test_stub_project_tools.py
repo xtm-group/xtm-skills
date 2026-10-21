@@ -506,180 +506,6 @@ def test_two_previews_mint_two_confirmations(make_client: Any) -> None:
     assert len(client.read_state()["confirmations"]) == 2
 
 
-# get_project_settings
-
-
-SETTINGS_KEYS = {"source_language", "target_languages", "type", "automatic_translation"}
-FILLUP_KEYS = {"translation_memory", "machine_translation", "ai"}
-SETTINGS = {"organization": "eval-org", "project": "old-app"}
-
-
-def _settings(client: ProjectStub, **overrides: Any) -> Tuple[bool, Any]:
-    return client.call_json("get_project_settings", {**SETTINGS, **overrides})
-
-
-def _old_app(state: Dict[str, Any]) -> Dict[str, Any]:
-    project: Dict[str, Any] = _projects(state)[0]
-    return project
-
-
-def test_get_project_settings_is_a_registered_read_with_its_schema() -> None:
-    tool = server.default_registry().get("get_project_settings")
-
-    assert tool is not None
-    assert tool.write is False
-    assert tool.gated is False
-    assert tool.handler is not None
-    assert set(tool.input_schema["properties"]) == {"organization", "project"}
-    assert set(tool.input_schema["required"]) == {"organization", "project"}
-
-
-def test_both_project_tools_are_listed(make_client: Any) -> None:
-    client = make_client()
-
-    names = [tool["name"] for tool in client.send("tools/list")["result"]["tools"]]
-
-    assert names[-2:] == ["create_project", "get_project_settings"]
-
-
-def test_each_fillup_reads_on_off_or_unknown_with_exactly_the_result_keys(
-    make_client: Any,
-) -> None:
-    state = _state()
-    _old_app(state)["settings"] = {"tm_fillup": False, "mt_fillup": True}
-    client = make_client(state)
-
-    is_error, body = _settings(client)
-
-    assert is_error is False
-    assert set(body) == SETTINGS_KEYS
-    assert set(body["automatic_translation"]) == FILLUP_KEYS
-    assert body == {
-        "source_language": "en",
-        "target_languages": ["fr"],
-        "type": "file_based",
-        "automatic_translation": {
-            "translation_memory": "off",
-            "machine_translation": "on",
-            "ai": "unknown",
-        },
-    }
-
-
-def test_a_project_with_no_settings_reads_unknown_never_off(make_client: Any) -> None:
-    client = make_client()
-
-    _, body = _settings(client)
-
-    assert body["automatic_translation"] == {
-        "translation_memory": "unknown",
-        "machine_translation": "unknown",
-        "ai": "unknown",
-    }
-
-
-def test_ai_fillup_reads_on_when_the_state_says_so(make_client: Any) -> None:
-    state = _state()
-    _old_app(state)["settings"] = {"ai_fillup": True}
-    client = make_client(state)
-
-    _, body = _settings(client)
-
-    assert body["automatic_translation"]["ai"] == "on"
-    assert stubstate.validate(client.read_state()) == []
-
-
-def test_target_languages_are_sorted_and_the_type_comes_from_the_state(
-    make_client: Any,
-) -> None:
-    state = _state()
-    project = _old_app(state)
-    project.update({"languages": ["fr", "de", "ar"], "type": "native"})
-    client = make_client(state)
-
-    _, body = _settings(client)
-
-    assert body["target_languages"] == ["ar", "de", "fr"]
-    assert body["type"] == "native"
-
-
-def test_an_unlisted_type_is_passed_through(make_client: Any) -> None:
-    state = _state()
-    _old_app(state)["type"] = "live"
-    client = make_client(state)
-
-    assert _settings(client)[1]["type"] == "live"
-
-
-def test_a_project_without_access_is_a_permission_error_naming_only_the_project(
-    make_client: Any,
-) -> None:
-    state = _state()
-    project = _old_app(state)
-    project.update({"access": False, "name": "Secret Name"})
-    client = make_client(state)
-
-    error = _error(_settings(client))
-
-    assert error["category"] == "permission"
-    assert error["operation"] == "get_project_settings"
-    assert error["field"] == "project"
-    assert error["value"] == "old-app"
-    assert error["required_access"].startswith("project access")
-    assert "Secret Name" not in json.dumps(error)
-
-
-@pytest.mark.parametrize(
-    "overrides", [{"project": "nope"}, {"organization": "nowhere"}]
-)
-def test_a_missing_project_is_not_found(
-    make_client: Any, overrides: Dict[str, Any]
-) -> None:
-    client = make_client()
-    before = client.state.read_bytes()
-
-    error = _error(_settings(client, **overrides))
-
-    assert error["category"] == "not_found"
-    assert error["field"] == "project"
-    assert error["value"] == overrides.get("project", "old-app")
-    assert client.state.read_bytes() == before
-
-
-def test_a_state_that_is_not_signed_in_fails_like_the_read_tools_here_too(
-    make_client: Any,
-) -> None:
-    state = _state()
-    state["connection"]["token_valid"] = False
-    client = make_client(state)
-
-    is_error, text = _settings(client)
-
-    assert is_error is True
-    assert text == errors.UNAUTHORIZED
-
-
-def test_a_project_the_stub_created_reads_back_with_every_setting_unknown(
-    make_client: Any,
-) -> None:
-    client = make_client()
-    _, preview = _preview(client)
-    _confirm(client, preview["confirmation_id"])
-
-    _, body = _settings(client, project="shop-app")
-
-    assert body == {
-        "source_language": "en",
-        "target_languages": ["de", "fr"],
-        "type": "file_based",
-        "automatic_translation": {
-            "translation_memory": "unknown",
-            "machine_translation": "unknown",
-            "ai": "unknown",
-        },
-    }
-
-
 # Refusals and edge cases
 
 
@@ -779,7 +605,6 @@ def test_the_real_registry_makes_a_preview_a_read_and_a_confirmation_a_write(
 ) -> None:
     tools = writes.write_tools()
     assert tools["create_project"] is True
-    assert "get_project_settings" not in tools
     client = make_client()
     _, preview = _preview(client)
     preview_rows = client.log_lines()
@@ -795,17 +620,14 @@ def test_the_real_registry_makes_a_preview_a_read_and_a_confirmation_a_write(
 def test_install_finishes_tools_the_registry_already_has() -> None:
     reg = registry.Registry()
     reg.register("create_project", {"type": "object"}, description="listed")
-    reg.register("get_project_settings", {"type": "object"}, description="listed")
 
     transifex_projects.install(reg)
 
     create = reg.get("create_project")
-    settings = reg.get("get_project_settings")
-    assert create is not None and settings is not None
+    assert create is not None
     assert (create.write, create.gated) == (True, True)
-    assert (settings.write, settings.gated) == (False, False)
-    assert create.handler is not None and settings.handler is not None
-    assert create.description == settings.description == "listed"
+    assert create.handler is not None
+    assert create.description == "listed"
 
 
 # Grading the call log

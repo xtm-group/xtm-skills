@@ -101,7 +101,7 @@ def test_an_unknown_extra_key_is_rejected() -> None:
 def test_the_tool_error_text_is_compact_json_under_one_error_key() -> None:
     error = plugin_errors.tool_error(
         "not_found",
-        "get_project_settings",
+        "get_project",
         field="project",
         message="Project nope was not found.",
         next_step="Check the slug.",
