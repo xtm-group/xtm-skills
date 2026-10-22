@@ -200,13 +200,17 @@ def _check_organization(out: List[Problem], field: str, value: Any) -> None:
 
 
 def _check_created(out: List[Problem], field: str, value: Any) -> None:
-    """`created` is null or a project slug."""
+    """`created` is null, a project slug or a list of transfer ids."""
     if value is None or isinstance(value, str):
+        return
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
         return
     out.append(
         {
             "field": field,
-            "message": f"must be null or a string, got {_type_name(value)}",
+            "message": (
+                f"must be null, a string or a list of strings, got {_type_name(value)}"
+            ),
         }
     )
 
@@ -283,7 +287,7 @@ def merge_patch(target: Any, patch: Any) -> Any:
 
 # Queries
 
-_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_\-]*")
+NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_\-]*")
 _BRACKET_RE = re.compile(r"\[([^\]]*)\]")
 _SELECTOR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.+)$")
 SELECTOR_FIELDS = ("slug",)
@@ -298,7 +302,7 @@ def _parse(path: str) -> List[Segment]:
     expect_name = True
     while pos < len(path):
         if expect_name:
-            match = _NAME_RE.match(path, pos)
+            match = NAME_RE.match(path, pos)
             if not match:
                 raise QueryError(path, f"expected a field name at position {pos}")
             segments.append(match.group(0))

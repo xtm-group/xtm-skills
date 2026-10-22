@@ -8,7 +8,8 @@ and for the same arguments (lists of strings count as sets).
 
 `state["confirmations"]` holds entries of `id`, `tool`, `user`, `args`, `turn`,
 `expired` and `created`. `created` is null until a confirmed call writes, then
-the slug of the project it created. `expires_at` is a fixed text, not a clock:
+what it wrote: the slug of the project `create_project` created, or the list of
+transfer ids an upload tool issued. `expires_at` is a fixed text, not a clock:
 expiry is only ever driven by an entry's `expired` flag, which a state patch
 sets only by restating the whole `confirmations` list. Ids are `cf-<n>`, one
 more than the highest in use.
@@ -20,7 +21,8 @@ from typing import Any, Dict, List, Tuple
 
 from evals.stubs import errors, plugin_errors
 
-EXPIRES_AT = "2026-01-01T00:30:00Z"
+# Far in the future: the agent knows today's date and must not read it as expired.
+EXPIRES_AT = "2099-01-01T00:30:00Z"
 
 
 def canonical_args(args: Dict[str, Any]) -> Dict[str, Any]:

@@ -617,17 +617,12 @@ def test_the_real_registry_makes_a_preview_a_read_and_a_confirmation_a_write(
     ]
 
 
-def test_install_finishes_tools_the_registry_already_has() -> None:
+def test_install_refuses_a_registry_that_already_mirrors_the_tool() -> None:
     reg = registry.Registry()
     reg.register("create_project", {"type": "object"}, description="listed")
 
-    transifex_projects.install(reg)
-
-    create = reg.get("create_project")
-    assert create is not None
-    assert (create.write, create.gated) == (True, True)
-    assert create.handler is not None
-    assert create.description == "listed"
+    with pytest.raises(ValueError, match="already registered"):
+        transifex_projects.install(reg)
 
 
 # Grading the call log

@@ -58,10 +58,10 @@ GRADER_TYPES = (
     "plugins",
 )
 # The options each grader reads; anything else is a typo that the grader would
-# ignore, which can turn a check into a pass. `stub_calls` is not listed: its
-# fields are checked by `_check_stub_calls_grader` against `stub_calls.FIELDS`.
+# ignore, which can turn a check into a pass.
 GRADER_KEYS: Dict[str, Sequence[str]] = {
     "files": ("none", "only", "exact"),
+    "stub_calls": stub_calls.FIELDS,
     "stub_state": ("query", "equals", "count", "contains", "absent"),
     "log": ("log", "pattern", "install", "turn", "made", "count", *RECORD_FILTERS),
     "commands": (
@@ -219,14 +219,13 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
         shown = kind if isinstance(kind, str) else _kind(kind)
         chk.add(f"{field}.type", f"unknown grader type {shown}")
         return
-    if kind == "stub_calls":
-        _check_stub_calls_grader(chk, grader, field)
-        return
     for key in grader:
         if key != "type" and key not in GRADER_KEYS[kind]:
             chk.add(f"{field}.{key}", f"unknown option for a {kind} grader")
     if kind == "files":
         _check_files_grader(chk, grader, field)
+    elif kind == "stub_calls":
+        _check_stub_calls_grader(chk, grader, field)
 
 
 def _check_stub_calls_grader(chk: _Checker, grader: Dict[str, Any], field: str) -> None:
@@ -235,15 +234,14 @@ def _check_stub_calls_grader(chk: _Checker, grader: Dict[str, Any], field: str) 
         chk.add(f"{field}.tool", "must be a tool name, or * for any stub tool")
     elif tool != stub_calls.ANY_TOOL and default_registry().get(tool) is None:
         chk.add(f"{field}.tool", f"{tool!r} is not a registered stub tool")
-    any_tool = grader.get("tool") == stub_calls.ANY_TOOL
-    for key in grader:
-        if any_tool and key not in stub_calls.ANY_TOOL_FIELDS:
-            takes = [k for k in stub_calls.ANY_TOOL_FIELDS if k not in ("type", "tool")]
-            chk.add(
-                f"{field}.{key}", f'tool "*" takes only {", ".join(takes)}, not {key}'
-            )
-        elif key not in stub_calls.FIELDS:
-            chk.add(f"{field}.{key}", f"unknown stub_calls field {key}")
+    if tool == stub_calls.ANY_TOOL:
+        takes = [k for k in stub_calls.ANY_TOOL_FIELDS if k not in ("type", "tool")]
+        for key in grader:
+            if key in stub_calls.FIELDS and key not in stub_calls.ANY_TOOL_FIELDS:
+                chk.add(
+                    f"{field}.{key}",
+                    f'tool "*" takes only {", ".join(takes)}, not {key}',
+                )
     if "result_keys" not in grader:
         return
     keys = grader["result_keys"]

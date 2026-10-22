@@ -356,10 +356,10 @@ def test_known_languages_and_confirmations_are_accepted() -> None:
 
 @pytest.mark.parametrize(
     "created",
-    [None, "shop-app"],
-    ids=["null", "slug"],
+    [None, "shop-app", ["tr-1", "tr-2"], []],
+    ids=["null", "slug", "transfer ids", "empty list"],
 )
-def test_created_may_be_null_or_a_slug(created: Any) -> None:
+def test_created_may_be_null_a_slug_or_a_list_of_transfer_ids(created: Any) -> None:
     state = _state()
     state["confirmations"] = [_confirmation(created=created)]
     assert stubstate.validate(state) == []
@@ -367,8 +367,8 @@ def test_created_may_be_null_or_a_slug(created: Any) -> None:
 
 @pytest.mark.parametrize(
     "created",
-    [3, 1.5, True, {"slug": "shop-app"}, ["shop-app"], []],
-    ids=["number", "float", "boolean", "map", "list", "empty list"],
+    [3, 1.5, True, {"slug": "shop-app"}, [1], ["tr-1", None]],
+    ids=["number", "float", "boolean", "map", "list of numbers", "list with null"],
 )
 def test_created_rejects_any_other_type(created: Any) -> None:
     state = _state()

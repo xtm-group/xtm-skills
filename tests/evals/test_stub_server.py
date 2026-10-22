@@ -59,7 +59,7 @@ LAUNCHER = textwrap.dedent(
     """
     import sys
     sys.path.insert(0, {tools!r})
-    from evals.stubs import errors, registry, server
+    from evals.stubs import errors, plugin_errors, registry, server
 
 
     def rename(ctx, arguments):
@@ -71,11 +71,14 @@ LAUNCHER = textwrap.dedent(
         raise RuntimeError("secret detail")
 
 
-    def guarded(ctx, arguments):
-        errors.require_write_access(
-            ctx.state, arguments["organization"], arguments.get("project")
+    def json_text(ctx, arguments):
+        raise errors.ToolError('{{"looks": "like an object"}}')
+
+
+    def error_object(ctx, arguments):
+        raise plugin_errors.tool_error(
+            "conflict", "error_object", message="Taken.", next_step="Pick another."
         )
-        return {{"ok": True}}
 
 
     def visible(ctx, arguments):
@@ -83,7 +86,8 @@ LAUNCHER = textwrap.dedent(
 
 
     reg = registry.Registry()
-    reg.register("guarded_write", {{"type": "object"}}, write=True, handler=guarded)
+    reg.register("json_text", {{"type": "object"}}, handler=json_text)
+    reg.register("error_object", {{"type": "object"}}, handler=error_object)
     reg.register("visible_failure", {{"type": "object"}}, handler=visible)
     reg.register(
         "rename_user",
@@ -389,7 +393,8 @@ def test_registered_tools_join_the_list(make_stub: Any) -> None:
     stub = make_stub(launcher=True)
     names = [tool["name"] for tool in stub.send("tools/list")["result"]["tools"]]
     assert names == MIRRORED + [
-        "guarded_write",
+        "json_text",
+        "error_object",
         "visible_failure",
         "rename_user",
         "explode",
@@ -665,38 +670,6 @@ def test_unauthorized_text_does_not_hide_unstubbed_tools(make_stub: Any) -> None
     assert _text(result) == "No stub for tool get_task"
 
 
-def test_write_in_an_organization_that_cannot_create_is_forbidden(
-    make_stub: Any,
-) -> None:
-    stub = make_stub(launcher=True)
-    state = json.loads(stub.state.read_text(encoding="utf-8"))
-    state["organizations"][0]["can_create_projects"] = False
-    stub.state.write_text(json.dumps(state), encoding="utf-8")
-    result = stub.call("guarded_write", {"organization": "eval-org"})
-    assert result["isError"] is True
-    assert _text(result) == "Forbidden"
-    assert stub.log_lines()[0]["outcome"] == "error"
-
-
-def test_write_in_a_project_without_access_is_forbidden(make_stub: Any) -> None:
-    stub = make_stub(launcher=True)
-    state = json.loads(stub.state.read_text(encoding="utf-8"))
-    state["organizations"][0]["projects"][0]["access"] = False
-    stub.state.write_text(json.dumps(state), encoding="utf-8")
-    result = stub.call("guarded_write", PROJ)
-    assert _text(result) == "Forbidden"
-    allowed = stub.call("guarded_write", {"organization": "eval-org"})
-    assert _data(allowed) == {"ok": True}
-
-
-def test_write_to_a_missing_slug_is_a_masked_error(make_stub: Any) -> None:
-    stub = make_stub(launcher=True)
-    result = stub.call("guarded_write", {"organization": "nope"})
-    assert _text(result) == "Error calling tool 'guarded_write'"
-    result = stub.call("guarded_write", {"organization": "eval-org", "project": "nope"})
-    assert _text(result) == "Error calling tool 'guarded_write'"
-
-
 def test_visible_tool_error_returns_its_message(make_stub: Any) -> None:
     stub = make_stub(launcher=True)
     result = stub.call("visible_failure")
@@ -705,9 +678,20 @@ def test_visible_tool_error_returns_its_message(make_stub: Any) -> None:
     assert stub.log_lines()[0]["outcome"] == "error"
 
 
+def test_an_error_object_is_logged_as_the_object_and_plain_text_as_text(
+    make_stub: Any,
+) -> None:
+    stub = make_stub(launcher=True)
+    raised = stub.call("error_object")
+    plain = stub.call("json_text")
+    first, second = stub.log_lines()
+    assert first["result"] == json.loads(_text(raised))
+    assert first["result"]["error"]["category"] == "conflict"
+    assert second["result"] == _text(plain) == '{"looks": "like an object"}'
+
+
 def test_error_texts() -> None:
     assert errors.UNAUTHORIZED == "Invalid or missing token"
-    assert errors.FORBIDDEN == "Forbidden"
     assert errors.masked("get_project") == "Error calling tool 'get_project'"
     assert errors.unstubbed("x") == "No stub for tool x"
 

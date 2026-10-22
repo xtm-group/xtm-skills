@@ -10,8 +10,8 @@ earlier server process, is seen by the next call. A handler that changes the
 state has it written back before the reply. Each call appends one line to the
 log: `seq`, `turn`, `name`, `arguments`, `_meta`, `outcome` and `result`.
 `outcome` is `ok`, `error` or `unstubbed`. `result` is the tool's result; for an
-error it is the parsed error object when the text is a JSON object, else the text. The turn is the integer held in the
-`--turn` file, 0 when the file is missing.
+error it is the error object the tool raised (`ToolError.body`), else the text.
+The turn is the integer held in the `--turn` file, 0 when the file is missing.
 """
 
 from __future__ import annotations
@@ -55,15 +55,6 @@ def _write_json(path: Path, value: Any) -> None:
     temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     temp.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)
-
-
-def _json_object_or_text(text: str) -> Any:
-    """The parsed object when `text` is a JSON object, else the text itself."""
-    try:
-        value = json.loads(text)
-    except ValueError:
-        return text
-    return value if isinstance(value, dict) else text
 
 
 def _text_result(text: str, is_error: bool) -> Dict[str, Any]:
@@ -125,7 +116,7 @@ class Server:
                 outcome = "error"
                 text = str(error)
                 reply = _text_result(text, True)
-                result = _json_object_or_text(text)
+                result = text if error.body is None else error.body
             except Exception:  # failures are masked, as the real server does
                 outcome = "error"
                 text = errors.masked(name)
