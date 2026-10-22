@@ -455,6 +455,63 @@ def test_a_rewrite_ignores_the_choices_the_new_assessment_carries(
     assert back is not None and back["choices"]["setup_type"] == "gitapp"
 
 
+def test_a_first_write_drops_carried_choices_for_an_app_the_assessment_lacks(
+    tmp_path: Path,
+) -> None:
+    repo, out = _repo(tmp_path), str(tmp_path / "out")
+    carried = handoff_store.empty_choices()
+    carried["apps"] = ["gone", "web"]
+    carried["framework"] = {"gone": "none", "web": "react-intl"}
+    handoff_store.write(repo, _assessment(apps=[_app("web")], choices=carried), out)
+    back = handoff_store.read(repo, out)
+    assert back is not None
+    assert back["choices"]["apps"] == ["web"]
+    assert back["choices"]["framework"] == {"web": "react-intl"}
+
+
+def test_a_lone_surrogate_in_the_assessment_is_written_escaped(tmp_path: Path) -> None:
+    repo, out = _repo(tmp_path), str(tmp_path / "out")
+    bad = _assessment(
+        apps=[_app("web", example={"text": "Welcome back \ud83d friend"})]
+    )
+    path = handoff_store.write(repo, bad, out)
+    assert Path(path).is_file()
+    assert handoff_store.read(repo, out) is not None
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"apps": [["web"]]},
+        {"remotes": 3},
+    ],
+)
+def test_a_stored_file_with_an_odd_shape_does_not_block_a_write(
+    tmp_path: Path, stored: Dict[str, Any]
+) -> None:
+    repo, out = _repo(tmp_path), str(tmp_path / "out")
+    path = handoff_store.write(repo, _assessment(apps=[_app("web")]), out)
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data.update(stored)
+    data["choices"]["apps"] = [["web"]]
+    Path(path).write_text(json.dumps(data), encoding="utf-8")
+    handoff_store.write(repo, _assessment(apps=[_app("web")]), out)
+
+
+def test_repo_roots_that_differ_only_by_case_or_normalization_share_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    out = str(tmp_path / "out")
+    root = str(tmp_path / "MyRepo")
+    assert handoff_store.location(root, out) == handoff_store.location(
+        str(tmp_path / "myrepo"), out
+    )
+    assert handoff_store.location(str(tmp_path / "Caf\u00e9"), out) == (
+        handoff_store.location(str(tmp_path / "Cafe\u0301"), out)
+    )
+
+
 def test_a_rewrite_drops_choices_for_an_app_that_is_gone(tmp_path: Path) -> None:
     repo, out = _repo(tmp_path), str(tmp_path / "out")
     _with_choices(

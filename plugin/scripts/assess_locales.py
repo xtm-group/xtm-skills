@@ -50,13 +50,14 @@ PROPERTIES = "PROPERTIES"
 # A file larger than this is not read to tell its format.
 MAX_FILE_BYTES = assess_files.MAX_FILE_BYTES
 
+_ANDROID_LEGACY = {"iw": "he", "in": "id", "ji": "yi"}
 _ANDROID_REGION = re.compile(r"r([A-Za-z]{2}|[0-9]{3})")
 
 _CHROME_PATH = re.compile(r"(?:^|/)_locales/([^/]+)/messages\.json$")
 _ANDROID_PATH = re.compile(r"(?:^|/)res/values[^/]*/[^/]+\.xml$")
 _ANDROID_TAG = re.compile(r"<(?:string|plurals|string-array)[\s>/]")
 _YAML_TOP_KEY = re.compile(
-    r"""^(?:"([^"]*)"|'([^']*)'|([^\s#'"\-\[\]{}&*!|>%@`,?][^:]*?))\s*:(?:\s|$)"""
+    r"""^(?:"([^"]*)"|'([^']*)'|([^\s#'"\-\[\]{}&*!|>%@`,?][^:]*)):(?:\s|$)"""
 )
 
 # Tooling files that look like locale files by their content but are not.
@@ -112,6 +113,7 @@ def _android_language(qualifier: str) -> Optional[str]:
     if qualifier.startswith("b+"):
         return name_language(qualifier[2:].replace("+", "-"))
     tokens = qualifier.split("-")
+    tokens[0] = _ANDROID_LEGACY.get(tokens[0], tokens[0])
     language = assess_stacks.match_language(tokens[0])
     if language is None:
         return None
@@ -258,12 +260,18 @@ def _is_yaml_tooling(rel: str, base: str) -> bool:
     )
 
 
-def detect_format(repo: Union[str, "os.PathLike[str]"], rel: str) -> Optional[str]:
+def detect_format(
+    repo: Union[str, "os.PathLike[str]"], rel: str, declared: bool = False
+) -> Optional[str]:
     """The format of the repo file `rel`, or None when it is not a locale file.
 
-    JSON, YAML and Android XML are read to tell them apart; the other formats go
-    by their name. A file that cannot be read is None, and so is JSON that does not parse; YAML
-    that does not parse is told by its top-level keys.
+    A JSON or YAML file counts only when its path says it is a locale file (a
+    locale folder or a language in a name, `assess_stacks.is_locale_path`), then
+    it is read to tell the formats apart. Android XML is read too; the other
+    formats go by their name. `declared=True` is for a file a config names as a
+    locale file: the path needs no such signal, and a `.properties` file needs no
+    language in its name. A file that cannot be read is None, and so is JSON that
+    does not parse; YAML that does not parse is told by its top-level keys.
     """
     base = rel.rsplit("/", 1)[-1].lower()
     ext = os.path.splitext(base)[1]
@@ -277,6 +285,8 @@ def detect_format(repo: Union[str, "os.PathLike[str]"], rel: str) -> Optional[st
     if ext in simple:
         return simple[ext]
     if ext == ".properties":
+        if declared:
+            return PROPERTIES
         # `*_<lang>.properties`: a language after an underscore
         original = os.path.splitext(rel.rsplit("/", 1)[-1])[0]
         segments = assess_stacks.stem_segments(original, "_", whole=False)
@@ -290,12 +300,16 @@ def detect_format(repo: Union[str, "os.PathLike[str]"], rel: str) -> Optional[st
         chrome = _CHROME_PATH.search(rel)
         if chrome and name_language(chrome.group(1)) is not None:
             return CHROME
-        if _is_json_tooling(base):
+        if _is_json_tooling(base) or not (
+            declared or assess_stacks.is_locale_path(rel)
+        ):
             return None
         text = _read(repo, rel)
         return _json_format(text) if text is not None else None
     if ext in (".yml", ".yaml"):
-        if _is_yaml_tooling(rel, base):
+        if _is_yaml_tooling(rel, base) or not (
+            declared or assess_stacks.is_locale_path(rel)
+        ):
             return None
         text = _read(repo, rel)
         return _yaml_format(text) if text is not None else None
@@ -396,12 +410,14 @@ def _lookup(code: str, lang_map: Dict[str, str]) -> Optional[str]:
     """The Transifex code a file's language code stands for, or None.
 
     The code is looked up case-exact among the local values of `lang_map` (the
-    first key in config order wins), else it is read as a language.
+    first key in config order wins). Otherwise it counts only when it is exactly a
+    Transifex code, as the CLI sends a captured code as written: `pt-br` with no
+    map is None, `pt_BR` is `pt_BR`.
     """
     for remote, local in lang_map.items():
         if local == code:
             return remote
-    return name_language(code)
+    return code if code in assess_stacks.LANGUAGE_CODES else None
 
 
 @dataclass
@@ -421,6 +437,9 @@ class _Spec:
     lang_map: Dict[str, str] = field(default_factory=dict)
     declared_type: Optional[str] = None
     source_lang: Optional[str] = None
+    # GitApp `dir` and `dynamic` filters: the sources are found first, then each
+    # translation path is built from them (set by `_spec`)
+    gitapp: Optional[Dict[str, str]] = None
 
 
 def _text(value: Any) -> Optional[str]:
@@ -460,9 +479,12 @@ def _spec(entry: Dict[str, Any]) -> _Spec:
         if refused:
             spec.pattern = filter_text
         elif path is not None:
+            if entry["kind"] == "gitapp":
+                path = _gitapp_pattern(spec, entry, path, source_text)
             spec.pattern = path
-            spec.regex = _compile(path)
-            if spec.regex is None and single_file_ok:
+            if spec.gitapp is None:
+                spec.regex = _compile(path)
+            if spec.regex is None and spec.gitapp is None and single_file_ok:
                 spec.single = path
     if source_text is not None:
         spec.source, spec.source_refused = resolve(source_text)
@@ -474,6 +496,46 @@ def _spec(entry: Dict[str, Any]) -> _Spec:
         elif path is not None:
             spec.overrides.append((local, path, text))
     return spec
+
+
+def _gitapp_pattern(
+    spec: _Spec, entry: Dict[str, Any], path: str, source_text: Optional[str]
+) -> str:
+    """The translation pattern of a GitApp filter, as GitApp builds a path.
+
+    A `file` filter whose expression ends in `/` is a folder: the translation is
+    that folder plus the source file's name. A `dir` filter's expression is a
+    folder too, the translation adds the source's path below `source_file_dir`
+    (a PO `.pot` becomes `.po`). A `dynamic` filter's `<file>` and `<dir>` take the
+    values the source expression captured. For the last two `spec.gitapp` holds
+    the fields `_gitapp_members` needs.
+    """
+    kind = entry.get("filter_type")
+    if kind == "file":
+        source, _refused = _git_path(source_text) if source_text else (None, False)
+        if path.endswith("/") and source is not None:
+            return path + source.rsplit("/", 1)[-1]
+    elif kind == "dir":
+        folder, refused = _git_path(entry.get("source_file_dir") or "")
+        extension = (entry.get("source_file_extension") or "").lstrip(".")
+        if not refused and extension:
+            spec.gitapp = {
+                "type": "dir",
+                "source_dir": folder.rstrip("/") + "/" if folder else "",
+                "extension": extension,
+                "format": str(entry.get("file_format") or "").upper(),
+                "expression": path.rstrip("/") + "/",
+            }
+            return path.rstrip("/") + "/"
+    elif kind == "dynamic":
+        expression, refused = _git_path(entry.get("source_files_expression") or "")
+        if not refused and expression:
+            spec.gitapp = {
+                "type": "dynamic",
+                "source_expression": expression,
+                "expression": path,
+            }
+    return path
 
 
 def _excluded_by(entries: Iterable[Dict[str, Any]]) -> Callable[[str], bool]:
@@ -514,7 +576,10 @@ def _candidates(names: List[str], spec: _Spec) -> List[str]:
         return [spec.single] if _contains(names, spec.single) else []
     if spec.regex is None or spec.pattern is None:
         return []
-    prefix = spec.pattern.split(_LANG, 1)[0]
+    return _with_prefix(names, spec.pattern.split(_LANG, 1)[0])
+
+
+def _with_prefix(names: List[str], prefix: str) -> List[str]:
     start = bisect.bisect_left(names, prefix)
     end = start
     while end < len(names) and names[end].startswith(prefix):
@@ -522,16 +587,125 @@ def _candidates(names: List[str], spec: _Spec) -> List[str]:
     return names[start:end]
 
 
+_TOKENS = re.compile(r"<(lang|dir|file)>")
+
+
+def _expression_regex(expression: str, whole: Dict[str, str]) -> "re.Pattern[str]":
+    """The regex of an expression with `<lang>`, `<dir>` and `<file>`.
+
+    `whole` gives the regex of each token the first time it is seen; a repeat must
+    equal the first.
+    """
+    out = ""
+    seen: Set[str] = set()
+    last = 0
+    for token in _TOKENS.finditer(expression):
+        name = token.group(1)
+        out += re.escape(expression[last : token.start()])
+        # a token this filter type does not use (`<file>` in a `dir` filter) is
+        # taken as plain text, as GitApp leaves it
+        if name not in whole:
+            out += re.escape(token.group())
+        else:
+            out += f"(?P={name})" if name in seen else f"(?P<{name}>{whole[name]})"
+            seen.add(name)
+        last = token.end()
+    return re.compile(out + re.escape(expression[last:]))
+
+
+def _gitapp_members(
+    spec: _Spec, names: List[str], state: Callable[[str], str]
+) -> Tuple[List[str], List[Tuple[str, str]]]:
+    """`(source paths, (translation path, captured language))` of a `dir` or `dynamic` filter.
+
+    GitApp finds the source files first, then puts each language into the
+    expression to get a translation path. With no project languages here, the
+    language is captured and the path built from each source is matched against
+    the file list.
+    """
+    info = spec.gitapp
+    assert info is not None
+    if info["type"] == "dir":
+        folder, extension = info["source_dir"], info["extension"]
+        extensions = {extension}
+        if info["format"] == "PO" and extension == "po":
+            extensions.add("pot")
+        sources = [
+            name
+            for name in _with_prefix(names, folder)
+            if name.rsplit(".", 1)[-1] in extensions
+            and "." in name
+            and state(name) == "member"
+        ]
+        source_set = set(sources)
+        wanted = set()
+        for name in sources:
+            rest = name[len(folder) :]
+            if info["format"] == "PO" and extension in ("po", "pot"):
+                rest = rest.rsplit(".", 1)[0] + ".po"
+            wanted.add(rest)
+        regex = _expression_regex(info["expression"], {"lang": "[^/]+"})
+        translations = []
+        prefix = info["expression"].split(_LANG, 1)[0]
+        for name in _with_prefix(names, prefix):
+            found = regex.match(name)
+            if found is None or state(name) != "member" or name in source_set:
+                continue
+            if name[found.end() :] in wanted and "lang" in found.groupdict():
+                translations.append((name, found.group("lang")))
+        return sources, translations
+    expression = info["source_expression"]
+    folder_part, _, file_part = expression.rpartition("/")
+    extension = file_part.rsplit(".", 1)[-1]
+    source_regex = _expression_regex(
+        (folder_part + "/" if folder_part else "") + file_part,
+        {"dir": ".+", "file": "[^/]+"},
+    )
+    pairs: Set[Tuple[Optional[str], Optional[str]]] = set()
+    sources = []
+    for name in names:
+        if "." not in name or name.rsplit(".", 1)[-1] != extension:
+            continue
+        found = source_regex.fullmatch(name)
+        if found is None or state(name) != "member":
+            continue
+        sources.append(name)
+        values = found.groupdict()
+        pairs.add((values.get("dir"), values.get("file")))
+    source_set = set(sources)
+    expression = info["expression"]
+    regex = _expression_regex(
+        expression, {"lang": "[^/]+", "dir": ".+", "file": "[^/]+"}
+    )
+    translations = []
+    prefix = expression.split("<", 1)[0]
+    for name in _with_prefix(names, prefix):
+        found = regex.fullmatch(name)
+        if found is None or state(name) != "member" or name in source_set:
+            continue
+        values = found.groupdict()
+        if (values.get("dir"), values.get("file")) in pairs and "lang" in values:
+            translations.append((name, values["lang"]))
+    return sources, translations
+
+
 def _contains(names: List[str], path: str) -> bool:
     index = bisect.bisect_left(names, path)
     return index < len(names) and names[index] == path
+
+
+_SAME_FORMATS = (
+    {YML, YAML_GENERIC},
+    {STRINGS, "STRINGSDICT"},
+    {PROPERTIES, "UNICODEPROPERTIES"},
+)
 
 
 def _agrees(declared: str, detected: Optional[str]) -> bool:
     if detected is None:
         return False
     first, second = declared.upper(), detected.upper()
-    return first == second or {first, second} == {YML, YAML_GENERIC}
+    return first == second or {first, second} in _SAME_FORMATS
 
 
 def _app_id_of(apps: List[Dict[str, Any]], path: str) -> str:
@@ -576,6 +750,9 @@ def _build_group(
     state: Callable[[str], str],
     claimed: Set[str],
 ) -> _Built:
+    source_code = (
+        name_language(spec.source_lang) if isinstance(spec.source_lang, str) else None
+    )
     members: Dict[str, Tuple[Optional[str], str]] = {}
     unmatched: List[str] = []
     missing: List[str] = []
@@ -612,7 +789,28 @@ def _build_group(
         if found == "missing":
             missing.append(path)
         elif found == "member" and path not in claimed and path not in members:
-            members[path] = (_lookup(local, spec.lang_map) or local, _ROLE_TRANSLATION)
+            language = _lookup(local, spec.lang_map)
+            if language is None:
+                claimed.add(path)
+                unmatched.append(path)
+            else:
+                members[path] = (language, _ROLE_TRANSLATION)
+    if spec.gitapp is not None:
+        sources, found_translations = _gitapp_members(spec, names, state)
+        for path in sources:
+            if path not in claimed and path not in members:
+                members[path] = (source_code, _ROLE_SOURCE)
+        if source_member is None and sources:
+            source_member = sources[0]
+        for path, code in found_translations:
+            if path in claimed or path in members:
+                continue
+            language = _lookup(code, spec.lang_map)
+            if language is None:
+                claimed.add(path)
+                unmatched.append(path)
+            else:
+                members[path] = (language, _ROLE_TRANSLATION)
     claimed.update(members)
 
     for path in _candidates(names, spec):
@@ -640,7 +838,7 @@ def _build_group(
 
     def detect(path: str) -> Optional[str]:
         if path not in detected:
-            detected[path] = detect_format(repo, path)
+            detected[path] = detect_format(repo, path, declared=True)
         return detected[path]
 
     reference = (
@@ -665,7 +863,9 @@ def _build_group(
             {
                 language
                 for language, role in members.values()
-                if role == _ROLE_TRANSLATION and language is not None
+                if role == _ROLE_TRANSLATION
+                and language is not None
+                and language != source_code
             }
         ),
         "duplicate_languages": [],
@@ -703,8 +903,10 @@ def build_groups(
     files before GitApp ones, then by file; section and filter order is kept).
     Matching follows the Transifex CLI: `<lang>` stays inside one path segment, a
     repeated `<lang>` must agree, a filter without it names one file. A capture
-    that is no language puts the file in `unmatched_locale_files`; it raises no
-    flag, because a declared group needs no confirming. Only declared groups are
+    that is exactly a Transifex code (or a `lang_map` value) is the language; any
+    other capture, or an override key that is neither, puts the file in
+    `unmatched_locale_files` and raises `needs-lang-map`, as the CLI skips such a
+    file on push and pull. The source language is never a target. Only declared groups are
     built here: roles are provisional (a `.pot` or a declared source file is a
     source), the source language is a placeholder and `strings` and `words` are
     None.
@@ -765,6 +967,8 @@ def build_groups(
             target["unmatched_locale_files"].append(
                 {"path": path, "format": built.group["format"], "language": None}
             )
+            if "needs-lang-map" not in target["flags"]:
+                target["flags"].append("needs-lang-map")
     for value in result.values():
         value["locale_files"].sort(key=lambda item: item["path"])
         value["unmatched_locale_files"].sort(key=lambda item: item["path"])

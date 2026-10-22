@@ -845,6 +845,70 @@ def test_workspace_with_no_signal_anywhere_has_its_members_as_apps(
     assert "monorepo" in result["flags"]
 
 
+@pytest.mark.parametrize(
+    "tooling",
+    [
+        "jest.config.js",
+        "babel.config.js",
+        ".eslintrc.js",
+        "vite.config.ts",
+        "commitlint.config.js",
+        ".storybook/main.js",
+    ],
+)
+def test_a_root_tooling_file_is_not_code_of_a_workspace_root(
+    tmp_path: Path, tooling: str
+) -> None:
+    files: Dict[str, Content] = {
+        "package.json": pkg({}, workspaces=["packages/*"]),
+        tooling: "module.exports = {};",
+        "packages/web/package.json": pkg({"react": "18", "react-intl": "6"}),
+        "packages/web/src/App.jsx": "export const App = () => null;",
+        "packages/admin/package.json": pkg({"react": "18", "react-intl": "6"}),
+        "packages/admin/src/App.jsx": "export const App = () => null;",
+    }
+    _, apps = detect(tmp_path, files)
+    assert sorted(apps) == ["admin", "web"]
+
+
+def test_a_root_astro_app_with_workspaces_is_kept(tmp_path: Path) -> None:
+    files: Dict[str, Content] = {
+        "package.json": pkg({"astro": "4"}, workspaces=["packages/*"]),
+        "src/pages/index.astro": "<h1>Hello</h1>",
+        "packages/ui/package.json": pkg({"react": "18", "react-intl": "6"}),
+        "packages/ui/src/Button.jsx": "export const Button = () => null;",
+    }
+    _, apps = detect(tmp_path, files)
+    assert sorted(apps) == ["root", "ui"]
+
+
+def test_a_locale_looking_file_in_a_test_folder_is_no_signal(tmp_path: Path) -> None:
+    files: Dict[str, Content] = {
+        "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+        "package.json": pkg({}),
+        "packages/admin/package.json": pkg({"react": "18"}),
+        "packages/web/package.json": pkg({"react": "18"}),
+        "packages/utils/package.json": pkg({"lodash": "4"}),
+        "packages/utils/test/fixtures/en.json": '{"hello": "Hello"}',
+    }
+    result, apps = detect(tmp_path, files)
+    assert sorted(apps) == ["admin", "utils", "web"]
+    assert "monorepo" in result["flags"]
+
+
+@pytest.mark.parametrize("pattern", ["apps/[ab]*", "apps/{admin,web}", "apps/*"])
+def test_workspace_globs_with_classes_and_braces_find_their_members(
+    tmp_path: Path, pattern: str
+) -> None:
+    files: Dict[str, Content] = {
+        "package.json": pkg({}, workspaces=[pattern]),
+        "apps/admin/package.json": pkg({"react": "18", "react-intl": "6"}),
+        "apps/web/package.json": pkg({"react": "18", "react-intl": "6"}),
+    }
+    _, apps = detect(tmp_path, files)
+    assert sorted(apps) == ["admin", "web"]
+
+
 def test_workspace_member_with_locale_files_is_an_app(tmp_path: Path) -> None:
     files: Dict[str, Content] = {
         "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
@@ -2092,50 +2156,6 @@ def found(major: int, version: str, source: str) -> Dict[str, Any]:
     return {"major": major, "version": version, "source": source}
 
 
-def test_angular_major_from_a_v3_lock_with_the_app_path(tmp_path: Path) -> None:
-    files = {
-        "package.json": pkg({}),
-        "apps/web/package.json": pkg({CORE: "^15.0.0"}),
-        "package-lock.json": lock(
-            {
-                f"apps/web/node_modules/{CORE}": entry("16.2.12"),
-                f"node_modules/{CORE}": entry("15.0.0"),
-            }
-        ),
-    }
-    assert angular(tmp_path, files, "apps/web") == found(
-        16, "16.2.12", "package-lock.json"
-    )
-
-
-def test_angular_major_from_a_hoisted_v3_lock(tmp_path: Path) -> None:
-    files = {
-        "apps/web/package.json": pkg({CORE: "^15.0.0"}),
-        "package-lock.json": lock({f"node_modules/{CORE}": entry("17.3.1")}),
-    }
-    assert angular(tmp_path, files, "apps/web") == found(
-        17, "17.3.1", "package-lock.json"
-    )
-
-
-def test_angular_major_from_a_lock_next_to_the_app(tmp_path: Path) -> None:
-    files = {
-        "package.json": pkg({CORE: "^14.0.0"}),
-        "package-lock.json": lock({f"node_modules/{CORE}": entry("14.2.1")}),
-    }
-    assert angular(tmp_path, files) == found(14, "14.2.1", "package-lock.json")
-
-
-def test_angular_major_from_a_v1_lock(tmp_path: Path) -> None:
-    files = {
-        "package.json": pkg({CORE: "~12.1.0"}),
-        "package-lock.json": json.dumps(
-            {"lockfileVersion": 1, "dependencies": {CORE: {"version": "12.1.5"}}}
-        ),
-    }
-    assert angular(tmp_path, files) == found(12, "12.1.5", "package-lock.json")
-
-
 def test_the_v3_entries_come_before_the_v1_ones(tmp_path: Path) -> None:
     files = {
         "package.json": pkg({CORE: "^16.0.0"}),
@@ -2145,99 +2165,6 @@ def test_the_v3_entries_come_before_the_v1_ones(tmp_path: Path) -> None:
         ),
     }
     assert angular(tmp_path, files)["major"] == 16
-
-
-def test_the_nearest_lock_file_is_used(tmp_path: Path) -> None:
-    files = {
-        "package-lock.json": lock({f"node_modules/{CORE}": entry("15.0.0")}),
-        "apps/web/package.json": pkg({CORE: "^16.0.0"}),
-        "apps/web/package-lock.json": lock({f"node_modules/{CORE}": entry("16.1.0")}),
-    }
-    assert angular(tmp_path, files, "apps/web") == found(
-        16, "16.1.0", "package-lock.json"
-    )
-
-
-def test_a_lock_without_angular_falls_back_to_node_modules(tmp_path: Path) -> None:
-    files = {
-        "package.json": pkg({CORE: "*"}),
-        "package-lock.json": lock({"node_modules/other": entry("1.0.0")}),
-        f"node_modules/{CORE}/package.json": json.dumps({"version": "13.3.0"}),
-    }
-    assert angular(tmp_path, files) == found(13, "13.3.0", "node_modules")
-
-
-def test_a_three_megabyte_lock_is_read(tmp_path: Path) -> None:
-    packages: Dict[str, Any] = {
-        f"node_modules/pkg-{n}": entry("1.0.0") for n in range(33000)
-    }
-    packages[f"node_modules/{CORE}"] = entry("16.2.12")
-    text = lock(packages)
-    assert 3 * 1024 * 1024 <= len(text) <= 8 * 1024 * 1024
-    files = {"package.json": pkg({CORE: "*"}), "package-lock.json": text}
-    assert angular(tmp_path, files) == found(16, "16.2.12", "package-lock.json")
-
-
-def test_a_lock_over_the_cap_is_not_read(tmp_path: Path) -> None:
-    padding = "x" * (assess_stacks.MAX_LOCK_BYTES + 1)
-    text = lock({f"node_modules/{CORE}": entry("16.2.12")}, padding=padding)
-    files = {"package.json": pkg({CORE: "^15.1.0"}), "package-lock.json": text}
-    assert angular(tmp_path, files) == found(15, "15.1.0", "package.json")
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "not json",
-        pytest.param("[" * 200000, id="deeply-nested-arrays"),
-        pytest.param("{" * 200000, id="deeply-nested-objects"),
-        "[]",
-        "null",
-        '{"packages": []}',
-        '{"packages": {"node_modules/@angular/core": []}}',
-        '{"packages": {"node_modules/@angular/core": {"version": 16}}}',
-        '{"dependencies": {"@angular/core": "16.0.0"}}',
-        '{"dependencies": []}',
-    ],
-)
-def test_a_broken_or_odd_lock_gives_no_major(tmp_path: Path, text: str) -> None:
-    files = {"package.json": pkg({CORE: "*"}), "package-lock.json": text}
-    assert angular(tmp_path, files) == NO_MAJOR
-
-
-@pytest.mark.parametrize(
-    "version",
-    [
-        "next",
-        "workspace:*",
-        "16",
-        "16.2",
-        "16.2.12\nnext line",
-        "16.2.12\x1b[31m",
-        pytest.param("16.2.12-" + "a" * 100, id="long-prerelease"),
-        "16.2.12 ",
-        "1" * 50 + ".0.0",
-        "https://example.invalid/core.tgz",
-        "16.2.12+build<script>",
-        "",
-    ],
-)
-def test_a_lock_version_that_is_not_a_version_is_ignored(
-    tmp_path: Path, version: str
-) -> None:
-    files = {
-        "package.json": pkg({CORE: "*"}),
-        "package-lock.json": lock({f"node_modules/{CORE}": entry(version)}),
-    }
-    assert angular(tmp_path, files) == NO_MAJOR
-
-
-def test_a_prerelease_lock_version_is_kept(tmp_path: Path) -> None:
-    files = {
-        "package.json": pkg({CORE: "*"}),
-        "package-lock.json": lock({f"node_modules/{CORE}": entry("17.0.0-rc.1")}),
-    }
-    assert angular(tmp_path, files) == found(17, "17.0.0-rc.1", "package-lock.json")
 
 
 def test_angular_major_from_node_modules_in_the_app_folder(tmp_path: Path) -> None:
@@ -2266,14 +2193,6 @@ def test_node_modules_in_the_app_folder_comes_before_the_parent(
         f"node_modules/{CORE}/package.json": json.dumps({"version": "19.1.0"}),
     }
     assert angular(tmp_path, files, "apps/web")["major"] == 16
-
-
-def test_the_lock_comes_before_node_modules(tmp_path: Path) -> None:
-    files = {
-        "package-lock.json": lock({f"node_modules/{CORE}": entry("16.0.0")}),
-        f"node_modules/{CORE}/package.json": json.dumps({"version": "17.0.0"}),
-    }
-    assert angular(tmp_path, files)["major"] == 16
 
 
 @pytest.mark.parametrize(
@@ -2307,6 +2226,10 @@ def test_a_broken_installed_package_file_gives_no_major(
         (">=16 <17", 16, "16"),
         (">= 16.1.0  < 17.0.0", 16, "16.1.0"),
         (" ^12.2.0 ", 12, "12.2.0"),
+        ("=17.1.0", 17, "17.1.0"),
+        ("v17.1.0", 17, "17.1.0"),
+        ("17.1.0 - 17.3.0", 17, "17.1.0"),
+        ("^17.1.0 || ^17.2.0", 17, "17.1.0"),
     ],
 )
 def test_a_single_major_range_gives_the_major(
@@ -2545,17 +2468,6 @@ ODD_RANGES = [
 
 
 @pytest.mark.parametrize("version", ODD_VERSIONS)
-def test_an_odd_lock_version_gives_none(tmp_path: Path, version: str) -> None:
-    files = {
-        "package.json": pkg({CORE: "latest"}),
-        "package-lock.json": lock({f"node_modules/{CORE}": entry(version)}),
-    }
-    result = angular(tmp_path, files)
-    assert_safe(result)
-    assert result == NO_MAJOR
-
-
-@pytest.mark.parametrize("version", ODD_VERSIONS)
 def test_an_odd_installed_version_gives_none(tmp_path: Path, version: str) -> None:
     files = {
         "package.json": pkg({CORE: "latest"}),
@@ -2593,19 +2505,6 @@ def test_a_range_padded_with_other_whitespace_gives_none(
     assert result == NO_MAJOR
 
 
-def test_a_lock_symlink_to_outside_the_repo_is_refused(tmp_path: Path) -> None:
-    outside = tmp_path / "outside"
-    write_files(outside, {"lock.json": lock({f"node_modules/{CORE}": entry("19.0.0")})})
-    repo = tmp_path / "repo"
-    write_files(repo, {"package.json": pkg({CORE: "^16.1.0"})})
-    try:
-        (repo / "package-lock.json").symlink_to(outside / "lock.json")
-    except (OSError, NotImplementedError):
-        pytest.skip("this platform cannot create a symlink here")
-    result = assess_stacks.angular_major(repo, ".")
-    assert result == found(16, "16.1.0", "package.json")
-
-
 def test_the_manifest_cap_is_the_file_listing_cap() -> None:
     assert assess_stacks.MAX_MANIFEST_BYTES == assess_files.MAX_FILE_BYTES
 
@@ -2621,3 +2520,19 @@ def test_the_manifest_cap_is_taken_from_the_file_listing_cap(
         monkeypatch.undo()
         importlib.reload(assess_stacks)
     assert assess_stacks.MAX_MANIFEST_BYTES == assess_files.MAX_FILE_BYTES
+
+
+def test_a_package_lock_is_not_read(tmp_path: Path) -> None:
+    files: Dict[str, Content] = {
+        "package.json": pkg({CORE: "^15.1.0"}),
+        "package-lock.json": lock({f"node_modules/{CORE}": entry("16.2.12")}),
+    }
+    assert angular(tmp_path, files) == found(15, "15.1.0", "package.json")
+
+
+def test_a_package_lock_alone_gives_no_major(tmp_path: Path) -> None:
+    files: Dict[str, Content] = {
+        "package.json": pkg({CORE: "*"}),
+        "package-lock.json": lock({f"node_modules/{CORE}": entry("16.2.12")}),
+    }
+    assert angular(tmp_path, files) == NO_MAJOR

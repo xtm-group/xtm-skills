@@ -851,3 +851,36 @@ def test_real_repo_loose_packed_and_worktree(tmp_path: Path) -> None:
     assert tree["remote"] == "origin"
     assert tree["default_branch"] == "main"
     assert tree["gitapp_branches"] == loose["gitapp_branches"]
+
+
+def test_a_branch_name_that_is_not_utf8_does_not_break_the_output(
+    tmp_path: Path,
+) -> None:
+    make_git(
+        tmp_path,
+        config=remote_config(origin="https://github.com/o/r.git"),
+        loose=REMOTE_REFS,
+    )
+    folder = tmp_path / ".git" / "refs" / "remotes" / "origin"
+    try:
+        (folder / os.fsdecode(b"translations_\xff")).write_text(SHA + "\n")
+    except (OSError, UnicodeError):
+        pytest.skip("the file system refuses a name that is not UTF-8")
+    out = info(tmp_path, gitapp_found=True)
+    names = [item["name"] for item in out["gitapp_branches"]["branches"]]
+    assert "translations_�" in names
+    json.dumps(out, ensure_ascii=False).encode("utf-8")
+
+
+def test_a_surrogate_in_a_walked_ref_name_is_shown_as_a_replacement_character(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = str(tmp_path / ".git" / "refs" / "remotes")
+    monkeypatch.setattr(
+        os,
+        "walk",
+        lambda *a, **k: iter([(base + "/origin", [], ["translations_\udcff"])]),
+    )
+    assert assess_gitinfo._remote_branches(str(tmp_path / ".git")) == {
+        "refs/remotes/origin/translations_�"
+    }

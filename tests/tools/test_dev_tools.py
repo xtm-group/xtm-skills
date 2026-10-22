@@ -1,8 +1,7 @@
-"""Tests for the dev-only tools: the plural table writer and the recorder.
+"""Tests for the dev-only recorder.
 
 The recorder runs a local openformats checkout; these tests use a tiny fake one,
-so no third-party code is needed or copied. The plural pages are small inline
-samples.
+so no third-party code is needed or copied.
 """
 
 from __future__ import annotations
@@ -13,75 +12,13 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterator, List
+from typing import Iterator
 
-import plural_table
 import pytest
 import record_stored_strings as recorder
 
 REPO = Path(__file__).resolve().parents[2]
 DAY = datetime.date(2026, 1, 2)
-
-# the plural table
-
-MODULE = (
-    '"""A module."""\nBEFORE = 1\n'
-    f"{plural_table.BEGIN}\n_TABLE = {{}}\n{plural_table.END}\nAFTER = 2\n"
-)
-
-
-def language(code: str, rules: List[str], equation: str = "0") -> Dict[str, Any]:
-    return {
-        "attributes": {
-            "code": code,
-            "plural_equation": equation,
-            "plural_rules": {name: "fixture" for name in rules},
-        }
-    }
-
-
-def save(tmp_path: Path, name: str, *items: Dict[str, Any]) -> str:
-    path = tmp_path / name
-    path.write_text(json.dumps({"data": list(items)}), encoding="utf-8")
-    return str(path)
-
-
-def test_the_pages_build_the_table_in_category_order() -> None:
-    pages = [
-        {"data": [language("xx", ["other", "few", "one"], "n > 1")]},
-        {"data": [language("aa", ["other"])]},
-    ]
-    assert plural_table.table(pages) == {
-        "aa": (("other",), "nplurals=1; plural=0;"),
-        "xx": (("one", "few", "other"), "nplurals=3; plural=n > 1;"),
-    }
-
-
-def test_a_bad_category_set_fails_and_leaves_the_file_untouched(
-    tmp_path: Path,
-) -> None:
-    target = tmp_path / "plural_rules.py"
-    target.write_text(MODULE, encoding="utf-8")
-    for rules in (["one", "few"], ["one", "weird", "other"], []):
-        bad = save(tmp_path, "bad.json", language("xx", rules))
-        with pytest.raises(ValueError, match="xx"):
-            plural_table.write([bad], DAY, target)
-    assert target.read_text(encoding="utf-8") == MODULE
-
-
-def test_a_repeat_run_is_identical_and_only_the_block_changes(tmp_path: Path) -> None:
-    target = tmp_path / "plural_rules.py"
-    target.write_text(MODULE, encoding="utf-8")
-    page = save(tmp_path, "page.json", language("xx", ["one", "other"], "n != 1"))
-    plural_table.write([page], DAY, target)
-    first = target.read_text(encoding="utf-8")
-    plural_table.write([page], DAY, target)
-    assert target.read_text(encoding="utf-8") == first
-    assert first.startswith('"""A module."""\nBEFORE = 1\n')
-    assert first.endswith("AFTER = 2\n")
-    assert "# Written by tools/plural_table.py on 2026-01-02." in first
-    assert "'xx': (('one', 'other'), 'nplurals=2; plural=n != 1;')," in first
-
 
 # the recorder
 

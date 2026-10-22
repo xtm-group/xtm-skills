@@ -17,6 +17,7 @@ import os
 import stat
 import sys
 import tempfile
+import unicodedata
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import script_result
@@ -128,8 +129,12 @@ def location(repo: str, handoff_dir: Optional[str] = None) -> str:
     `<id>` is the first 16 hex digits of the SHA-256 of the resolved repo root.
     `handoff_dir` replaces the `<system temp>/<base>` part (used by tests).
     """
-    root = os.path.realpath(repo)
-    digest = hashlib.sha256(os.fsencode(root)).hexdigest()[:_ID_DIGITS]
+    root = unicodedata.normalize("NFC", os.path.realpath(repo))
+    if sys.platform in ("darwin", "win32"):
+        root = root.casefold()  # `MyRepo` and `myrepo` are one folder there
+    digest = hashlib.sha256(root.encode("utf-8", "surrogatepass")).hexdigest()[
+        :_ID_DIGITS
+    ]
     base = handoff_dir or os.path.join(tempfile.gettempdir(), _base_name())
     return os.path.join(base, digest, FILE_NAME)
 
@@ -168,7 +173,8 @@ def write(
     _private_folder(folder)
     stored = dict(assessment)
     stored["choices"] = _kept_choices(read(repo, handoff_dir), assessment)
-    text = json.dumps(stored, ensure_ascii=False, separators=(",", ":"))
+    # ASCII escapes keep a lone surrogate (a bad name or string) writable
+    text = json.dumps(stored, separators=(",", ":"))
     fd, temp = tempfile.mkstemp(prefix=".assessment-", suffix=".tmp", dir=folder)
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -186,17 +192,19 @@ def write(
 
 
 def _app_ids(assessment: Dict[str, Any]) -> Set[str]:
+    apps = assessment.get("apps")
     return {
         app["id"]
-        for app in assessment.get("apps") or []
+        for app in (apps if isinstance(apps, list) else [])
         if isinstance(app, dict) and isinstance(app.get("id"), str)
     }
 
 
 def _unknown_hosts(assessment: Dict[str, Any]) -> Set[str]:
+    remotes = assessment.get("remotes")
     return {
         str(remote.get("url_host"))
-        for remote in assessment.get("remotes") or []
+        for remote in (remotes if isinstance(remotes, list) else [])
         if isinstance(remote, dict) and remote.get("host_status") == "unknown"
     }
 
@@ -205,19 +213,20 @@ def _kept_choices(old: Optional[Dict[str, Any]], new: Dict[str, Any]) -> Dict[st
     choices = empty_choices()
     if old is None:
         carried = new.get("choices")
-        if isinstance(carried, dict) and _is_choices(carried):
-            return carried
-        return choices
-    stored = old.get("choices")
-    if not isinstance(stored, dict):
-        return choices
+        if not (isinstance(carried, dict) and _is_choices(carried)):
+            return choices
+        stored: Any = carried
+    else:
+        stored = old.get("choices")
+        if not isinstance(stored, dict):
+            return choices
     ids = _app_ids(new)
     for key in choices:
         if key in stored:
             choices[key] = stored[key]
     chosen = choices["apps"]
     if isinstance(chosen, list):
-        left = [item for item in chosen if item in ids]
+        left = [item for item in chosen if isinstance(item, str) and item in ids]
         choices["apps"] = left or None
     elif chosen is not None:
         choices["apps"] = None
@@ -228,7 +237,7 @@ def _kept_choices(old: Optional[Dict[str, Any]], new: Dict[str, Any]) -> Dict[st
             if isinstance(per_app, dict)
             else {}
         )
-    if _unknown_hosts(old) != _unknown_hosts(new):
+    if old is not None and _unknown_hosts(old) != _unknown_hosts(new):
         choices["git_host"] = None
     return choices
 
@@ -242,7 +251,7 @@ def _dumps(value: Any) -> str:
 
 
 def _size(value: Any) -> int:
-    return len(_dumps(value).encode("utf-8"))
+    return len(_dumps(value).encode("utf-8", "surrogatepass"))
 
 
 def _section_items(

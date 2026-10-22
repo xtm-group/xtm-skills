@@ -84,7 +84,11 @@ def test_the_file_name_wins_over_a_folder_and_the_nearest_folder_wins() -> None:
         ("app/src/main/res/values-es-r419/strings.xml", "es_419"),
         ("app/src/main/res/values-zh-rTW/strings.xml", "zh_TW"),
         ("app/src/main/res/values-pt-rBR/strings.xml", "pt_BR"),
-        ("app/src/main/res/values-b+sr+Latn/strings.xml", "sr"),
+        ("app/src/main/res/values-b+sr+Latn/strings.xml", "sr@latin"),
+        ("app/src/main/res/values-b+zh+Hant+TW/strings.xml", "zh-Hant"),
+        ("app/src/main/res/values-iw/strings.xml", "he"),
+        ("app/src/main/res/values-in/strings.xml", "id"),
+        ("app/src/main/res/values-iw-rIL/strings.xml", "he_IL"),
         ("app/src/main/res/values-b+es+419/strings.xml", "es_419"),
         ("app/src/main/res/values-de-land/strings.xml", "de"),
     ],
@@ -159,7 +163,8 @@ def test_app_main_and_messages_are_not_language_codes(path: str) -> None:
 
 def test_a_language_with_an_unlisted_region_or_script_gives_the_language() -> None:
     assert assess_locales.language_of("i18n/fr-XX.json") == "fr"
-    assert assess_locales.language_of("i18n/sr-Latn.json") == "sr"
+    assert assess_locales.language_of("i18n/sr-Latn.json") == "sr@latin"
+    assert assess_locales.language_of("i18n/fr-Latn.json") == "fr"
     assert assess_locales.language_of("i18n/de_DE_x.json") is None
     assert assess_locales.language_of("i18n/nothing-XX.json") is None
     assert assess_locales.language_of("i18n/fr-Xyz1.json") is None
@@ -259,9 +264,11 @@ def test_a_name_that_is_not_in_the_fake_list_is_not_a_language(
 # -- format detection ---------------------------------------------------------
 
 
-def detect(tmp_path: Path, path: str, content: Content = "") -> Optional[str]:
+def detect(
+    tmp_path: Path, path: str, content: Content = "", declared: bool = False
+) -> Optional[str]:
     write_files(tmp_path, {path: content})
-    return assess_locales.detect_format(tmp_path, path)
+    return assess_locales.detect_format(tmp_path, path, declared=declared)
 
 
 KVJSON = json.dumps(
@@ -482,16 +489,16 @@ GITAPP_TOP = (
 def test_gitapp_configs_are_not_locale_files(tmp_path: Path) -> None:
     assert detect(tmp_path / "a", "transifex.yml", GITAPP) is None
     assert detect(tmp_path / "b", "config/sync.yaml", GITAPP) is None
-    assert detect(tmp_path / "c", "config/sync.yml", GITAPP_TOP) is None
+    assert detect(tmp_path / "c", "locales/sync.yml", GITAPP_TOP) is None
     anchored = GITAPP + "settings:\n  base: &x main\n  other: *x\n"
-    assert detect(tmp_path / "d", "config/sync.yml", anchored) is None
+    assert detect(tmp_path / "d", "locales/sync.yml", anchored) is None
 
 
 def test_an_incomplete_root_list_before_a_complete_git_list_is_not_a_locale_file(
     tmp_path: Path,
 ) -> None:
     text = "filters:\n  - plain\n" + GITAPP
-    assert detect(tmp_path, "config/sync.yml", text) is None
+    assert detect(tmp_path, "locales/sync.yml", text) is None
 
 
 def test_transifex_yml_is_never_a_locale_file_by_name(tmp_path: Path) -> None:
@@ -757,7 +764,7 @@ def test_a_complete_filters_list_is_a_gitapp_config(
     tmp_path: Path, under_git: bool
 ) -> None:
     content = gitapp(FILTER_OK, under_git)
-    assert detect(tmp_path, "config/sync.yml", content) is None
+    assert detect(tmp_path, "locales/sync.yml", content) is None
 
 
 @pytest.mark.parametrize("under_git", [False, True], ids=["root", "git"])
@@ -777,7 +784,42 @@ def test_an_incomplete_filters_list_is_not_a_gitapp_config(
     tmp_path: Path, filters: str, under_git: bool
 ) -> None:
     content = gitapp(filters, under_git)
-    assert detect(tmp_path, "config/sync.yml", content) == "YAML_GENERIC"
+    assert detect(tmp_path, "locales/sync.yml", content) == "YAML_GENERIC"
+
+
+@pytest.mark.parametrize(
+    "path, text",
+    [
+        (".eslintrc.json", '{"extends": "x"}'),
+        ("manifest.json", '{"name": "App", "short_name": "A"}'),
+        ("renovate.json", '{"extends": ["config:base"]}'),
+        (".claude/settings.json", '{"model": "opus"}'),
+        ("theme.json", '{"title": "Theme"}'),
+        ("mkdocs.yml", "site_name: Docs\nnav:\n  - Home: index.md\n"),
+        (".pre-commit-config.yaml", "repos:\n  - repo: x\n"),
+        (".circleci/config.yml", "version: 2\njobs:\n  build: {}\n"),
+    ],
+)
+def test_a_json_or_yaml_file_with_no_locale_signal_in_its_path_is_not_a_locale_file(
+    tmp_path: Path, path: str, text: str
+) -> None:
+    assert detect(tmp_path, path, text) is None
+    assert detect(tmp_path, path, text, declared=True) is not None
+
+
+def test_a_declared_properties_base_file_needs_no_language_in_its_name(
+    tmp_path: Path,
+) -> None:
+    assert detect(tmp_path, "messages.properties", "a=b\n") is None
+    assert (
+        detect(tmp_path, "messages.properties", "a=b\n", declared=True) == "PROPERTIES"
+    )
+
+
+def test_a_stringsdict_group_agrees_with_the_strings_format() -> None:
+    assert assess_locales._agrees("STRINGSDICT", "STRINGS")
+    assert assess_locales._agrees("UNICODEPROPERTIES", "PROPERTIES")
+    assert not assess_locales._agrees("STRINGS", "PROPERTIES")
 
 
 def test_the_line_reading_of_a_gitapp_config_needs_both_markers(
@@ -785,11 +827,11 @@ def test_the_line_reading_of_a_gitapp_config_needs_both_markers(
 ) -> None:
     # A tab is a syntax error for the reader, so the lines are read instead.
     both = "\tx: 1\n" + FILTER_OK
-    assert detect(tmp_path / "a", "config/sync.yml", both) is None
+    assert detect(tmp_path / "a", "locales/sync.yml", both) is None
     no_expression = "\tx: 1\n" + FILTER_NO_EXPRESSION
-    assert detect(tmp_path / "b", "config/sync.yml", no_expression) == "YAML_GENERIC"
+    assert detect(tmp_path / "b", "locales/sync.yml", no_expression) == "YAML_GENERIC"
     no_filters = "\tx: 1\ntranslation_files_expression: a\n"
-    assert detect(tmp_path / "c", "config/sync.yml", no_filters) == "YAML_GENERIC"
+    assert detect(tmp_path / "c", "locales/sync.yml", no_filters) == "YAML_GENERIC"
 
 
 # -- the one parser dispatch --------------------------------------------------
@@ -974,6 +1016,7 @@ def git_group(**fields: Any) -> Dict[str, Any]:
         "translation_files_expression": None,
         "source_file_dir": None,
         "source_file_extension": None,
+        "source_files_expression": None,
         "lang_map": {},
     }
     entry.update(fields)
@@ -1220,19 +1263,51 @@ def test_unknown_capture_goes_to_unmatched(
     assert result["root"]["unmatched_locale_files"] == [
         {"path": "locales/index.json", "format": "KEYVALUEJSON", "language": None}
     ]
+    assert result["root"]["flags"] == ["needs-lang-map"]
+
+
+def test_a_captured_code_that_is_not_exactly_a_transifex_code_needs_a_lang_map(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_codes(monkeypatch, SMALL_LIST)
+    group = tx_group(file_filter="locale/<lang>.json")
+    result = build(tmp_path, ["locale/pt-br.json", "locale/pt_BR.json"], [group])
+    assert member_rows(result) == [("locale/pt_BR.json", "pt_BR", "translation")]
+    assert [f["path"] for f in result["root"]["unmatched_locale_files"]] == [
+        "locale/pt-br.json"
+    ]
+    assert result["root"]["flags"] == ["needs-lang-map"]
+    mapped = tx_group(file_filter="locale/<lang>.json", lang_map={"pt_BR": "pt-br"})
+    result = build(tmp_path, ["locale/pt-br.json"], [mapped])
+    assert member_rows(result) == [("locale/pt-br.json", "pt_BR", "translation")]
     assert result["root"]["flags"] == []
 
 
-def test_a_region_the_list_lacks_still_gives_the_language(
+def test_the_source_language_is_never_a_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     use_codes(monkeypatch, SMALL_LIST)
     result = build(
         tmp_path,
-        ["locales/fr-XX.json"],
-        [tx_group(file_filter="locales/<lang>.json")],
+        [
+            "locale/django.pot",
+            "locale/en/LC_MESSAGES/django.po",
+            "locale/fr/LC_MESSAGES/django.po",
+        ],
+        [
+            tx_group(
+                file_filter="locale/<lang>/LC_MESSAGES/django.po",
+                source_file="locale/django.pot",
+                source_lang="en",
+            )
+        ],
+        contents={
+            "locale/django.pot": PO_TEXT,
+            "locale/en/LC_MESSAGES/django.po": PO_TEXT,
+            "locale/fr/LC_MESSAGES/django.po": PO_TEXT,
+        },
     )
-    assert member_rows(result) == [("locales/fr-XX.json", "fr", "translation")]
+    assert only_group(result)["targets"] == ["fr"]
 
 
 def test_override_outside_filter_is_a_member(tmp_path: Path) -> None:
@@ -1981,7 +2056,7 @@ def test_a_source_file_without_any_language_stays_a_source_member(
     assert member_rows(result) == [("data/base.json", None, "source")]
 
 
-def test_override_with_unknown_key_keeps_raw_language(
+def test_override_with_a_key_that_is_no_transifex_code_needs_a_lang_map(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     use_codes(monkeypatch, SMALL_LIST)
@@ -2001,11 +2076,123 @@ def test_override_with_unknown_key_keeps_raw_language(
         ],
     )
     assert member_rows(result) == [
-        ("o/a.json", "zz", "translation"),
         ("o/b.json", "pt_BR", "translation"),
         ("o/c.json", "fr", "translation"),
-        ("o/d.json", "fr", "translation"),
     ]
+    assert [f["path"] for f in result["root"]["unmatched_locale_files"]] == [
+        "o/a.json",
+        "o/d.json",
+    ]
+    assert result["root"]["flags"] == ["needs-lang-map"]
+
+
+def test_a_gitapp_file_filter_with_a_folder_expression_puts_the_source_name_in_it(
+    tmp_path: Path,
+) -> None:
+    result = build(
+        tmp_path,
+        ["locale/en/app.json", "locale/fr/app.json", "locale/de/other.json"],
+        [
+            git_group(
+                source_file="locale/en/app.json",
+                source_language="en",
+                translation_files_expression="locale/<lang>/",
+            )
+        ],
+    )
+    assert member_rows(result) == [
+        ("locale/en/app.json", "en", "source"),
+        ("locale/fr/app.json", "fr", "translation"),
+    ]
+    assert only_group(result)["targets"] == ["fr"]
+
+
+def test_a_gitapp_dir_filter_builds_each_translation_from_its_source(
+    tmp_path: Path,
+) -> None:
+    files = [
+        "locale/en/a.json",
+        "locale/en/sub/b.json",
+        "locale/fr/a.json",
+        "locale/fr/sub/b.json",
+        "locale/de/sub/b.json",
+        "locale/de/unrelated.json",
+        "locale/en/notes.txt",
+    ]
+    result = build(
+        tmp_path,
+        files,
+        [
+            git_group(
+                filter_type="dir",
+                source_language="en",
+                source_file_dir="locale/en/",
+                source_file_extension="json",
+                translation_files_expression="locale/<lang>/",
+            )
+        ],
+    )
+    assert member_rows(result) == [
+        ("locale/de/sub/b.json", "de", "translation"),
+        ("locale/en/a.json", "en", "source"),
+        ("locale/en/sub/b.json", "en", "source"),
+        ("locale/fr/a.json", "fr", "translation"),
+        ("locale/fr/sub/b.json", "fr", "translation"),
+    ]
+    assert only_group(result)["targets"] == ["de", "fr"]
+
+
+def test_a_gitapp_po_dir_filter_turns_a_pot_source_into_a_po_translation(
+    tmp_path: Path,
+) -> None:
+    result = build(
+        tmp_path,
+        ["po/en/messages.pot", "po/fr/messages.po"],
+        [
+            git_group(
+                filter_type="dir",
+                file_format="PO",
+                source_language="en",
+                source_file_dir="po/en",
+                source_file_extension="po",
+                translation_files_expression="po/<lang>",
+            )
+        ],
+        contents={"po/en/messages.pot": PO_TEXT, "po/fr/messages.po": PO_TEXT},
+    )
+    assert member_rows(result) == [
+        ("po/en/messages.pot", "en", "source"),
+        ("po/fr/messages.po", "fr", "translation"),
+    ]
+
+
+def test_a_gitapp_dynamic_filter_carries_dir_and_file_to_the_translation(
+    tmp_path: Path,
+) -> None:
+    files = [
+        "pages/en/home/strings.json",
+        "pages/en/about/strings.json",
+        "pages/fr/home/strings.json",
+        "pages/fr/other/strings.json",
+    ]
+    result = build(
+        tmp_path,
+        files,
+        [
+            git_group(
+                filter_type="dynamic",
+                source_language="en",
+                source_files_expression="pages/en/<dir>/<file>.json",
+                translation_files_expression="pages/<lang>/<dir>/<file>.json",
+            )
+        ],
+    )
+    assert member_rows(result) == [
+        ("pages/en/about/strings.json", "en", "source"),
+        ("pages/en/home/strings.json", "en", "source"),
+        ("pages/fr/home/strings.json", "fr", "translation"),
+    ]
+    assert only_group(result)["targets"] == ["fr"]
 
 
 def test_a_file_with_an_unknown_capture_is_claimed_by_its_group(
@@ -2261,7 +2448,7 @@ def test_targets_list_a_shared_language_once(tmp_path: Path) -> None:
     assert [i["language"] for i in result["root"]["locale_files"]] == ["de", "de"]
 
 
-def test_all_declared_groups_never_raise_pattern_flag(
+def test_all_declared_groups_raise_only_the_lang_map_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     use_codes(monkeypatch, SMALL_LIST)
@@ -2275,7 +2462,7 @@ def test_all_declared_groups_never_raise_pattern_flag(
         ],
         contents={"b/fr.po": 'msgid ""\nmsgstr ""\n'},
     )
-    assert result["root"]["flags"] == []
+    assert result["root"]["flags"] == ["needs-lang-map"]
     assert len(result["root"]["unmatched_locale_files"]) == 2
 
 
@@ -2786,3 +2973,32 @@ def test_no_declared_env_path_is_read_by_any_reader(
     )
     assert seen == []
     assert member_rows(result) == [("l/fr.json", "fr", "translation")]
+
+
+def test_a_yaml_line_of_spaces_is_read_by_lines_in_linear_time() -> None:
+    started = time.monotonic()
+    assert assess_locales._yaml_by_lines("x" + " " * 64000 + "\n") == "YAML_GENERIC"
+    assert time.monotonic() - started < 1
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {
+            "filter_type": "dynamic",
+            "source_files_expression": "locales/<lang>/<file>.json",
+            "translation_files_expression": "locales/<lang>/<file>.json",
+        },
+        {
+            "filter_type": "dir",
+            "source_file_dir": "locales/en",
+            "source_file_extension": "json",
+            "translation_files_expression": "locales/<lang>/<file>/",
+        },
+    ],
+    ids=["dynamic", "dir"],
+)
+def test_a_gitapp_token_the_filter_type_does_not_use_does_not_raise(
+    tmp_path: Path, fields: Dict[str, Any]
+) -> None:
+    build(tmp_path, ["locales/en/a.json", "locales/fr/a.json"], [git_group(**fields)])

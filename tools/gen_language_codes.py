@@ -1,4 +1,4 @@
-"""Write `plugin/scripts/language_codes.py` from the public Transifex API.
+"""Write `plugin/scripts/language_codes.py` from the Transifex API.
 
 Dev tooling; never shipped. Run it by hand, once, from the repo root:
 
@@ -6,8 +6,11 @@ Dev tooling; never shipped. Run it by hand, once, from the repo root:
 
 It calls `GET https://rest.api.transifex.com/languages` once. The endpoint has no
 pagination, so one response holds every language; if a `links.next` ever
-appears the script stops and writes nothing. Only each entry's `code` is used,
-kept exactly as the API returns it (`az@Arab`, `sr@latin`).
+appears the script stops and writes nothing. Each entry's `code` is kept exactly as
+the API returns it (`az@Arab`, `sr@latin`). Its `plural_rules` keys and
+`plural_equation` give the plural categories and the gettext equation; a language
+whose plural data is missing or odd (an unknown category, no `other`, no valid equation)
+gets none and is left out of the plural tables.
 
 The API token is read only from the `TRANSIFEX_API_TOKEN` environment variable.
 There is no token argument, and the token is never printed or written to the
@@ -22,12 +25,24 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, List, Mapping, NoReturn, Optional, Sequence, TextIO
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    NoReturn,
+    Optional,
+    Sequence,
+    TextIO,
+    Tuple,
+)
 
 URL = "https://rest.api.transifex.com/languages"
 TOKEN_VARIABLE = "TRANSIFEX_API_TOKEN"
@@ -35,6 +50,11 @@ DEFAULT_OUTPUT = (
     Path(__file__).resolve().parents[1] / "plugin" / "scripts" / "language_codes.py"
 )
 TIMEOUT_SECONDS = 60
+PLURAL_ORDER = ("zero", "one", "two", "few", "many", "other")
+# What a gettext plural equation is made of: `n`, numbers and C operators.
+_EQUATION = re.compile(r"[n0-9\s%!=<>&|?:()+\-*/]+")
+
+Plurals = Mapping[str, Tuple[Tuple[str, ...], str]]
 
 
 class GeneratorError(Exception):
@@ -64,17 +84,69 @@ def parse_codes(payload: Any) -> List[str]:
     return sorted(codes)
 
 
-def render(codes: Sequence[str], date: str) -> str:
-    """Return the text of `language_codes.py` for these codes."""
+def valid_equation(equation: str) -> bool:
+    """True for an equation of `n`, numbers and C operators with balanced parentheses.
+
+    The API returns a few that are not (a stray `)`, CLDR words such as `mod` and
+    `in`); a language with one is left out of the plural tables.
+    """
+    if not _EQUATION.fullmatch(equation):
+        return False
+    depth = 0
+    for char in equation:
+        depth += (char == "(") - (char == ")")
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def parse_plurals(payload: Any) -> Dict[str, Tuple[Tuple[str, ...], str]]:
+    """Return `{code: (categories, equation)}` for the languages with usable plural data.
+
+    The categories are the keys of `plural_rules` in the fixed order `zero`, `one`,
+    `two`, `few`, `many`, `other`; the equation is `plural_equation`. A language
+    with a category outside those six, no `other`, or no valid equation is left out.
+    """
+    result: Dict[str, Tuple[Tuple[str, ...], str]] = {}
+    data = payload.get("data") if isinstance(payload, dict) else None
+    for entry in data if isinstance(data, list) else []:
+        attributes = entry.get("attributes") if isinstance(entry, dict) else None
+        if not isinstance(attributes, dict):
+            continue
+        code = attributes.get("code")
+        rules = attributes.get("plural_rules")
+        equation = attributes.get("plural_equation")
+        if not (isinstance(code, str) and code and isinstance(rules, dict)):
+            continue
+        if not (isinstance(equation, str) and valid_equation(equation.strip())):
+            continue
+        if not set(rules) <= set(PLURAL_ORDER) or "other" not in rules:
+            continue
+        categories = tuple(name for name in PLURAL_ORDER if name in rules)
+        result[code] = (categories, equation.strip())
+    return dict(sorted(result.items()))
+
+
+def _tuple(values: Sequence[str]) -> str:
+    inner = ", ".join(json.dumps(value) for value in values)
+    return "(" + inner + ("," if len(values) == 1 else "") + ")"
+
+
+def render(codes: Sequence[str], date: str, plurals: Optional[Plurals] = None) -> str:
+    """Return the text of `language_codes.py` for these codes and plural data."""
+    plurals = plurals or {}
     lines = [
         "# Transifex language codes, exactly as the API returns them (`az@Arab` and",
         "# `sr@latin` included).",
-        "# Source: the public Transifex API language list (GET " + URL + ").",
-        "# Generated on " + date + ". Do not edit by hand:",
-        "# regenerate it from the source above.",
+        "# Source: the Transifex API language list (GET " + URL + ").",
+        "# Generated on "
+        + date
+        + ". Do not edit by hand: regenerate it from the source",
+        "# above (the endpoint needs an API token; it is not public).",
+        "# Plural categories and equations are the API's, for the languages it gives them for.",
         "# Static data: nothing is fetched at run time.",
         "",
-        "from typing import FrozenSet, Tuple",
+        "from typing import Dict, FrozenSet, Tuple",
         "",
         "CODES: Tuple[str, ...] = (",
     ]
@@ -83,6 +155,24 @@ def render(codes: Sequence[str], date: str) -> str:
     lines.append(")")
     lines.append("")
     lines.append("LANGUAGE_CODES: FrozenSet[str] = frozenset(CODES)")
+    lines.append("")
+    lines.append(
+        "# Plural categories per language, in the order zero, one, two, few, many, other."
+    )
+    lines.append("PLURAL_CATEGORIES: Dict[str, Tuple[str, ...]] = {")
+    for code in sorted(plurals):
+        lines.append("    " + json.dumps(code) + ": " + _tuple(plurals[code][0]) + ",")
+    lines.append("}")
+    lines.append("")
+    lines.append(
+        "# The gettext plural equation per language (`plural=` of Plural-Forms)."
+    )
+    lines.append("PLURAL_EQUATIONS: Dict[str, str] = {")
+    for code in sorted(plurals):
+        lines.append(
+            "    " + json.dumps(code) + ": " + json.dumps(plurals[code][1]) + ","
+        )
+    lines.append("}")
     return "\n".join(lines) + "\n"
 
 
@@ -124,6 +214,7 @@ def write_atomic(path: Path, text: str) -> None:
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(text)
+        os.chmod(name, 0o644)  # mkstemp makes the file 0600
         os.replace(name, str(path))
     except BaseException:
         try:
@@ -180,14 +271,23 @@ def main(
     try:
         payload = fetch(token, opener if opener is not None else urllib.request.urlopen)
         codes = parse_codes(payload)
-        write_atomic(target, render(codes, date))
+        plurals = parse_plurals(payload)
+        write_atomic(target, render(codes, date, plurals))
     except GeneratorError as error:
         err.write("Error: " + str(error) + "\n")
         return 1
     except OSError:
         err.write("Error: could not write " + str(target) + ".\n")
         return 1
-    out.write("Wrote " + str(len(codes)) + " language codes to " + str(target) + ".\n")
+    out.write(
+        "Wrote "
+        + str(len(codes))
+        + " language codes and "
+        + str(len(plurals))
+        + " plural rules to "
+        + str(target)
+        + ".\n"
+    )
     return 0
 
 

@@ -2,8 +2,9 @@
 
 `find_setups` reads, from the in-scope files of a repo, every `.tx/config`, every
 GitApp config (found by content, under any name) and every Native SDK in use, and
-lists the project each names. Configs in test, example, sample and docs folders
-are skipped. It also lists the configs of other localization platforms. It reads
+lists the project each names. Each setup has a `location` (`root`, `app`, `docs`,
+`example` or `test`) for the skill to rank or ask about; none is hidden. It also
+lists the configs of other localization platforms. It reads
 files as text, through `textfile`, and changes nothing.
 
 The GitApp content check lives here and nowhere else: `is_gitapp_config` for a
@@ -50,13 +51,14 @@ OTHER_PLATFORMS = {
     "crowdin.yaml": "crowdin",
     ".phrase.yml": "phrase",
 }
-# Folders whose `.tx/config` and GitApp configs are examples, not the repo's setup:
-# these and the test folders of `assess_files`.
-EXAMPLE_FOLDERS = ("examples", "example", "samples", "sample", "docs")
+# Folders whose configs are examples (location `example`), besides the test folders
+# of `assess_files` (location `test`); `declared_sources` reads neither.
+EXAMPLE_FOLDERS = ("examples", "example", "samples", "sample")
+LOCATIONS_NOT_DECLARING = ("example", "test")
 
-_GITAPP_FILTERS = re.compile(r"^\s*(filters):\s*$", re.MULTILINE)
-_NEW_STYLE = re.compile(r"o:([^:]+):p:([^:]+):r:(.+)")
-_LEGACY = re.compile(r"([^.]+)\.(.+)")
+_GITAPP_FILTERS = re.compile(r"^[ \t]*(filters):[ \t\r]*$", re.MULTILINE)
+_NEW_STYLE = re.compile(r"o:([^:]+):p:([^:]+):r:([^:]+)")
+_LEGACY = re.compile(r"([^.:]+)\.([^:]+)")
 _SECTION_LINE = re.compile(r"\[(.+)\]")
 _TOKEN_LITERAL = re.compile(r"TRANSIFEX_TOKEN\s*(?::\s*\w+\s*)?=\s*([\"'`])(.?)")
 _COMMENT_PREFIXES = ("#", "//")
@@ -127,7 +129,7 @@ def is_gitapp_text(text: str) -> bool:
 
 
 def _read_checked(
-    repo: Union[str, "os.PathLike[str]"], rel: str
+    repo: Union[str, "os.PathLike[str]"], rel: str, lenient: bool = False
 ) -> Tuple[Optional[str], Optional[str]]:
     """The text of the repo file `rel` and why it could not be read.
 
@@ -135,14 +137,18 @@ def _read_checked(
     `assess_files.MAX_FILE_BYTES`), `undecodable` (not text), `unreadable` (an OS
     error such as a refused permission), or `unsafe-path` (a path the guard
     refuses, a link out of the repo, a file whose name starts with `.env`).
+    `lenient` reads text that is not UTF-8 as Latin-1, as the CLI reads bytes.
     """
-    if assess_files.is_env_file(rel):
-        return None, "unsafe-path"
     try:
         path = textfile.guard_path(repo, rel, written=False)
         if os.path.getsize(path) > assess_files.MAX_FILE_BYTES:
             return None, "too-large"
-        text, _encoding = textfile.read_text(path)
+        try:
+            text, _encoding = textfile.read_text(path)
+        except textfile.TextDecodeError:
+            if not lenient:
+                raise
+            text = path.read_bytes().decode("latin-1")
     except textfile.TextDecodeError:
         return None, "undecodable"
     except (textfile.PathRefused, RuntimeError):
@@ -163,18 +169,23 @@ def _base(rel: str) -> str:
     return rel.rsplit("/", 1)[-1]
 
 
-def _is_example(rel: str) -> bool:
-    """Whether a config sits under a test, example, sample or docs folder."""
+def _location(rel: str) -> str:
+    """Where a setup file sits: `test`, `example`, `docs`, `app` (in a subfolder) or `root`."""
     folders = rel.split("/")[:-1]
-    return any(
-        name in assess_files.TEST_FOLDERS or name in EXAMPLE_FOLDERS for name in folders
-    )
+    lowered = [name.lower() for name in folders]
+    if any(name in assess_files.TEST_FOLDERS for name in folders):
+        return "test"
+    if any(name in EXAMPLE_FOLDERS for name in lowered):
+        return "example"
+    if any(name in ("docs", "doc", "documentation") for name in lowered):
+        return "docs"
+    folders = [name for name in folders if not name.startswith(".")]
+    return "app" if folders else "root"
 
 
 def _is_tx_config(rel: str) -> bool:
-    """Whether `rel` is a `.tx/config` outside every example folder."""
-    named = rel == ".tx/config" or rel.endswith("/.tx/config")
-    return named and not _is_example(rel)
+    """Whether `rel` is a `.tx/config`."""
+    return rel == ".tx/config" or rel.endswith("/.tx/config")
 
 
 def _has_signal(text: str, needles: Iterable[str]) -> bool:
@@ -203,6 +214,7 @@ def _setup(
         "kind": kind,
         "app": app,
         "file": file,
+        "location": _location(file),
         "line": line,
         "projects": projects or [],
         "supported": supported,
@@ -221,7 +233,7 @@ def _tx_parser() -> configparser.RawConfigParser:
     reads it) and both `=` and `:` separate a name from its value.
     """
     parser = configparser.RawConfigParser(
-        delimiters=("=", ":"), allow_no_value=True, strict=False
+        delimiters=("=", ":"), allow_no_value=False, strict=False
     )
     parser.optionxform = str  # type: ignore[assignment, method-assign]
     return parser
@@ -255,9 +267,14 @@ def _parse_tx_config(text: str) -> Optional[configparser.RawConfigParser]:
     Every value is cleaned by `_clean_value`.
     """
     parser = _tx_parser()
+    # The CLI's INI reader takes a key above the first section, trims each line
+    # and has no continuation lines: an indented line is a line of its own.
+    flat = "[__top__]\n" + "\n".join(line.lstrip() for line in text.split("\n"))
     try:
-        parser.read_string(text)
-    except configparser.Error:
+        parser.read_string(flat)
+    except (configparser.Error, AttributeError):
+        # Python 3.9 to 3.12 raise AttributeError for a key alone on a line
+        # followed by an indented `= value`; 3.13 raises a configparser.Error
         return None
     for key, value in parser.defaults().items():
         parser.set(parser.default_section, key, _clean_value(value))
@@ -307,8 +324,10 @@ def _tx_projects(
 
     Sections are `[o:<org>:p:<project>:r:<resource>]` or the legacy
     `[<project>.<resource>]` (no organization). A text `configparser` cannot read
-    names no project and gives `parse-error`; so does a key with no section or no
-    name. A repeated section and a key with no value are tolerated. A malformed
+    names no project and gives `parse-error`; so does a key with no name or no
+    `=`, a missing `[main] host` and an `o:` section that is not
+    `o:<org>:p:<project>:r:<resource>` (the CLI refuses them). A repeated section is
+    tolerated. A malformed
     `lang_map` entry gives `parse-error` too, but the projects are still named.
     """
     parser = _parse_tx_config(text)
@@ -332,6 +351,12 @@ def _tx_projects(
             line = number
             break
     error: Optional[str] = None
+    if not parser.get("main", "host", fallback="").strip() or any(
+        name.startswith("o:") and name not in resources for name in parser.sections()
+    ):
+        # the CLI refuses a config with no `[main] host` or an `o:` section
+        # that is not `o:<org>:p:<project>:r:<resource>`
+        error = "parse-error"
     for name in parser.sections():
         if name == "main" or name in resources:
             if _lang_map(parser.get(name, "lang_map", fallback=None)) is None:
@@ -343,7 +368,7 @@ def _read_tx_config(
     repo: Union[str, "os.PathLike[str]"], rel: str
 ) -> Tuple[List[Dict[str, Optional[str]]], Optional[int], Optional[str]]:
     """The projects, first resource line and error of the `.tx/config` file `rel`."""
-    text, error = _read_checked(repo, rel)
+    text, error = _read_checked(repo, rel, lenient=True)
     if text is None:
         return [], None, error
     return _tx_projects(text)
@@ -467,8 +492,6 @@ def _gitapp_setups(
     for rel in paths:
         if os.path.splitext(rel)[1].lower() not in (".yml", ".yaml"):
             continue
-        if _is_example(rel):
-            continue
         text = _read(repo, rel)
         if text is None:
             continue
@@ -559,6 +582,7 @@ _GITAPP_FIELDS = (
     "translation_files_expression",
     "source_file_dir",
     "source_file_extension",
+    "source_files_expression",
 )
 
 
@@ -617,23 +641,24 @@ def declared_sources(
     A GitApp filter gives `{"kind": "gitapp", "file", "index" (position in the
     list), "filter_type", "file_format", "source_language", "source_file",
     "translation_files_expression", "source_file_dir", "source_file_extension",
+    "source_files_expression",
     "lang_map" (`settings.language_mapping`: Transifex code to git code)}`. When the
     config has a `git:` key only the filters under it are declared, none when it
     holds no complete list; filters beside it are not used.
 
     Values are never resolved to a language list. A `.tx/config` that cannot be
-    read or parsed, a GitApp config the YAML reader cannot read and a config in
-    an example or test folder declare nothing; other kinds of setup are skipped.
+    read or parsed, a GitApp config the YAML reader cannot read and a config with
+    location `example` or `test` declare nothing; other kinds of setup are skipped.
     """
     configs: List[Dict[str, Any]] = []
     for setup in setups:
         file = setup["file"]
-        if _is_example(file):
+        if _location(file) in LOCATIONS_NOT_DECLARING:
             continue
         if setup["kind"] == "file-based":
             if not _is_tx_config(file):
                 continue
-            text, _error = _read_checked(repo, file)
+            text, _error = _read_checked(repo, file, lenient=True)
             parser = _parse_tx_config(text) if text is not None else None
             if text is None or parser is None:
                 continue
@@ -812,12 +837,12 @@ def find_setups(
     check; Android and iOS setups have none). A JavaScript one adds
     `settings.public_token` (`present`, `absent` or `unknown`, never the value).
     An Android one may name the Gradle version catalog of the build the app is in,
-    which the app need not hold. A `.tx/config` or GitApp config in a test,
-    example, sample or docs folder is not a setup. A `.tx/config` that cannot be
+    which the app need not hold. Every setup and other-platform entry has a
+    `location`: `test`, `example`, `docs`, `app` (a subfolder) or `root`. A `.tx/config` that cannot be
     read or parsed is still a file-based setup with no projects and
     `settings.config_error` (`parse-error`, `too-large`, `undecodable`,
     `unreadable` or `unsafe-path`), so nothing writes over it. `other_platforms`
-    holds `{"platform", "file"}`. `flags` may hold `both-tx-config-and-gitapp`,
+    holds `{"platform", "file", "location"}`. `flags` may hold `both-tx-config-and-gitapp`,
     `unsupported-existing-setup` and `other-platform-config`. `pr_branch_names`
     are the `pr_branch_name` settings of the GitApp configs, for
     `assess_gitinfo.read_git`.
@@ -843,7 +868,11 @@ def find_setups(
         )
 
     other = [
-        {"platform": OTHER_PLATFORMS[_base(rel)], "file": rel}
+        {
+            "platform": OTHER_PLATFORMS[_base(rel)],
+            "file": rel,
+            "location": _location(rel),
+        }
         for rel in paths
         if _base(rel) in OTHER_PLATFORMS
     ]

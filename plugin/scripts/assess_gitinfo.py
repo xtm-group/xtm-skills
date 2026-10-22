@@ -16,6 +16,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Pattern, Set, Tuple, Union
 
+import assess_files
+
 MAX_TEXT_BYTES = 8 * 1024 * 1024
 MAX_REF_FILES = 20000
 POINTER_MAX_BYTES = 4096
@@ -332,7 +334,8 @@ def _remote_branches(common: str) -> Set[str]:
             if seen > MAX_REF_FILES:
                 break
             rel = os.path.relpath(os.path.join(folder, name), base)
-            names.add("refs/remotes/" + rel.replace(os.sep, "/"))
+            # a name that is not UTF-8 shows U+FFFD, so the output can be encoded
+            names.add(assess_files.shown("refs/remotes/" + rel.replace(os.sep, "/")))
         if seen > MAX_REF_FILES:
             break
     for name in _packed_refs(common):

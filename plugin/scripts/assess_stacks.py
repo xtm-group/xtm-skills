@@ -12,21 +12,20 @@ Standard library only; no network access; no subprocess.
 
 from __future__ import annotations
 
-import functools
+import fnmatch
 import json
 import os
 import re
-from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 import assess_files
+import language_match
 import textfile
-from language_codes import LANGUAGE_CODES
+from language_codes import LANGUAGE_CODES as LANGUAGE_CODES
 
 MAX_MANIFEST_BYTES = assess_files.MAX_FILE_BYTES
 MAX_SOURCE_BYTES = 256 * 1024
 MAX_SETTINGS_FILES = 20
-# `package-lock.json` is the one file read past MAX_MANIFEST_BYTES.
-MAX_LOCK_BYTES = 32 * 1024 * 1024
 # A version or range from a manifest is repository text: longer is not one.
 MAX_VERSION_TEXT = 40
 MAX_EVIDENCE = 5
@@ -175,10 +174,7 @@ _RANGE_BOUNDS = re.compile(
 # Only ASCII spaces and tabs are trimmed from a range.
 _TRIM = " \t"
 _GEM = re.compile(r"""^\s*gem\s+["']([^"']+)["']""")
-# What may follow a language in a name such as `pt-br`, `zh_Hans` or `es-419`: a region
-# (two letters in any case, or three digits) or a script (capitalised, like `Latn`).
-REGION_OR_SCRIPT = re.compile(r"[A-Za-z]{2}|[0-9]{3}|[A-Z][a-z]{3}")
-_NAME_PARTS = re.compile(r"[-_]")
+_TOOLING_CONFIG = re.compile(r"^(?:\.[\w.-]*rc(?:\.\w+)?|[\w.-]+\.config\.\w+)$")
 
 Deps = Dict[str, Dict[str, str]]
 
@@ -426,32 +422,30 @@ def _glob(pattern: str) -> List[str]:
     return _relative(pattern).strip("/").split("/")
 
 
-def _segment_match(pattern: str, text: str) -> bool:
-    """One path segment against `*` (any run) and `?` (one character).
+_BRACES = re.compile(r"\{([^{}]*)\}")
+MAX_BRACE_ALTERNATIVES = 32
 
-    Two pointers with one resume point, so it never backtracks more than
-    len(pattern) * len(text) steps.
-    """
-    p = t = 0
-    star = -1
-    mark = 0
-    while t < len(text):
-        if p < len(pattern) and pattern[p] == "*":
-            star = p
-            mark = t
-            p += 1
-        elif p < len(pattern) and pattern[p] in ("?", text[t]):
-            p += 1
-            t += 1
-        elif star >= 0:
-            p = star + 1
-            mark += 1
-            t = mark
-        else:
-            return False
-    while p < len(pattern) and pattern[p] == "*":
-        p += 1
-    return p == len(pattern)
+
+def _expand_braces(segment: str) -> List[str]:
+    """`a{b,c}` as `ab` and `ac`, nested braces too, at most 32 alternatives."""
+    found = [segment]
+    while True:
+        grown: List[str] = []
+        for text in found:
+            match = _BRACES.search(text)
+            if match is None:
+                grown.append(text)
+                continue
+            for option in match.group(1).split(","):
+                grown.append(text[: match.start()] + option + text[match.end() :])
+        if grown == found or len(grown) > MAX_BRACE_ALTERNATIVES:
+            return grown[:MAX_BRACE_ALTERNATIVES]
+        found = grown
+
+
+def _segment_match(pattern: str, text: str) -> bool:
+    """One path segment against `*`, `?`, `[...]` classes and `{a,b}` braces."""
+    return any(fnmatch.fnmatchcase(text, option) for option in _expand_braces(pattern))
 
 
 def _match_glob(pattern: str, path: str) -> bool:
@@ -686,52 +680,19 @@ def _owner(paths: Iterable[str], file: str) -> Optional[str]:
     return best
 
 
-@functools.lru_cache(maxsize=4)
-def _language_index(codes: FrozenSet[str]) -> Dict[str, List[str]]:
-    """The language codes grouped by their name with `-` and `_` equal and case ignored."""
-    index: Dict[str, List[str]] = {}
-    for code in codes:
-        index.setdefault(_blind(code), []).append(code)
-    return index
-
-
-def _blind(name: str) -> str:
-    return name.replace("-", "_").lower()
-
-
 def match_language(name: str) -> Optional[str]:
-    """The language code a name stands for, in the list's own spelling, or None.
-
-    An exact match on the name as written wins. Otherwise `-` and `_` count as
-    equal and case is ignored, and the match is used only when exactly one code
-    fits (`pt-BR` gives `pt_BR`, `az@arab` gives `az@Arab`); two or more fit
-    gives no match.
-    """
-    if name in LANGUAGE_CODES:
-        return name
-    found = _language_index(LANGUAGE_CODES).get(_blind(name), [])
-    return found[0] if len(found) == 1 else None
+    """The language code a name stands for, or None (see `language_match.match`)."""
+    return language_match.match(name, LANGUAGE_CODES)
 
 
 def split_language(name: str) -> Optional[str]:
-    """The language of a name split into language plus region or script, or None.
-
-    Only the language part is looked up; the region or script must have the shape
-    of one (`fr-CA`, `sr-Latn`, `es-419`) but is not checked against the list.
-    """
-    parts = _NAME_PARTS.split(name)
-    if len(parts) > 1 and all(REGION_OR_SCRIPT.fullmatch(part) for part in parts[1:]):
-        return match_language(parts[0])
-    return None
+    """The language of a name with a region or script, or None (`language_match.split`)."""
+    return language_match.split(name, LANGUAGE_CODES)
 
 
 def name_language(name: str) -> Optional[str]:
-    """The list code a name stands for, whole first, else split; None when none.
-
-    Whole means the name matches a listed code exactly, or with `-` and `_` equal
-    and case ignored when exactly one code fits. The result is always a listed code.
-    """
-    return match_language(name) or split_language(name)
+    """The list code a name stands for, whole first, else split; None when none."""
+    return language_match.language(name, LANGUAGE_CODES)
 
 
 def stem_segments(stem: str, delimiters: str, whole: bool = True) -> List[str]:
@@ -769,6 +730,17 @@ def _is_signal_file(rel: str) -> bool:
     )
 
 
+def is_locale_path(rel: str) -> bool:
+    """Whether a repo-relative path looks like a locale file by its place or name.
+
+    That is a locale folder, a language in the file name or in a folder name, or
+    the platform's own layout (Android `values-fr`, Apple `.strings`, Rails
+    `config/locales`, a PO folder). The content is not read.
+    """
+    folders = rel.split("/")[:-1]
+    return _is_signal_file(rel) or any(match_language(name) for name in folders)
+
+
 def _has_signal(group: _Group, files: List[str]) -> bool:
     """Whether a manifest folder shows localization: a framework dependency or locale files."""
     deps = group.deps
@@ -783,7 +755,7 @@ def _has_signal(group: _Group, files: List[str]) -> bool:
     return any(
         _is_signal_file(path[len(prefix) :])
         for path in files
-        if path.startswith(prefix)
+        if path.startswith(prefix) and not assess_files.is_test_file(path)
     )
 
 
@@ -827,7 +799,7 @@ def _resolve(repo: Union[str, "os.PathLike[str]"], files: List[str]) -> List[_Gr
 
     A nested manifest is its own app only with a localization signal; a declared
     workspace member needs one too, unless nothing in the repo has one (then the
-    members are the candidate apps). Platform folders of a React Native or
+    members are the candidate apps). A file in a test folder is no signal. Platform folders of a React Native or
     Flutter app are part of it. Anything else joins the enclosing app.
     """
     groups = _scan(repo, files)
@@ -859,6 +831,14 @@ def _resolve(repo: Union[str, "os.PathLike[str]"], files: List[str]) -> List[_Gr
     return _drop_workspace_roots(apps, target_of, files)
 
 
+def _is_tooling(path: str) -> bool:
+    """A tooling config file (`jest.config.js`, `.eslintrc.js`) or a file in a hidden folder."""
+    parts = path.split("/")
+    return bool(_TOOLING_CONFIG.match(parts[-1])) or any(
+        part.startswith(".") for part in parts[:-1]
+    )
+
+
 def _drop_workspace_roots(
     apps: List[_Group], target_of: Dict[str, _Group], files: List[str]
 ) -> List[_Group]:
@@ -887,6 +867,8 @@ def _drop_workspace_roots(
         ]
         own = False
         for file in assess_files.code_files(files, app.path):
+            if _is_tooling(file):
+                continue  # jest.config.js, .eslintrc.js, .storybook/: tooling, not app code
             holder = _owner(target_of, file)
             if holder is None or target_of[holder] is not app:
                 continue
@@ -1167,42 +1149,19 @@ def detect(
 # Angular major
 
 
-def _lock_version(lock: Any, key: str) -> Optional[str]:
-    """The version of `@angular/core` that a parsed `package-lock.json` states.
-
-    Looks at `packages[key]`, then `packages["node_modules/@angular/core"]`,
-    then the version 1 `dependencies["@angular/core"]`.
-    """
-    if not isinstance(lock, dict):
+def _one_range(text: str) -> Optional[str]:
+    """The version text of one range with no `||`, as `_range_version` reads it."""
+    text = text.strip(_TRIM)
+    parts = [part.strip(_TRIM) for part in text.split(" - ")]
+    if len(parts) == 2:  # `17.1.0 - 17.3.0`
+        low, high = (_one_range(part) for part in parts)
+        if low is not None and high is not None and _major(low) == _major(high):
+            return low
         return None
-    packages = lock.get("packages")
-    if isinstance(packages, dict):
-        for name in (key, "node_modules/@angular/core"):
-            item = packages.get(name)
-            version = item.get("version") if isinstance(item, dict) else None
-            if isinstance(version, str) and _VERSION.fullmatch(version):
-                return version
-    dependencies = lock.get("dependencies")
-    if isinstance(dependencies, dict):
-        item = dependencies.get("@angular/core")
-        version = item.get("version") if isinstance(item, dict) else None
-        if isinstance(version, str) and _VERSION.fullmatch(version):
-            return version
-    return None
-
-
-def _range_version(spec: Any) -> Optional[str]:
-    """The version text of a range that names one major, else None.
-
-    Accepts `X`, `X.y.z`, `X.x`, `^X...`, `~X...` and `>=X... <X+1`; the text
-    returned is the range without its operator. A tag, a URL, a path,
-    `workspace:` or a range over several majors names none.
-    """
-    if not isinstance(spec, str) or len(spec) > 2 * MAX_VERSION_TEXT:
-        return None
-    text = spec.strip(_TRIM)
-    if len(text) > MAX_VERSION_TEXT:
-        return None
+    if text[:1] == "=":
+        text = text[1:].strip(_TRIM)
+    if text[:1] in ("v", "V") and text[1:2].isdigit():
+        text = text[1:]
     if _RANGE_ONE.fullmatch(text):
         return text.lstrip("^~")
     bounds = _RANGE_BOUNDS.fullmatch(text)
@@ -1211,6 +1170,28 @@ def _range_version(spec: Any) -> Optional[str]:
         if int(bounds.group(2)) == int(re.match(r"[0-9]+", low).group()) + 1:  # type: ignore[union-attr]
             return low
     return None
+
+
+def _range_version(spec: Any) -> Optional[str]:
+    """The version text of a range that names one major, else None.
+
+    Accepts `X`, `X.y.z`, `X.x`, `^X...`, `~X...`, `=X...`, `vX...`, `>=X... <X+1`,
+    `X.y.z - X.y.z` and alternatives (`^X.1 || ^X.2`) that name the same major; the
+    text returned is the first range without its operator. A tag, a URL, a path,
+    `workspace:` or a range over several majors names none.
+    """
+    if not isinstance(spec, str) or len(spec) > 2 * MAX_VERSION_TEXT:
+        return None
+    text = spec.strip(_TRIM)
+    if len(text) > MAX_VERSION_TEXT:
+        return None
+    found = [_one_range(part) for part in text.split("||")]
+    first = found[0]
+    if first is None or any(item is None for item in found):
+        return None
+    if any(_major(str(item)) != _major(first) for item in found):
+        return None
+    return first
 
 
 def _major(version: str) -> int:
@@ -1232,12 +1213,11 @@ def angular_major(
 ) -> Dict[str, Any]:
     """The Angular major of the app at `app_path`, as `{"major", "version", "source"}`.
 
-    The first source that gives one wins: the nearest `package-lock.json` (the
-    app folder, then each parent up to the repo root; `source`
-    `package-lock.json`), `node_modules/@angular/core/package.json` in the app
-    folder or a parent (`node_modules`), then the app's own `package.json`
-    when its range names one major (`package.json`). No source gives one: all
-    three fields are None. Nothing is executed; other lock files are not read.
+    The first source that gives one wins: `node_modules/@angular/core/package.json`
+    in the app folder or a parent (`source` `node_modules`), then the app's own
+    `package.json` when its range names one major (`package.json`). No source gives
+    one: all three fields are None, and the skill asks the developer. Nothing is
+    executed; no lock file is read.
     `version` is a short checked text: a version, or the range without its
     operator.
     """
@@ -1251,26 +1231,6 @@ def angular_major(
     def found(version: str, source: str) -> Dict[str, Any]:
         return {"major": _major(version), "version": version, "source": source}
 
-    for folder in folders:
-        lock_file = _join(folder, "package-lock.json")
-        try:
-            exists = os.path.isfile(textfile.guard_path(repo, lock_file, written=False))
-        except (OSError, ValueError, RuntimeError):
-            exists = False
-        if not exists:
-            continue
-        if app_path in ("", "."):
-            below = ""
-        else:
-            below = app_path if folder == "." else app_path[len(folder) :]
-            below = below.strip("/")
-        key = "node_modules/@angular/core"
-        if below:
-            key = f"{below}/{key}"
-        version = _lock_version(_read_json(repo, lock_file, MAX_LOCK_BYTES), key)
-        if version is not None:
-            return found(version, "package-lock.json")
-        break
     for folder in folders:
         core = _join(folder, "node_modules/@angular/core/package.json")
         data = _read_json(repo, core, MAX_MANIFEST_BYTES)

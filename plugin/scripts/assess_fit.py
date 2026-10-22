@@ -86,8 +86,6 @@ def native_for_app(
     if "django" in stacks:
         return _fits("django")
     plain = not app.get("mobile") and not app.get("server_rendered")
-    if plain and ("react" in stacks or "vue" in stacks):
-        return _fits("javascript")
     if plain and "angular" in stacks:
         entry: Dict[str, Any] = {"major": None, "version": None, "source": None}
         if angular is not None:
@@ -98,6 +96,8 @@ def native_for_app(
         if value is None:
             return _does_not_fit("angular-version-unknown", entry)
         return _does_not_fit("angular-version", entry)
+    if plain and ("react" in stacks or "vue" in stacks):
+        return _fits("javascript")
     if (
         plain
         and "javascript" in stacks
@@ -165,7 +165,8 @@ def compute(
     `git_host`. Native fits only when it fits every chosen app, whatever setup
     an app already has; the first chosen app that does not fit, in the order of
     `apps`, gives `reason` and `app` (and `angular_major` for `angular-version`).
-    `sdk` is set when every chosen app uses the same one.
+    `sdk` is set when every chosen app uses the same one. A selection that
+    leaves no app (an empty list, only unknown ids) raises `ValueError`.
     """
     choices = choices or {}
     everything = list(apps)
@@ -174,6 +175,8 @@ def compute(
         chosen = everything
     else:
         chosen = [a for a in everything if a["id"] in wanted]
+    if not chosen:
+        raise ValueError("no app is chosen")
     ids = [a["id"] for a in chosen]
 
     per_app = {a["id"]: _per_app(a["native"]) for a in chosen}

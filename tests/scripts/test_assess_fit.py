@@ -489,6 +489,21 @@ def test_a_chosen_id_that_is_not_an_app_is_ignored() -> None:
     assert result["native"]["apps"] == ["web"]
 
 
+@pytest.mark.parametrize("wanted", [[], ["typo"]])
+def test_a_selection_that_leaves_no_app_is_an_error(wanted: List[str]) -> None:
+    with pytest.raises(ValueError):
+        assess_fit.compute(react_and_svelte(), git("github.com"), {"apps": wanted})
+
+
+def test_an_angular_app_that_also_has_react_is_checked_for_its_angular_major() -> None:
+    mixed = app(
+        ["javascript", "react", "angular"],
+        angular={"major": 17, "version": "17.1.0", "source": "package.json"},
+    )
+    assert mixed["native"]["fits"] is False
+    assert mixed["native"]["reason"] == "angular-version"
+
+
 def test_the_first_app_that_does_not_fit_is_in_assessment_order() -> None:
     apps = [
         app(["javascript", "react"], app_id="a", path="a"),

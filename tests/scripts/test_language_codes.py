@@ -173,13 +173,68 @@ def test_render_layout() -> None:
     header = [line for line in lines if line.startswith("#")]
     assert lines[0].startswith("#")
     joined = "\n".join(header)
-    assert "public Transifex API language list" in joined
+    assert "the Transifex API language list" in joined
     assert DATE in joined
     assert text.endswith("\n") and not text.endswith("\n\n")
     namespace: Dict[str, Any] = {}
     exec(compile(text, "language_codes.py", "exec"), namespace)
     assert namespace["CODES"] == ("az@Arab", "en", "fr")
     assert namespace["LANGUAGE_CODES"] == frozenset({"az@Arab", "en", "fr"})
+
+
+def test_parse_plurals_gives_categories_in_order_and_the_equation() -> None:
+    payload = _payload(["fr"])
+    attributes = payload["data"][0]["attributes"]
+    attributes["plural_rules"] = {"other": "", "many": "", "one": "n is 1"}
+    attributes["plural_equation"] = " (n != 1) "
+    assert gen.parse_plurals(payload) == {"fr": (("one", "many", "other"), "(n != 1)")}
+
+
+def test_parse_plurals_leaves_out_a_language_with_odd_plural_data() -> None:
+    odd = _payload(["a", "b", "c", "d"])
+    rules = [{"one": ""}, {"other": "", "tiny": ""}, {"other": ""}, {"other": ""}]
+    equations = ["(n != 1)", "(n != 1)", "", None]
+    for entry, rule, equation in zip(odd["data"], rules, equations):
+        entry["attributes"]["plural_rules"] = rule
+        entry["attributes"]["plural_equation"] = equation
+    assert gen.parse_plurals(odd) == {}
+
+
+@pytest.mark.parametrize(
+    "equation",
+    [
+        "n != 1)",
+        "(n == 1) ? 0 : (n >= 2 && n <= 10) ? 1 : 2)",
+        "(n == 0 || n == 1 || (n > 10 && n < 100) ? 0 : 1",
+        "n % 100000 in 1000..20000 ? 1 : 0",
+        "__import__('os')",
+        "",
+    ],
+)
+def test_parse_plurals_leaves_out_an_equation_that_is_not_gettext(
+    equation: str,
+) -> None:
+    payload = _payload(["fr"])
+    payload["data"][0]["attributes"]["plural_equation"] = equation
+    assert gen.parse_plurals(payload) == {}
+
+
+def test_a_gettext_equation_is_accepted() -> None:
+    assert gen.valid_equation("(n % 10 == 1 && n % 100 != 11) ? 0 : n != 0 ? 1 : 2")
+    assert gen.valid_equation("0")
+
+
+def test_render_writes_the_plural_tables_sorted() -> None:
+    text = gen.render(
+        ["fr", "en"],
+        DATE,
+        {"fr": (("one", "other"), "(n > 1)"), "en": (("other",), "0")},
+    )
+    namespace: Dict[str, Any] = {}
+    exec(compile(text, "language_codes.py", "exec"), namespace)
+    assert namespace["PLURAL_CATEGORIES"] == {"en": ("other",), "fr": ("one", "other")}
+    assert namespace["PLURAL_EQUATIONS"] == {"en": "0", "fr": "(n > 1)"}
+    assert text.index('"en": ("other",)') < text.index('"fr": ("one", "other")')
 
 
 def test_render_is_sorted_and_idempotent() -> None:
@@ -198,7 +253,8 @@ def test_render_has_no_url_with_credentials_or_token() -> None:
 def test_main_writes_the_file(tmp_path: Path) -> None:
     run = Run(tmp_path)
     assert run.code == 0
-    assert run.out_path.read_text("utf-8") == gen.render(["en", "fr"], DATE)
+    plurals = gen.parse_plurals(_payload(["en", "fr"]))
+    assert run.out_path.read_text("utf-8") == gen.render(["en", "fr"], DATE, plurals)
     assert len(run.opener.requests) == 1
     request = run.opener.requests[0]
     assert request.full_url == "https://rest.api.transifex.com/languages"
@@ -328,6 +384,13 @@ def test_write_atomic_replaces_and_leaves_no_temp(tmp_path: Path) -> None:
     assert [p.name for p in tmp_path.iterdir()] == ["language_codes.py"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_write_atomic_makes_a_world_readable_file(tmp_path: Path) -> None:
+    target = tmp_path / "out.py"
+    gen.write_atomic(target, "new\n")
+    assert target.stat().st_mode & 0o777 == 0o644
+
+
 def test_write_atomic_failure_keeps_the_old_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -409,7 +472,7 @@ def test_header_names_the_source_and_a_date() -> None:
             break
         header.append(line)
     joined = "\n".join(header)
-    assert "public Transifex API language list" in joined
+    assert "the Transifex API language list" in joined
     assert re.search(r"\b20\d\d-\d\d-\d\d\b", joined)
 
 
@@ -430,4 +493,8 @@ def test_generated_file_is_what_the_generator_renders() -> None:
     text = MODULE.read_text("utf-8")
     date = re.search(r"\b(20\d\d-\d\d-\d\d)\b", text)
     assert date is not None
-    assert text == gen.render(list(module.CODES), date.group(1))
+    plurals = {
+        code: (module.PLURAL_CATEGORIES[code], module.PLURAL_EQUATIONS[code])
+        for code in module.PLURAL_CATEGORIES
+    }
+    assert text == gen.render(list(module.CODES), date.group(1), plurals)

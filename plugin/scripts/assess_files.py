@@ -1,14 +1,15 @@
 """The file listing of a repo: what is in scope, what is generated, what is skipped.
 
 `list_files` lists the repo's files with one `git ls-files` call (tracked files
-plus untracked files git does not ignore). When the folder has no `.git` entry of
-its own, `git` is missing, or the call fails or runs past its timeout, it walks
-the folder instead; the walk reads no `.gitignore` and does not enter excluded
-folders or the generated folders in `WALK_SKIP`. Either way the same scope rules
-apply: excluded folders are dropped, generated paths go to `generated_excluded`
-with a reason, and `.env*` files, files over 2 MB, symlinks, files the OS refuses
-to read and names that are not UTF-8 go to `skipped`. A `.env*` file is never
-opened.
+plus untracked files git does not ignore), also from a subfolder of a repo. When
+`git` is missing or the folder is in no repo, it walks the folder instead; when
+git fails or runs past its timeout it reports the error and lists nothing. The
+walk reads no `.gitignore` and does not enter excluded folders or the generated
+folders in `WALK_SKIP`. Either way the same scope rules apply: excluded folders
+are dropped, generated paths (a build folder, a compiled file, a `.gitattributes`
+rule) go to `generated_excluded` with a reason, and `.env*` files, files over
+2 MB, symlinks and names that are not UTF-8 go to `skipped`. No file is opened:
+`is_generated_text` is for a caller that reads a file anyway.
 
 This is the only assessment module that starts a subprocess. Standard library
 only; no network access.
@@ -35,7 +36,6 @@ GIT_ARGS = (
     "--exclude-standard",
 )
 MAX_FILE_BYTES = 2 * 1024 * 1024
-MARKER_MAX_BYTES = 256 * 1024
 MARKER_LINES = 5
 
 # Folders the fallback walk does not enter, besides every EXCLUDED_FOLDERS name;
@@ -115,10 +115,11 @@ GENERATED_MARKERS = (
     "do not edit",
     "code generated",
 )
+COMMENT_STARTS = ("//", "#", "/*", "*", "<!--", "--", ";", '"""', "'''")
 GENERATED_ATTRIBUTES = ("linguist-generated", "linguist-vendored")
 
 CODE_EXTENSIONS = (
-    ".js .jsx .mjs .cjs .ts .tsx .vue .svelte .html .htm .py .kt .java .swift "
+    ".js .jsx .mjs .cjs .ts .tsx .vue .svelte .astro .html .htm .py .kt .java .swift "
     ".m .mm .dart .rb .php .erb .jinja .jinja2 .j2 .hbs"
 ).split()
 TEST_FOLDERS = ("test", "tests", "__tests__", "spec", "e2e", "fixtures", "__mocks__")
@@ -184,6 +185,7 @@ def _git_env() -> Dict[str, str]:
     env = {
         "PATH": os.environ.get("PATH", os.defpath),
         "GIT_TERMINAL_PROMPT": "0",
+        "LC_ALL": "C",
     }
     for name in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "SYSTEMROOT"):
         if name in os.environ:
@@ -269,18 +271,20 @@ def _find_git(
     return None
 
 
-def _git_listing(root: str, timeout: Union[int, float]) -> Optional[List[str]]:
-    """The paths `git ls-files` names, or None when the walk must take over.
+def _git_listing(
+    root: str, timeout: Union[int, float]
+) -> Tuple[Optional[List[str]], Optional[str]]:
+    """`(paths, None)` from `git ls-files`, `(None, None)` when the walk must take over,
+    or `(None, error)` when git failed.
 
-    Git runs only when `root` has a `.git` entry of its own (a folder, or a file
-    as in a worktree or submodule): in a subfolder of a repo, or a folder a parent
-    repo ignores, git would list a part of another repo or nothing.
+    Git always runs, so a subfolder of a repo gets the repo's ignore rules. The
+    walk takes over only when `git` is missing or `root` is in no repo; any other
+    failure (a timeout, "dubious ownership") is reported, not walked, because the
+    walk reads no `.gitignore`.
     """
-    if not os.path.exists(os.path.join(root, ".git")):
-        return None
     git = _find_git(root)
     if git is None:
-        return None
+        return None, None
     try:
         done = subprocess.run(
             [git, *GIT_ARGS],
@@ -290,14 +294,24 @@ def _git_listing(root: str, timeout: Union[int, float]) -> Optional[List[str]]:
             timeout=timeout,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except subprocess.TimeoutExpired:
+        return None, f"git timed out after {timeout}s"
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"git could not run: {type(exc).__name__}"
     if done.returncode != 0:
-        return None
+        message = done.stderr.decode("utf-8", "replace").strip()
+        if "not a git repository" in message:
+            return None, None
+        return None, _git_error(message)
     # Bytes that are not UTF-8 stay as surrogates, as in the walk, so the scope
     # rules see the same names.
     names = done.stdout.decode("utf-8", "surrogateescape").split("\0")
-    return [name for name in names if name]
+    return [name for name in names if name], None
+
+
+def _git_error(message: str) -> str:
+    lines = message.splitlines()
+    return "git failed: " + (lines[0][:200] if lines else "no message")
 
 
 def _relative(root: str, path: str) -> str:
@@ -314,7 +328,7 @@ def _utf8(path: str) -> bool:
     return True
 
 
-def _shown(path: str) -> str:
+def shown(path: str) -> str:
     """`path` with each surrogate replaced by U+FFFD, safe to write as UTF-8."""
     return "".join("\ufffd" if "\ud800" <= char <= "\udfff" else char for char in path)
 
@@ -328,7 +342,7 @@ def _walk(root: str) -> Tuple[List[str], List[Entry], List[Entry]]:
 
     def add(bucket: List[Entry], path: str, reason: str) -> None:
         if not _utf8(path):
-            bucket, path, reason = skipped, _shown(path), "unsafe-path"
+            bucket, path, reason = skipped, shown(path), "unsafe-path"
         bucket.append({"path": path + "/", "reason": reason, "folder": True})
 
     def unreadable(error: OSError) -> None:
@@ -354,7 +368,7 @@ def _walk(root: str) -> Tuple[List[str], List[Entry], List[Entry]]:
                 if _utf8(child):
                     skipped.append({"path": child, "reason": "symlink"})
                 else:
-                    skipped.append({"path": _shown(child), "reason": "unsafe-path"})
+                    skipped.append({"path": shown(child), "reason": "unsafe-path"})
             elif name in WALK_SKIP and (name != "build" or is_app):
                 add(folders, child, "build-dir")
             else:
@@ -368,9 +382,7 @@ def _walk(root: str) -> Tuple[List[str], List[Entry], List[Entry]]:
 # scope rules
 
 
-def is_env_file(path: str) -> bool:
-    """True for a path whose file name starts with `.env`: never opened."""
-    return path.rsplit("/", 1)[-1].startswith(".env")
+is_env_file = textfile.is_env_file
 
 
 def _generated_folder(dirs: List[str], roots: Set[str]) -> bool:
@@ -418,6 +430,8 @@ def _attribute_rules(root: str) -> List[Tuple[Pattern[str], bool]]:
     """`(pattern, generated)` for each `.gitattributes` line that sets a generated attribute."""
     try:
         path = textfile.guard_path(root, ".gitattributes", written=False)
+        if os.path.islink(path):
+            return []
         text, _ = textfile.read_text(path)
     except (OSError, ValueError):
         return []
@@ -452,9 +466,19 @@ def _first_lines(text: str, count: int) -> str:
     return text[:end]
 
 
-def _has_marker(text: str) -> bool:
-    head = _first_lines(text, MARKER_LINES).lower()
-    return any(marker in head for marker in GENERATED_MARKERS)
+def is_generated_text(text: str) -> bool:
+    """True when a comment line in the first lines of `text` says the file is generated.
+
+    Only a comment line counts (`// Code generated … DO NOT EDIT.`, `# @generated`),
+    so a value such as `"Do not edit this field"` or an import named
+    `autoGeneratedId` does not. Callers use it on a file they open anyway.
+    """
+    for line in _first_lines(text, MARKER_LINES).lower().splitlines():
+        if line.lstrip().startswith(COMMENT_STARTS) and any(
+            marker in line for marker in GENERATED_MARKERS
+        ):
+            return True
+    return False
 
 
 def _scope(root: str, names: Iterable[str]) -> Dict[str, List[Entry]]:
@@ -475,8 +499,8 @@ def _scope(root: str, names: Iterable[str]) -> Dict[str, List[Entry]]:
         if any(part in EXCLUDED_FOLDERS for part in dirs):
             continue
         if not _utf8(rel):
-            skipped.append({"path": _shown(rel), "reason": "unsafe-path"})
-        elif is_env_file(base):
+            skipped.append({"path": shown(rel), "reason": "unsafe-path"})
+        elif is_env_file(rel):
             skipped.append({"path": rel, "reason": "env-file"})
         elif _generated_folder(dirs, roots):
             generate(rel, "build-dir")
@@ -505,19 +529,7 @@ def _scope(root: str, names: Iterable[str]) -> Dict[str, List[Entry]]:
         elif info.st_size > MAX_FILE_BYTES:
             skipped.append({"path": rel, "reason": "too-large"})
         else:
-            # The text is read only to look for a generated marker: a file that
-            # does not decode (Latin-1, UTF-16, an image) stays in scope.
-            try:
-                text, _ = textfile.read_text(path)
-            except OSError:
-                skipped.append({"path": rel, "reason": "unreadable"})
-                continue
-            except ValueError:
-                text = ""
-            if info.st_size < MARKER_MAX_BYTES and _has_marker(text):
-                generate(rel, "marker")
-            else:
-                files.append({"path": rel})
+            files.append({"path": rel})
     return {"files": files, "generated": generated, "skipped": skipped}
 
 
@@ -527,17 +539,27 @@ def list_files(
     """List the files of the repo at `repo`.
 
     Returns `{"mode", "files", "generated_excluded", "skipped"}`. `mode` is
-    `git` or `walk`. `files` are the sorted repo-relative in-scope paths with
+    `git`, `walk` (no git, or the folder is in no repo) or `error` (git failed:
+    no files are listed and `error` says why, since a walk would read ignored
+    files). `files` are the sorted repo-relative in-scope paths with
     `/` separators. `generated_excluded` holds `{"path", "reason"}` entries,
     and, in walk mode only, one `{"path": "build/", "reason", "folder": true}`
     entry for each skipped generated folder. `skipped` holds `{"path",
-    "reason"}` entries (`env-file`, `too-large`, `unreadable`, `symlink`,
+    "reason"}` entries (`env-file`, `too-large`, `symlink`,
     `unsafe-path`), and a `folder` entry for a folder the walk could not read
     or a generated folder whose name is not UTF-8. A path that is not UTF-8 is
     `unsafe-path`, shown with U+FFFD in place of its bad bytes.
     """
     root = os.fspath(repo)
-    names = _git_listing(root, git_timeout)
+    names, error = _git_listing(root, git_timeout)
+    if error is not None:
+        return {
+            "mode": "error",
+            "error": error,
+            "files": [],
+            "generated_excluded": [],
+            "skipped": [],
+        }
     mode = "git"
     folders: List[Entry] = []
     walk_skipped: List[Entry] = []

@@ -259,6 +259,28 @@ def test_guard_accepts_plain_path(tmp_path: Path) -> None:
     assert result == tmp_path.resolve() / "locales" / "en.json"
 
 
+@pytest.mark.parametrize(
+    "name", [".ENV", ".env/production", "a/.Env.local", ".envs/.production/.django"]
+)
+def test_guard_refuses_a_read_of_an_env_path_but_not_a_write(
+    tmp_path: Path, name: str
+) -> None:
+    with pytest.raises(PathRefused) as caught:
+        guard_path(tmp_path, name, written=False)
+    assert caught.value.code == "env-file"
+    guard_path(tmp_path, name)
+
+
+def test_guard_refuses_a_read_through_a_symlink_to_an_env_file(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".env.local").write_text("TOKEN=x\n")
+    _symlink(tmp_path / "token.js", tmp_path / ".env.local")
+    with pytest.raises(PathRefused) as caught:
+        guard_path(tmp_path, "token.js", written=False)
+    assert caught.value.code == "env-file"
+
+
 def test_guard_accepts_absolute_path_inside(tmp_path: Path) -> None:
     result = guard_path(tmp_path, str(tmp_path / "a.txt"))
     assert result == tmp_path.resolve() / "a.txt"

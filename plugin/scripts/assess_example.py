@@ -17,6 +17,7 @@ import os
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
+import assess_files
 import assess_locales
 import locale_model
 import locale_tokens
@@ -30,9 +31,11 @@ MAX_CHARS = 80
 
 # Files whose `<tag>text</tag>` is read as markup.
 _MARKUP_SUFFIXES = (
-    ".js .jsx .mjs .cjs .ts .tsx .vue .svelte .html .htm .erb .jinja .jinja2 "
-    ".j2 .hbs .php"
+    ".js .jsx .mjs .cjs .tsx .vue .svelte .astro .html .htm .erb .jinja .jinja2 .j2 .hbs .php"
 ).split()
+
+# Files where `#` starts a comment.
+_HASH_COMMENT_SUFFIXES = (".py", ".rb")
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -57,6 +60,18 @@ _CLASS_LIST_CALL = re.compile(
 _WORD_ATTRIBUTE = re.compile(
     r"(?<!\w)(?:id|href|src|style|key|rel|type)\s*[=:]\s*\{?\s*$"
 )
+# The value of these attributes (`=` only, so `{ name: "Save" }` stays) is meta data.
+_META_ATTRIBUTE = re.compile(r"(?<!\w)(?:content|name|charset)\s*=\s*\{?\s*$")
+# A value assigned to a name that holds a secret is never shown as an example.
+_SECRET_ASSIGNMENT = re.compile(
+    r"(?<![A-Za-z])(?:\w*[_-])?(?:[a-z]+(?=[A-Z]))?"
+    r"(?:pass|password|passwd|pwd|secret|token|api_?key|key|auth"
+    r"|Pass|Password|Secret|Token|ApiKey|Key|Auth"
+    r"|PASS|PASSWORD|SECRET|TOKEN|API_?KEY|KEY|AUTH)"
+    r"\s*[=:]\s*\{?\s*$"
+)
+# `/* ... */` and `<!-- ... -->` spans, to blank out before looking for strings.
+_BLOCK_COMMENT = re.compile(r"/\*|\*/|<!--|-->")
 # Outside a class attribute, a value is a class list when every word is a
 # lowercase token and more than half of them hold one of these marks.
 _CLASS_WORD = re.compile(r"^[a-z0-9:/_-]+$")
@@ -94,6 +109,10 @@ def _fits(text: str) -> bool:
     text = text.strip()
     if not text or len(text) > MAX_CHARS or not text[0].isalpha():
         return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:  # a lone surrogate would fail the handoff write
+        return False
     if not MIN_WORDS <= len(text.split()) <= MAX_WORDS:
         return False
     found = locale_tokens.extract(text, "generic")
@@ -114,6 +133,8 @@ def _from_locale_file(repo: PathLike, name: str, fmt: str) -> Optional[Dict[str,
     try:
         path = textfile.guard_path(repo, name, written=False)
         if os.path.getsize(path) > assess_locales.MAX_FILE_BYTES:
+            return None
+        if assess_files.is_generated_text(textfile.read_text(path)[0]):
             return None
         parsed = assess_locales.parse_file(str(path), fmt)
     except (OSError, ValueError, RecursionError, textfile.PathRefused):
@@ -163,6 +184,8 @@ def _is_class_list(text: str) -> bool:
 
 def _is_link_or_path(text: str) -> bool:
     lowered = text.lower()
+    if any("=" in word for word in text.split()):
+        return True  # `width=device-width, initial-scale=1.0`
     if "://" in text or lowered.startswith(("www.", "mailto:")):
         return True
     return any(
@@ -197,6 +220,44 @@ def _mask_triple_quoted(line: str, quote: Optional[str]) -> Tuple[str, Optional[
     return "".join(parts), quote
 
 
+def _mask_block_comments(line: str, inside: bool) -> Tuple[str, bool]:
+    """Blank out the `/* */` and `<!-- -->` parts of a line; `inside` is a comment still open.
+
+    Returns the line with those parts as spaces, so positions stay, and whether a
+    comment is still open at its end.
+    """
+    parts: List[str] = []
+    kept = start = 0
+    for match in _BLOCK_COMMENT.finditer(line):
+        token = match.group()
+        if not inside and token in ("/*", "<!--"):
+            inside, start = True, match.start()
+        elif inside and token in ("*/", "-->"):
+            parts += [line[kept:start], " " * (match.end() - start)]
+            kept, inside = match.end(), False
+    if inside:
+        parts += [line[kept:start], " " * (len(line) - start)]
+        kept = len(line)
+    parts.append(line[kept:])
+    return "".join(parts), inside
+
+
+def _cut_hash_comment(line: str) -> str:
+    """The line without a trailing `# ...` comment that starts outside a string."""
+    quote = ""
+    for index, char in enumerate(line):
+        if quote:
+            if char == "\\":
+                continue
+            if char == quote and line[index - 1] != "\\":
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return line[:index]
+    return line
+
+
 def _literal_candidates(line: str) -> List[Tuple[int, str]]:
     found: List[Tuple[int, str]] = []
     for match in _LITERAL.finditer(line):
@@ -204,6 +265,8 @@ def _literal_candidates(line: str) -> List[Tuple[int, str]]:
         if (
             _CLASS_ATTRIBUTE.search(line, context, match.start())
             or _WORD_ATTRIBUTE.search(line, context, match.start())
+            or _META_ATTRIBUTE.search(line, context, match.start())
+            or _SECRET_ASSIGNMENT.search(line, context, match.start())
             or _CLASS_LIST_CALL.search(line, context, match.start())
         ):
             continue
@@ -227,10 +290,18 @@ def _text_node_candidates(line: str) -> List[Tuple[int, str]]:
 
 
 def _from_code_text(name: str, text: str) -> Optional[Dict[str, Any]]:
-    markup = os.path.splitext(name)[1].lower() in _MARKUP_SUFFIXES
+    suffix = os.path.splitext(name)[1].lower()
+    markup = suffix in _MARKUP_SUFFIXES
     quote: Optional[str] = None
-    for number, line in enumerate(text.splitlines(), 1):
+    commented = False
+    # split on `\n` only: `splitlines` also cuts at a form feed or U+2028
+    for number, line in enumerate(text.split("\n"), 1):
         line, quote = _mask_triple_quoted(line, quote)
+        if not commented and line.lstrip().startswith(("//", "#")):
+            continue  # a `/*` in a line comment opens nothing
+        line, commented = _mask_block_comments(line, commented)
+        if suffix in _HASH_COMMENT_SUFFIXES:
+            line = _cut_hash_comment(line)
         if line.lstrip().startswith(_COMMENT_STARTS) or _SKIPPED_LINE.search(line):
             continue
         candidates = _literal_candidates(line)
@@ -264,7 +335,8 @@ def find_example(
     `source_files` are `(repo-relative path, format)` pairs of the app's source
     locale files; `code_files` are the repo-relative paths of its code files
     (tests already left out). Source files are tried in the order given, code
-    files in sorted order, the first 200 only, and the first 256 KB of each.
+    files in sorted order, the first 200 only, and the first 256 KB of each. A file
+    with a generated marker (`assess_files.is_generated_text`) is skipped.
 
     Returns `{"example", "flags"}`. `example` is `{"text", "file", "line",
     "origin"}` (`origin` is `locale` or `code`), or `None` with the flag
@@ -276,7 +348,7 @@ def find_example(
             return {"example": found, "flags": []}
     for name in sorted(code_files)[:MAX_CODE_FILES]:
         text = _read_code(repo, name)
-        if text is None:
+        if text is None or assess_files.is_generated_text(text):
             continue
         found = _from_code_text(name, text)
         if found is not None:

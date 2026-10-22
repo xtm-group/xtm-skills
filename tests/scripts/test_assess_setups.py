@@ -7,6 +7,7 @@ import builtins
 import configparser
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Set
 
@@ -74,6 +75,7 @@ def test_a_new_style_config_gives_its_project_and_the_first_resource_line(
             "kind": "file-based",
             "app": "root",
             "file": ".tx/config",
+            "location": "root",
             "line": 4,
             "projects": [{"organization": "eval-org", "project": "web-app"}],
             "supported": True,
@@ -127,10 +129,57 @@ def test_one_project_slug_in_two_organizations_is_two_projects(tmp_path: Path) -
 def test_a_repeated_section_and_a_key_with_no_value_are_tolerated(
     tmp_path: Path,
 ) -> None:
-    config = "[o:a:p:b:r:c]\nfile_filter = x\nbare\n\n[o:a:p:b:r:c]\nfile_filter = y\n"
+    config = (
+        "[main]\nhost = https://www.transifex.com\n"
+        "[o:a:p:b:r:c]\nfile_filter = x\n\n[o:a:p:b:r:c]\nfile_filter = y\n"
+    )
     setup = of_kind(run(tmp_path, {".tx/config": config}), "file-based")[0]
     assert setup["projects"] == [{"organization": "a", "project": "b"}]
-    assert setup["line"] == 1
+    assert "config_error" not in setup["settings"]
+
+
+def test_a_config_the_cli_refuses_is_a_parse_error(tmp_path: Path) -> None:
+    host = "[main]\nhost = https://www.transifex.com\n"
+    refused = {
+        "no-host": "[o:a:p:b:r:c]\nfile_filter = x\n",
+        "no-main": "[o:a:p:b:r:c]\nfile_filter = x\n",
+        "key-without-equals": host + "[o:a:p:b:r:c]\nfile_filter = x\nbare\n",
+        "seven-parts": host + "[o:a:p:b:r:c:v2]\nfile_filter = x\n",
+    }
+    for name, config in refused.items():
+        root = tmp_path / name
+        setup = of_kind(run(root, {".tx/config": config}), "file-based")[0]
+        assert setup["settings"] == {"config_error": "parse-error"}, name
+        assert setup["projects"] == [] or name in ("no-host", "no-main"), name
+
+
+def test_an_indented_line_is_a_line_of_its_own_as_in_the_cli(tmp_path: Path) -> None:
+    config = (
+        "[main]\nhost = https://www.transifex.com\n[o:a:p:b:r:c]\n"
+        "file_filter = x/<lang>.json\n  source_file = x/en.json\n"
+    )
+    write_files(tmp_path, {".tx/config": config})
+    found = assess_setups.find_setups(tmp_path, [".tx/config"], [], {})
+    (section,) = sections(assess_setups.declared_sources(tmp_path, found["setups"]))
+    assert section["file_filter"] == "x/<lang>.json"
+    assert section["source_file"] == "x/en.json"
+
+
+def test_a_cp1252_config_and_a_key_above_the_first_section_are_read(
+    tmp_path: Path,
+) -> None:
+    text = (
+        "lang_map = pt_BR: pt-br\n"
+        "[main]\nhost = https://www.transifex.com\n"
+        "# \u00dcbersetzung\n"
+        "[o:a:p:b:r:c]\nfile_filter = x\n"
+    )
+    write_files(tmp_path, {".tx/config": text.encode("cp1252")})
+    setup = of_kind(
+        assess_setups.find_setups(tmp_path, [".tx/config"], [], {}), "file-based"
+    )[0]
+    assert setup["projects"] == [{"organization": "a", "project": "b"}]
+    assert "config_error" not in setup["settings"]
 
 
 def test_a_config_with_an_unparsable_line_names_no_project(tmp_path: Path) -> None:
@@ -148,8 +197,8 @@ def test_an_indented_section_header_is_still_found_on_its_line(
     assert setup["line"] == 3
 
 
-def test_a_resource_name_may_hold_dots_and_colons(tmp_path: Path) -> None:
-    config = "[o:acme:p:site:r:app.messages:en]\nfile_filter = a\n"
+def test_a_resource_name_may_hold_dots(tmp_path: Path) -> None:
+    config = "[o:acme:p:site:r:app.messages]\nfile_filter = a\n"
     setup = of_kind(run(tmp_path, {".tx/config": config}), "file-based")[0]
     assert setup["projects"] == [{"organization": "acme", "project": "site"}]
 
@@ -260,11 +309,11 @@ def test_a_config_over_the_limit_has_the_too_large_error(
     assert "config_error" not in ok["settings"]
 
 
-def test_a_config_that_is_not_text_has_the_undecodable_error(tmp_path: Path) -> None:
+def test_a_config_that_is_not_text_has_the_parse_error(tmp_path: Path) -> None:
     write_files(tmp_path, {".tx/config": b"[o:a:p:b:r:c]\n\xff\xfe\x00 \x80\n"})
     result = assess_setups.find_setups(tmp_path, [".tx/config"], [], {})
     assert [(s["projects"], s["settings"]) for s in result["setups"]] == [
-        ([], {"config_error": "undecodable"})
+        ([], {"config_error": "parse-error"})
     ]
 
 
@@ -370,6 +419,7 @@ def test_a_gitapp_config_is_found_by_content_under_any_name_and_folder(
             "kind": "gitapp",
             "app": "root",
             "file": path,
+            "location": assess_setups._location(path),
             "line": 2,
             "projects": [],
             "supported": True,
@@ -760,6 +810,7 @@ def test_a_native_javascript_dependency_on_a_fitting_app_is_supported(
             "kind": "native",
             "app": "root",
             "file": "package.json",
+            "location": "root",
             "line": None,
             "projects": [],
             "supported": True,
@@ -1105,6 +1156,7 @@ def test_transifex_python_with_django_is_a_supported_setup(tmp_path: Path) -> No
             "kind": "native",
             "app": "root",
             "file": "requirements.txt",
+            "location": "root",
             "line": None,
             "projects": [],
             "supported": True,
@@ -1265,6 +1317,7 @@ def test_android_with_the_native_library_is_an_unsupported_setup(
             "kind": "native",
             "app": "app",
             "file": "app/build.gradle",
+            "location": "app",
             "line": None,
             "projects": [],
             "supported": False,
@@ -1463,7 +1516,13 @@ def test_another_platforms_config_is_listed_and_flagged(
     tmp_path: Path, name: str, platform: str
 ) -> None:
     result = run(tmp_path, {"package.json": "{}", name: "project_id: 1\n"})
-    assert result["other_platforms"] == [{"platform": platform, "file": name}]
+    assert result["other_platforms"] == [
+        {
+            "platform": platform,
+            "file": name,
+            "location": assess_setups._location(name),
+        }
+    ]
     assert result["flags"] == ["other-platform-config"]
     assert result["setups"] == []
 
@@ -1772,6 +1831,7 @@ def test_quotes_are_removed_only_as_one_matching_pair(
 def test_comments_and_quotes_are_cleaned_in_every_option(tmp_path: Path) -> None:
     config = (
         "[main]\n"
+        "host = https://www.transifex.com\n"
         'lang_map = "pt_BR: pt-br"\n'
         "\n"
         "[o:a:p:b:r:c]\n"
@@ -1781,7 +1841,6 @@ def test_comments_and_quotes_are_cleaned_in_every_option(tmp_path: Path) -> None
         "type = KEYVALUEJSON;\n"
         'trans.fr = "x/fr-FR.json"\n'
         'trans.it = ""\n'
-        "bare\n"
     )
     tree = {".tx/config": config}
     write_files(tmp_path, tree)
@@ -1895,6 +1954,7 @@ def test_gitapp_file_filter_fields(tmp_path: Path) -> None:
             "translation_files_expression": "src/<lang>.json",
             "source_file_dir": None,
             "source_file_extension": None,
+            "source_files_expression": None,
             "lang_map": {"pt_BR": "pt-br", "de": "de_DE"},
         },
         {
@@ -1908,6 +1968,7 @@ def test_gitapp_file_filter_fields(tmp_path: Path) -> None:
             "translation_files_expression": "po/<lang>",
             "source_file_dir": "po/en",
             "source_file_extension": "po",
+            "source_files_expression": None,
             "lang_map": {"pt_BR": "pt-br", "de": "de_DE"},
         },
     ]
@@ -2082,13 +2143,14 @@ def test_a_bad_section_lang_map_does_not_merge_the_main_pairs(
 
 @pytest.mark.parametrize(
     "option",
-    ["", "lang_map =\n", "lang_map =   \n", "lang_map\n"],
-    ids=["missing", "empty", "blank", "no-value"],
+    ["", "lang_map =\n", "lang_map =   \n"],
+    ids=["missing", "empty", "blank"],
 )
 def test_a_missing_or_blank_lang_map_is_an_empty_map_with_no_error(
     tmp_path: Path, option: str
 ) -> None:
-    config = "[main]\n" + option + "\n[o:a:p:b:r:c]\n" + option
+    host = "host = https://www.transifex.com\n"
+    config = "[main]\n" + host + option + "\n[o:a:p:b:r:c]\n" + option
     write_files(tmp_path, {".tx/config": config})
     found = assess_setups.find_setups(tmp_path, [".tx/config"], [], {})
     assert found["setups"][0]["settings"] == {}
@@ -2213,12 +2275,15 @@ def test_a_dynamic_filter_gives_the_same_fields_with_none_for_missing_ones(
         "translation_files_expression": "po/<lang>/messages.po",
         "source_file_dir": None,
         "source_file_extension": None,
+        "source_files_expression": None,
         "lang_map": {},
     }
 
 
 def test_a_trans_key_with_no_code_or_no_value_is_skipped(tmp_path: Path) -> None:
-    config = "[o:a:p:b:r:c]\ntrans. = x/nameless.json\ntrans.x\ntrans.fr = x/fr.json\n"
+    config = (
+        "[o:a:p:b:r:c]\ntrans. = x/nameless.json\ntrans.x =\ntrans.fr = x/fr.json\n"
+    )
     (found,) = sections(declared(tmp_path, {".tx/config": config}))
     assert found["overrides"] == {"fr": "x/fr.json"}
 
@@ -2380,6 +2445,7 @@ def test_a_repeated_lang_map_code_keeps_the_last_one_without_an_error(
 ) -> None:
     config = (
         "[main]\n"
+        "host = https://www.transifex.com\n"
         "lang_map = pt_BR: a, pt_BR: b\n"
         "\n"
         "[o:a:p:b:r:c]\n"
@@ -2421,23 +2487,54 @@ def test_a_code_in_main_and_in_a_section_follows_the_section_rule(
 
 
 @pytest.mark.parametrize(
-    "folder",
-    [*assess_files.TEST_FOLDERS, "examples", "example", "samples", "sample", "docs"],
+    "folder, location",
+    [
+        *[(name, "test") for name in assess_files.TEST_FOLDERS],
+        *[(name, "example") for name in assess_setups.EXAMPLE_FOLDERS],
+        ("docs", "docs"),
+    ],
 )
-def test_a_config_in_an_example_or_test_folder_is_not_a_setup(
-    tmp_path: Path, folder: str
+def test_a_config_in_a_test_example_or_docs_folder_is_a_setup_with_a_location(
+    tmp_path: Path, folder: str, location: str
 ) -> None:
     tree = {
         f"{folder}/.tx/config": TX_NEW,
         f"src/{folder}/deep/transifex.yml": GITAPP,
+        f"{folder}/crowdin.yml": "x: 1\n",
     }
     write_files(tmp_path, tree)
     found = assess_setups.find_setups(tmp_path, sorted(tree), [], {})
-    assert found["setups"] == []
-    assert found["flags"] == []
+    assert [(s["file"], s["location"]) for s in found["setups"]] == [
+        (f"{folder}/.tx/config", location),
+        (f"src/{folder}/deep/transifex.yml", location),
+    ]
+    assert found["other_platforms"] == [
+        {"platform": "crowdin", "file": f"{folder}/crowdin.yml", "location": location}
+    ]
 
 
-def test_example_configs_are_ignored_and_real_ones_still_count(
+def test_a_setup_location_is_root_app_docs_example_or_test(tmp_path: Path) -> None:
+    tree = {
+        ".tx/config": TX_NEW,
+        "apps/web/.tx/config": TX_NEW,
+        "apps/docs/.tx/config": TX_NEW,
+        "examples/demo/.tx/config": TX_NEW,
+        "tests/fixtures/.tx/config": TX_NEW,
+        "transifex.yml": GITAPP,
+    }
+    write_files(tmp_path, tree)
+    found = assess_setups.find_setups(tmp_path, sorted(tree), [], {})
+    assert {s["file"]: s["location"] for s in found["setups"]} == {
+        ".tx/config": "root",
+        "apps/web/.tx/config": "app",
+        "apps/docs/.tx/config": "docs",
+        "examples/demo/.tx/config": "example",
+        "tests/fixtures/.tx/config": "test",
+        "transifex.yml": "root",
+    }
+
+
+def test_declared_sources_skips_example_and_test_configs_but_not_docs(
     tmp_path: Path,
 ) -> None:
     tree = {
@@ -2446,31 +2543,35 @@ def test_example_configs_are_ignored_and_real_ones_still_count(
         "docs/transifex.yml": GITAPP,
         ".tx/config": TX_NEW,
         "apps/web/.tx/config": TX_NEW,
-        "apps/example-app/transifex.yml": GITAPP,
-        "sample.yml": GITAPP,
     }
     write_files(tmp_path, tree)
     found = assess_setups.find_setups(tmp_path, sorted(tree), [], {})
-    assert [s["file"] for s in found["setups"]] == [
-        ".tx/config",
-        "apps/web/.tx/config",
-        "apps/example-app/transifex.yml",
-        "sample.yml",
-    ]
     declared = assess_setups.declared_sources(tmp_path, found["setups"])
     assert [c["file"] for c in declared["configs"]] == [
         ".tx/config",
         "apps/web/.tx/config",
-        "apps/example-app/transifex.yml",
-        "sample.yml",
+        "docs/transifex.yml",
     ]
 
 
 def test_declared_sources_skips_an_example_config_it_is_given(tmp_path: Path) -> None:
-    tree = {"examples/.tx/config": TX_NEW, "docs/transifex.yml": GITAPP}
+    tree = {"examples/.tx/config": TX_NEW, "tests/transifex.yml": GITAPP}
     write_files(tmp_path, tree)
     setups = [
         {"kind": "file-based", "file": "examples/.tx/config"},
-        {"kind": "gitapp", "file": "docs/transifex.yml"},
+        {"kind": "gitapp", "file": "tests/transifex.yml"},
     ]
     assert assess_setups.declared_sources(tmp_path, setups) == {"configs": []}
+
+
+def test_a_key_alone_on_its_line_before_an_indented_value_does_not_raise() -> None:
+    text = "[main]\nhost = https://x\n[o:a:p:b:r:c]\nfile_filter\n  = locale/en.json\n"
+    assess_setups._parse_tx_config(text)
+
+
+def test_a_filters_search_stays_fast_on_a_long_run_of_blank_lines() -> None:
+    started = time.monotonic()
+    assert (
+        assess_setups._GITAPP_FILTERS.search("a: &x 1\n" + "\n" * 40000 + "b") is None
+    )
+    assert time.monotonic() - started < 1
