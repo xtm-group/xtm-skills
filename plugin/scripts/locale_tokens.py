@@ -11,8 +11,9 @@ tokens in text order, plus the errors that make a token malformed. The kinds:
 The syntaxes are `icu`, `i18next`, `vue`, `rails`, `printf`, `python-brace` and
 `generic`. `po_syntax` and `syntax_for_framework` choose one. Markup is read in
 every syntax. For `icu` the braces are read as far as they parse and never
-reported: the ICU parser owns those errors. Standard library only; no network
-access.
+reported: the ICU parser owns those errors, nesting deeper than its
+`MAX_NESTING` included (the deeper argument's branches are skipped). Standard
+library only; no network access.
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
+
+from icu_parser import MAX_NESTING
 
 VARIABLE = "variable"
 PLACEHOLDER = "placeholder"
@@ -104,7 +107,7 @@ def extract(text: str, syntax: str = "generic") -> Tokens:
         raise ValueError("unknown token syntax: " + syntax)
     result = Tokens()
     if syntax == "icu":
-        _icu_message(text, 0, result, False)
+        _icu_message(text, 0, result, False, 0)
     else:
         _scan(text, syntax, result)
     _markup(text, result)
@@ -142,7 +145,9 @@ def _positional(
 
 
 def _name_token(result: Tokens, name: str, text: str, start: int, end: int) -> None:
-    if name.isdigit():
+    # Only ASCII digits are an index ("{²}" is a name), and at most 9 of them,
+    # so `int` never meets a huge number.
+    if name.isascii() and name.isdigit() and len(name) <= 9:
         _positional(result, int(name), "", text, start, end)
     else:
         _variable(result, name, text, start, end)
@@ -161,9 +166,9 @@ def _plain_name(name: str) -> bool:
 # --- non-ICU scanner -----------------------------------------------------
 
 _PRINTF = re.compile(
-    r"%(?:(\d+)\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|L|z|j|t|q)?([diouxXeEfFgGaAcsp@])"
+    r"%(?:(\d{1,9})\$)?[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|L|z|j|t|q)?([diouxXeEfFgGaAcsp@])"
 )
-_PRINTF_NUMBERED = re.compile(r"%(\d+)\$")
+_PRINTF_NUMBERED = re.compile(r"%(\d{1,9})\$")
 _PRINTF_DIGITS_LETTER = re.compile(r"%\d+(?:\.\d+)?([A-Za-z])")
 _NAMED_TAIL = re.compile(r"[-+#0]*\d*(?:\.\d+)?[diouxXeEfFgGcrsa]")
 _RUBY_NAMED = re.compile(r"%<(\w+)>[-+#0]*\d*(?:\.\d+)?[A-Za-z]")
@@ -399,8 +404,11 @@ def _printf(text: str, i: int, result: Tokens) -> int:
 _PLURAL_TYPES = ("plural", "selectordinal", "select")
 
 
-def _icu_message(text: str, i: int, result: Tokens, nested: bool) -> int:
-    """Read message text from `i`; in a branch, stop at its closing `}` and return that index."""
+def _icu_message(text: str, i: int, result: Tokens, nested: bool, level: int) -> int:
+    """Read message text from `i`; in a branch, stop at its closing `}` and return that index.
+
+    `level` counts the plural or select arguments around the text.
+    """
     n = len(text)
     while i < n:
         c = text[i]
@@ -420,7 +428,7 @@ def _icu_message(text: str, i: int, result: Tokens, nested: bool) -> int:
             else:
                 i += 1
         elif c == "{":
-            i = _icu_argument(text, i, result)
+            i = _icu_argument(text, i, result, level)
         elif c == "}" and nested:
             return i
         else:
@@ -428,7 +436,7 @@ def _icu_message(text: str, i: int, result: Tokens, nested: bool) -> int:
     return i
 
 
-def _icu_argument(text: str, i: int, result: Tokens) -> int:
+def _icu_argument(text: str, i: int, result: Tokens, level: int) -> int:
     n = len(text)
     k = i + 1
     while k < n and text[k] not in ",{}":
@@ -449,10 +457,11 @@ def _icu_argument(text: str, i: int, result: Tokens) -> int:
     while ell < n and text[ell] not in ",{}":
         ell += 1
     kind = text[m:ell].strip()
-    if kind in _PLURAL_TYPES:
+    if kind in _PLURAL_TYPES and level < MAX_NESTING:
         if ell >= n or text[ell] != ",":
             return ell
-        return _icu_branches(text, ell + 1, result)
+        return _icu_branches(text, ell + 1, result, level + 1)
+    # Any other argument, or one nested too deep: skip to its closing brace.
     depth = 1
     p = ell
     while p < n:
@@ -480,7 +489,7 @@ def _icu_word(text: str, p: int) -> Tuple[str, int]:
     return text[p:q], q
 
 
-def _icu_branches(text: str, p: int, result: Tokens) -> int:
+def _icu_branches(text: str, p: int, result: Tokens, level: int) -> int:
     n = len(text)
     while p < n:
         word, q = _icu_word(text, p)
@@ -495,7 +504,7 @@ def _icu_branches(text: str, p: int, result: Tokens) -> int:
             return q + 1 if q < n and text[q] == "}" else q
         if q >= n or text[q] != "{":
             return q
-        p = _icu_message(text, q + 1, result, True)
+        p = _icu_message(text, q + 1, result, True, level)
         if p >= n:
             return n
         p += 1

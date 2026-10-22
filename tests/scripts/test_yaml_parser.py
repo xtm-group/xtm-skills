@@ -147,6 +147,19 @@ def test_scalar_spans_per_style() -> None:
         assert value.raw == raw
 
 
+def test_plain_null_is_no_unit_and_quoted_null_is_text() -> None:
+    text = (
+        "fr:\n  a: ~\n  b: null\n  c: Null\n  d: NULL\n  e:\n"
+        "  f: '~'\n  g: \"null\"\n  h: nil\n  i: ~ x\n"
+    )
+    parsed = yaml_parser.parse_text(text, "YML")
+    assert parsed.errors == []
+    units = by_key(parsed)
+    assert set(units) == {"f", "g", "h", "i"}
+    assert units["f"].values[0].text == "~"
+    assert units["g"].values[0].text == "null"
+
+
 def test_yaml_error_is_a_file_parse_finding() -> None:
     parsed = yaml_parser.parse_text("a: 1\nb: 2\na: 3\n", "YAML_GENERIC")
     assert parsed.units == []

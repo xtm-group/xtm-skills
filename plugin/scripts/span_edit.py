@@ -9,9 +9,10 @@ mark and line endings. Standard library only; no network access.
 
 `new_text` given to `encode_value` is the value as the parsers report it
 (`Value.text`). For XML that is the inner XML, so markup and entities pass
-through and only a bare `&` is escaped. For a YAML block scalar (`literal` or
-`folded`) the header is outside the span, so a value the block cannot hold is
-refused instead of changing style.
+through and only a bare `&` outside CDATA sections and comments is escaped. For
+a YAML block scalar (`literal` or `folded`) the header is outside the span, so a
+value the block cannot hold is refused instead of changing style, and the
+trailing line breaks come from the header's chomping and the file.
 """
 
 from __future__ import annotations
@@ -105,6 +106,7 @@ _PO_ESCAPE_OUT = {
 }
 _PO_STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 _BARE_AMP = re.compile(r"&(?!(?:#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z_][\w.\-]*);)")
+_XML_VERBATIM = re.compile(r"(<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->)")
 _YAML_WORDS = {"true", "false", "null", "~", "yes", "no", "y", "n", "on", "off"}
 _YAML_PLAIN_START = set("-?:,[]{}#&*!|>'\"%@`=")
 _NUMBERISH = re.compile(r"^[-+.]?\d")
@@ -232,8 +234,12 @@ def _plain_can_hold(text: str) -> bool:
 
 def _encode_yaml(style: str, old_raw: str, new_text: str) -> str:
     if style == "double":
+        body = _quoted_body(old_raw, '"')
+        if "\n" in body or "\r" in body:
+            # a raw line break folds to a space, so its piece cannot be reused
+            return '"%s"' % _yaml_double_fresh(new_text)
         return '"%s"' % _reuse(
-            _quoted_body(old_raw, '"'),
+            body,
             new_text,
             _yaml_double_fresh,
             _YAML_ESCAPES,
@@ -252,17 +258,32 @@ def _encode_yaml(style: str, old_raw: str, new_text: str) -> str:
     raise EditError(f"unknown YAML style: {style!r}")
 
 
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
 def _encode_block(style: str, old_raw: str, new_text: str) -> str:
-    first = old_raw.replace("\r\n", "\n").split("\n", 1)[0]
-    indent = len(first) - len(first.lstrip(" "))
+    """The content lines of a block scalar, without the final line break.
+
+    The pad is the old first line's indent. A first line indented more than a
+    later one needs an indentation indicator, so that block is refused. Trailing
+    line breaks are dropped: the header's chomping and the file's tail lines
+    give them back, so an unchanged keep (`|+`) value stays as it was.
+    """
+    old_lines = old_raw.replace("\r\n", "\n").split("\n")
+    indent = _indent(old_lines[0])
     if not old_raw or indent == 0:
         raise EditError(
             "cannot edit a block scalar with no body to copy the indent from"
         )
-    body = new_text[:-1] if new_text.endswith("\n") else new_text
+    if any(line.strip(" \t") and _indent(line) < indent for line in old_lines):
+        raise EditError("cannot edit a block scalar with an indentation indicator")
+    body = new_text.rstrip("\n")
     lines = body.split("\n")
     if _has_special(body.replace("\n", ""), True) or not body.strip(" \n"):
         raise EditError("the block scalar cannot hold this value")
+    if any(line and not line.strip(" \t") for line in lines):
+        raise EditError("the block scalar cannot hold a whitespace-only line")
     if next(line for line in lines if line.strip(" ")).startswith(" "):
         raise EditError("the block scalar cannot hold this value")
     if style == "folded" and (len(lines) > 1 or body.startswith(" ")):
@@ -330,7 +351,10 @@ def encode_value(fmt: str, style: str, old_raw: str, new_text: str) -> str:
     if fmt == "po":
         return _encode_po(old_raw, new_text)
     if fmt == "xml":
-        return _BARE_AMP.sub("&amp;", new_text)
+        return "".join(
+            part if index % 2 else _BARE_AMP.sub("&amp;", part)
+            for index, part in enumerate(_XML_VERBATIM.split(new_text))
+        )
     raise EditError(f"unknown format: {fmt!r}")
 
 
@@ -384,9 +408,13 @@ def apply_file(
 
     The file is decoded as `read_text` does (`declared` is `po` or `xml`), or
     with `encoding` when given. Nothing is written unless every edit applies
-    and the result can be encoded; the write replaces the file atomically.
+    and the result can be encoded; the write replaces the file atomically. A
+    symlink is followed and the file it points to is replaced; a file with more
+    than one hard link is refused, as replacing it would detach the others.
     """
-    target = Path(path)
+    target = Path(os.path.realpath(str(path)))
+    if target.stat().st_nlink > 1:
+        raise EditError("the file has other hard links; it is not edited")
     data = target.read_bytes()
     if encoding is None:
         text, used = read_text(target, declared)

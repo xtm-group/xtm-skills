@@ -4,8 +4,11 @@ Reads `string`, `plurals` (with `item quantity`) and `string-array` items from
 the `resources` element. A value is the raw inner XML, so inline elements stay
 as markup. Two kinds of format error are findings and leave the file readable:
 an unescaped `'` or `"` outside a quoted value, and a backslash escape Android
-does not know. Malformed XML, an entity declaration and a repeated name are
-errors that stop the file. Standard library only; no network access.
+does not know. They are found in the text as Android reads it: CDATA text is
+checked and `&apos;` or `&#39;` is a `'`. Malformed XML, an entity
+declaration, a repeated name, and a plural item with no or a repeated
+`quantity` are errors that stop the file. Standard library only; no network
+access.
 """
 
 from __future__ import annotations
@@ -28,71 +31,116 @@ from textfile import TextDecodeError, read_text
 
 FORMAT = "ANDROID"
 
-_TAG = re.compile(r"<!\[CDATA\[.*?\]\]>|<!--.*?-->|<[^>]*>", re.DOTALL)
+_TAG = re.compile(r"<!\[CDATA\[(.*?)\]\]>|<!--.*?-->|<[^>]*>", re.DOTALL)
+_REFERENCE = re.compile(r"&(#[0-9]+|#x[0-9A-Fa-f]+|amp|lt|gt|apos|quot);")
+_NAMED = {"amp": "&", "lt": "<", "gt": ">", "apos": "'", "quot": '"'}
 _UNICODE = re.compile(r"u[0-9A-Fa-f]{4}")
 _SIMPLE_ESCAPES = "'\"\\nt@?"
 _NAME_KINDS = ("string", "plurals", "string-array")
 
-
-def _is_quoted(raw: str) -> bool:
-    body = raw.strip()
-    return (
-        len(body) >= 2
-        and body.startswith('"')
-        and body.endswith('"')
-        and (not body[:-1].endswith("\\") or body[:-1].endswith("\\\\"))
-    )
+# One character of a value as Android reads it: (offset in the raw text,
+# length of what is written there, the character).
+_Char = Tuple[int, int, str]
 
 
-def _text_runs(raw: str) -> List[Tuple[int, str]]:
-    """The (offset, text) pieces of `raw` outside inline tags."""
-    runs = []
+def _decoded(text: str, base: int) -> List[_Char]:
+    """The characters of XML text at `base`, with references such as `&apos;` read."""
+    chars = []
+    index = 0
+    while index < len(text):
+        match = _REFERENCE.match(text, index) if text[index] == "&" else None
+        if match is None:
+            chars.append((base + index, 1, text[index]))
+            index += 1
+            continue
+        name = match.group(1)
+        if name.startswith("#x"):
+            char = chr(int(name[2:], 16))
+        elif name.startswith("#"):
+            char = chr(int(name[1:]))
+        else:
+            char = _NAMED[name]
+        chars.append((base + index, match.end() - index, char))
+        index = match.end()
+    return chars
+
+
+def _text_runs(raw: str) -> List[List[_Char]]:
+    """The text of `raw` between inline tags. CDATA is text, a comment is skipped."""
+    runs: List[List[_Char]] = [[]]
     last = 0
     for match in _TAG.finditer(raw):
-        if match.start() > last:
-            runs.append((last, raw[last : match.start()]))
+        runs[-1].extend(_decoded(raw[last : match.start()], last))
+        if match.group(1) is not None:
+            body = match.start(1)
+            runs[-1].extend((body + i, 1, c) for i, c in enumerate(match.group(1)))
+        elif not match.group().startswith("<!--"):
+            runs.append([])
         last = match.end()
-    if last < len(raw):
-        runs.append((last, raw[last:]))
+    runs[-1].extend(_decoded(raw[last:], last))
     return runs
 
 
-def _format_errors(raw: str) -> List[Tuple[int, str, str]]:
-    """The `(offset, rule, detail)` of each Android format error in `raw`."""
-    quoted = _is_quoted(raw)
-    lead = len(raw) - len(raw.lstrip())
-    trail = len(raw.rstrip())
+def _format_errors(raw: str) -> List[Tuple[int, int, str, str]]:
+    """The `(offset, length, rule, detail)` of each Android format error in `raw`.
+
+    Characters are taken as Android reads them: a backslash before `&apos;`
+    escapes it, and an escape does not reach past an inline tag. An error spans
+    what is written, such as a whole `&apos;`, so a backslash inserted at its
+    start fixes an `android-escape` error, inside CDATA too.
+    """
+    runs = _text_runs(raw)
     errors = []
-    for base, run in _text_runs(raw):
+    plain = []
+    for run in runs:
+        text = "".join(char for _, _, char in run)
         index = 0
-        while index < len(run):
-            char = run[index]
-            pos = base + index
+        while index < len(text):
+            offset, length, char = run[index]
             if char == "\\":
-                following = run[index + 1 : index + 2]
+                following = text[index + 1 : index + 2]
                 if following and following in _SIMPLE_ESCAPES:
                     index += 2
                     continue
-                if following == "u" and _UNICODE.match(run, index + 1):
+                if following == "u" and _UNICODE.match(text, index + 1):
                     index += 6
                     continue
                 shown = "\\" + following
                 errors.append(
-                    (pos, "android-bad-escape", f"{shown} is not an Android escape")
+                    (
+                        offset,
+                        length,
+                        "android-bad-escape",
+                        f"{shown} is not an Android escape",
+                    )
                 )
                 index += 2
                 continue
-            edge = quoted and (pos == lead or pos == trail - 1)
-            if char == '"' and not edge:
-                errors.append(
-                    (pos, "android-escape", 'an unescaped " needs a backslash')
-                )
-            elif char == "'" and not quoted:
-                errors.append(
-                    (pos, "android-escape", "an unescaped ' needs a backslash")
-                )
+            plain.append(run[index])
             index += 1
-    return errors
+    visible = [c for run in runs for c in run if not c[2].isspace()]
+    edges: Tuple[int, ...] = ()
+    if (
+        len(visible) >= 2
+        and visible[0][2] == '"'
+        and visible[-1] in plain
+        and visible[-1][2] == '"'
+    ):
+        edges = (visible[0][0], visible[-1][0])
+    for offset, length, char in plain:
+        if char == '"' and offset not in edges:
+            errors.append(
+                (offset, length, "android-escape", 'an unescaped " needs a backslash')
+            )
+        elif char == "'" and not edges:
+            errors.append(
+                (offset, length, "android-escape", "an unescaped ' needs a backslash")
+            )
+    return sorted(errors)
+
+
+def _col(document: xml_reader.XmlDocument, pos: int) -> int:
+    return pos - document.starts[document.line_of(pos) - 1] + 1
 
 
 def _value(
@@ -101,14 +149,12 @@ def _value(
     form: Optional[str] = None,
 ) -> Value:
     raw = document.inner(element)
-    text = document.text
     start = element.inner_start
-    line_start = text.rfind("\n", 0, start) + 1
     return Value(
         text=raw,
         raw=raw,
         line=document.line_of(start),
-        col=start - line_start + 1,
+        col=_col(document, start),
         end_line=document.line_of(max(start, element.inner_end - 1)),
         span=(start, element.inner_end),
         form=form,
@@ -119,24 +165,43 @@ def _findings(
     document: xml_reader.XmlDocument, value: Value, key: str, file: str
 ) -> List[Finding]:
     found = []
-    for offset, rule, detail in _format_errors(value.raw):
+    for offset, length, rule, detail in _format_errors(value.raw):
         pos = value.span[0] + offset
-        line = document.line_of(pos)
-        line_start = document.text.rfind("\n", 0, pos) + 1
         found.append(
             Finding(
                 file=file,
-                line=line,
+                line=document.line_of(pos),
                 type="syntax",
                 rule=rule,
                 key=key,
                 detail=detail,
-                col=pos - line_start + 1,
+                col=_col(document, pos),
                 excerpt=value.raw[:80],
-                span=(pos, pos + 1),
+                span=(pos, pos + length),
             )
         )
     return found
+
+
+def _quantity_error(element: xml_reader.Element) -> Optional[FileError]:
+    """Why the items of a `plurals` element do not read: no or a repeated quantity."""
+    name = element.attrs.get("name")
+    seen: Set[str] = set()
+    for item in element.find_all("item"):
+        quantity = item.attrs.get("quantity")
+        if quantity is None:
+            return FileError(
+                f"an item of the plural {name!r} has no quantity", item.line, item.col
+            )
+        if quantity in seen:
+            return FileError(
+                f"the quantity {quantity!r} appears twice in the plural {name!r}",
+                item.line,
+                item.col,
+                rule="duplicate-key",
+            )
+        seen.add(quantity)
+    return None
 
 
 def parse_text(
@@ -169,6 +234,11 @@ def parse_text(
             )
             return parsed
         seen[element.tag].add(name)
+        if element.tag == "plurals":
+            quantity_error = _quantity_error(element)
+            if quantity_error is not None:
+                parsed.errors.append(quantity_error)
+                return parsed
         if element.attrs.get("translatable") == "false" and not source:
             continue
         units: List[Unit] = []

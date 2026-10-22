@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import ast
+import os
 import stat
 import sys
 from pathlib import Path
-from typing import Set
+from typing import Set, Tuple
 
 import android_parser
 import json_parser
 import po_parser
 import pytest
+import yaml
 import yaml_parser
 from checks.layout import check_layout
 from locale_model import ParsedFile, Value
@@ -172,6 +174,62 @@ def test_yaml_edits_apply_and_reparse() -> None:
     assert yaml_parser.parse_text(out, "YML").errors == []
 
 
+def yaml_round_trip(source: str, key: str, new_text: str) -> Tuple[str, str]:
+    """Edit `key` to `new_text`; the value read back by our parser and by PyYAML."""
+    parsed = yaml_parser.parse_text(source, "YML")
+    assert parsed.errors == []
+    value = {unit.key: unit.values[0] for unit in parsed.units}[key]
+    out = apply_edits(source, [edit_for(source, value, "yaml", new_text)])
+    ours = {
+        unit.key: unit.values[0].text
+        for unit in yaml_parser.parse_text(out, "YML").units
+    }
+    return ours[key], yaml.safe_load(out)["en"][key]
+
+
+@pytest.mark.parametrize(
+    "source, new_text",
+    [
+        ('en:\n  a: "line1\n\n    line2"\n  b: z\n', "line1\nline2 changed"),
+        ('en:\n  a: "hello\n    world"\n  b: z\n', "hello\nworld"),
+        ('en:\n  a: "hello\n    world"\n  b: z\n', "hello world!"),
+    ],
+)
+def test_yaml_double_with_raw_line_breaks_is_written_fresh(
+    source: str, new_text: str
+) -> None:
+    assert yaml_round_trip(source, "a", new_text) == (new_text, new_text)
+
+
+def test_yaml_keep_block_identity_is_a_no_op() -> None:
+    source = "en:\n  a: |+\n    one\n\n  b: z\n"
+    value = yaml_parser.parse_text(source, "YML").units[0].values[0]
+    assert value.text == "one\n\n"
+    assert encode_value("yaml", value.style, value.raw, value.text) == value.raw
+    assert yaml_round_trip(source, "a", "two\n\n") == ("two\n\n", "two\n\n")
+
+
+def test_yaml_explicit_indent_block_is_refused() -> None:
+    source = "en:\n  a: |2\n      indented\n    one\n  b: z\n"
+    value = yaml_parser.parse_text(source, "YML").units[0].values[0]
+    assert yaml.safe_load(source)["en"]["a"] == value.text == "  indented\none\n"
+    with pytest.raises(EditError):
+        encode_value("yaml", value.style, value.raw, "plain\n")
+
+
+@pytest.mark.parametrize("new_text", [" \nx\n", "\t\n", "x\n \n", "a\n\t\nb\n"])
+def test_yaml_block_refuses_whitespace_only_lines(new_text: str) -> None:
+    lit = yaml_values()["lit"]
+    with pytest.raises(EditError):
+        encode_value("yaml", "literal", lit.raw, new_text)
+
+
+@pytest.mark.parametrize("new_text", ["\nx\n", "a\n\tb\n", "a\n\nb\n"])
+def test_yaml_block_edits_read_back_the_same(new_text: str) -> None:
+    source = "en:\n  a: |\n    one\n  b: z\n"
+    assert yaml_round_trip(source, "a", new_text) == (new_text, new_text)
+
+
 # --- PO -----------------------------------------------------------------
 
 PO = (
@@ -251,6 +309,20 @@ def test_xml_edit_keeps_entities_outside_the_span() -> None:
     edit = edit_for(ANDROID, value, "xml", "Simple & easy")
     out = apply_edits(ANDROID, [edit])
     assert out == ANDROID.replace(">Plain<", ">Simple &amp; easy<")
+
+
+@pytest.mark.parametrize(
+    "inner", ["<![CDATA[Tom & Jerry <b>]]>", "a <!-- x & y --> b", "&lt;b&gt; &#169;"]
+)
+def test_xml_identity_re_encode_is_a_no_op(inner: str) -> None:
+    assert encode_value("xml", "", inner, inner) == inner
+
+
+def test_xml_escapes_a_bare_ampersand_only_outside_cdata_and_comments() -> None:
+    new = "A & <![CDATA[B & C]]> & <!-- D & E --> F & G"
+    assert encode_value("xml", "", "x", new) == (
+        "A &amp; <![CDATA[B & C]]> &amp; <!-- D & E --> F &amp; G"
+    )
 
 
 def test_unknown_format_or_style_is_refused() -> None:
@@ -370,6 +442,39 @@ def test_apply_file_keeps_the_file_mode(tmp_path: Path) -> None:
     assert path.read_bytes() == b'{"a": "y"}'
     assert stat.S_IMODE(path.stat().st_mode) == mode_before
     assert [p.name for p in tmp_path.iterdir()] == ["f.json"]
+
+
+def test_apply_file_writes_through_a_symlink(tmp_path: Path) -> None:
+    real = tmp_path / "real" / "f.json"
+    real.parent.mkdir()
+    real.write_bytes(b'{"a": "x"}')
+    real.chmod(0o640)
+    mode_before = stat.S_IMODE(real.stat().st_mode)
+    link = tmp_path / "link.json"
+    try:
+        link.symlink_to(real)
+    except (OSError, NotImplementedError) as error:  # pragma: no cover
+        pytest.skip(f"cannot create symlinks here: {type(error).__name__}")
+    apply_file(link, [Edit((6, 9), '"x"', '"y"')])
+    assert link.is_symlink()
+    assert real.read_bytes() == b'{"a": "y"}'
+    assert stat.S_IMODE(real.stat().st_mode) == mode_before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["link.json", "real"]
+    assert [p.name for p in real.parent.iterdir()] == ["f.json"]
+
+
+def test_apply_file_refuses_a_hard_linked_file(tmp_path: Path) -> None:
+    path = tmp_path / "f.json"
+    path.write_bytes(b'{"a": "x"}')
+    other = tmp_path / "g.json"
+    try:
+        os.link(path, other)
+    except (OSError, NotImplementedError) as error:  # pragma: no cover
+        pytest.skip(f"cannot create hard links here: {type(error).__name__}")
+    with pytest.raises(EditError):
+        apply_file(path, [Edit((6, 9), '"x"', '"y"')])
+    assert path.read_bytes() == other.read_bytes() == b'{"a": "x"}'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["f.json", "g.json"]
 
 
 # --- shape of the module ------------------------------------------------

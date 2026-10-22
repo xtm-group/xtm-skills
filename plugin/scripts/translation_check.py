@@ -12,6 +12,8 @@ entries:
 - In a plural, any form may drop a token the source's forms hold, but the
   `other` form must keep the tokens of the source's `other` form, and no form
   may add a token no source form holds. `#` counts as the plural argument.
+- A fuzzy or empty PO entry is untranslated and never compared, and neither
+  is a string whose source or translation has an ICU syntax error.
 - A file or key with no source, and a file of unknown language, is listed as
   not compared and never gets a finding of this kind.
 
@@ -159,6 +161,8 @@ def check(
         if not translation:
             continue
         if bilingual:
+            if parsed.format == po_parser.FORMAT and po_parser.is_untranslated(unit):
+                continue
             result.findings.extend(_compare_own_source(file, unit, unit_syntax))
         elif paired is not None:
             group = _group_id(unit) if i18next else None
@@ -323,9 +327,13 @@ def _outer_plurals(nodes: Sequence[icu_parser.Node]) -> Iterator[icu_parser.Argu
 
 
 def _pounds(nodes: Sequence[icu_parser.Node], name: str) -> Iterator[Token]:
+    """`#` as its plural argument: `{0}` for a positional one, else `{name}`."""
     for node in nodes:
         if isinstance(node, icu_parser.Pound):
-            yield Token(VARIABLE, name, "#", node.start, node.end)
+            if name.isascii() and name.isdigit() and len(name) <= 9:
+                yield Token(PLACEHOLDER, "", "#", node.start, node.end, index=int(name))
+            else:
+                yield Token(VARIABLE, name, "#", node.start, node.end)
         elif isinstance(node, icu_parser.Argument):
             inner = node.name if node.type in icu_parser.PLURAL_TYPES else name
             for branch in node.branches:
@@ -443,7 +451,7 @@ def _compare_own_source(file: str, unit: Unit, syntax: str) -> List[Finding]:
 
 
 def _compare(file: str, key: str, src: _Side, tr: _Side) -> List[Finding]:
-    if not tr.parts or tr.broken:
+    if not tr.parts or tr.broken or src.broken:
         return []
     found: List[Finding] = []
     for check_one in (_variables, _placeholders, _markup):

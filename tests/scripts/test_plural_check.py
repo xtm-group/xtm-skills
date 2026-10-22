@@ -6,7 +6,9 @@ from typing import List, Optional, Tuple
 
 import android_parser
 import json_parser
+import plural_check
 import po_parser
+import pytest
 import yaml_parser
 from locale_model import Finding, ParsedFile
 from plural_check import check
@@ -299,6 +301,24 @@ def test_source_is_ignored_without_i18next() -> None:
     icu = icu_file("{n, plural, one {a}}")
     got = check(icu, "en.json", "en", icu=True, source=source)
     assert [f.rule for f in got] == ["plural-other-missing"]
+
+
+def test_i18next_source_groups_are_filtered_once_for_many_bases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pairs = [(f"k{i}_{name}", "x") for i in range(50) for name in ("one", "other")]
+    source = i18next_file(pairs)
+    calls: List[int] = []
+    real = plural_check._with_other
+
+    def spy(groups: "plural_check._Groups") -> "plural_check._Groups":
+        calls.append(len(groups))
+        return real(groups)
+
+    monkeypatch.setattr(plural_check, "_with_other", spy)
+    found = check(i18next_file(pairs), "fr.json", "fr", i18next=True, source=source)
+    assert len(found) == 50
+    assert len(calls) <= 2
 
 
 # PO

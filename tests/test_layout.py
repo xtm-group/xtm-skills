@@ -6,12 +6,13 @@ Every bad tree is built in `tmp_path` at test time; nothing is committed under
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Set
 
 import pytest
 from checks.layout import STDLIB_NAMES, check_layout
@@ -333,3 +334,26 @@ def test_cli_prints_findings_and_exits_one(tmp_path: Path) -> None:
     assert [(f["rule"], f["path"]) for f in value["findings"]] == [
         ("outside-definition", "plugin/README.md")
     ]
+
+
+def _imported(path: Path) -> Set[str]:
+    names: Set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+SHIPPED = sorted(PLUGIN.rglob("*.py"))
+
+
+@pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.name)
+def test_shipped_code_imports_only_the_standard_library(path: Path) -> None:
+    # The dev environment has third-party packages installed, so an import of one
+    # would pass every other check and fail on a user's machine.
+    local = {script.stem for script in SHIPPED}
+    names = _imported(path)
+    assert names <= set(STDLIB_NAMES) | {"__future__"} | local
+    assert not names & {"urllib", "http", "socket", "ssl"}

@@ -27,7 +27,6 @@ def _value(
     target: Optional[xml_reader.Element],
 ) -> Value:
     """The target value, or an empty one at the unit when there is no target."""
-    text = document.text
     if target is None:
         start = end = owner.inner_start
         line = owner.line
@@ -38,7 +37,7 @@ def _value(
         start, end = target.inner_start, target.inner_end
         raw = document.inner(target)
         line = document.line_of(start)
-        col = start - (text.rfind("\n", 0, start) + 1) + 1
+        col = start - document.starts[line - 1] + 1
         end_line = document.line_of(max(start, end - 1))
     return Value(
         text=raw,

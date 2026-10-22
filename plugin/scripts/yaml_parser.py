@@ -33,6 +33,8 @@ RAILS = "YML"
 GENERIC = "YAML_GENERIC"
 
 _LANGUAGE = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*")
+# A plain scalar with one of these texts is null: a key with no value.
+_NULLS = frozenset(("", "~", "null", "Null", "NULL"))
 
 
 def _value(scalar: Scalar, form: Union[str, None] = None) -> Value:
@@ -62,7 +64,7 @@ def _is_plural(node: Map) -> bool:
 
 def _walk(node: Node, key: str, units: List[Unit]) -> None:
     if isinstance(node, Scalar):
-        if node.style == "plain" and node.text == "":
+        if node.style == "plain" and node.text in _NULLS:
             return
         units.append(Unit(key, STRING, [_value(node)], node.line))
     elif isinstance(node, Seq):

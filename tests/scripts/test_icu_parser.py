@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 from typing import List, Tuple
 
+import icu_parser
 import pytest
 from icu_parser import (
+    MAX_NESTING,
     Argument,
+    Branch,
     Message,
     Pound,
     Text,
@@ -140,6 +144,18 @@ def test_offset_with_a_space_after_the_colon() -> None:
     assert arg.offset == 2 and selectors(arg) == ["other"]
 
 
+def test_offset_of_nine_digits_is_read() -> None:
+    arg = only_arg("{n, plural, offset:123456789 other {x}}")
+    assert arg.offset == 123456789
+
+
+@pytest.mark.parametrize("sep", ["", " "])
+def test_offset_with_too_many_digits_is_a_bad_offset(sep: str) -> None:
+    for digits in ("1234567890", "9" * 5000):
+        text = "{n, plural, offset:" + sep + digits + " other {x}}"
+        assert ("bad-offset", 12) in errs(text)
+
+
 def test_selectordinal() -> None:
     arg = only_arg("{n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}")
     assert arg.type == "selectordinal"
@@ -177,6 +193,45 @@ def test_nesting_and_arguments_walk_in_text_order() -> None:
         "name",
         "n",
     ]
+
+
+def nested_selects(depth: int) -> str:
+    return "{a, select, x {" * depth + "y" + "}}" * depth
+
+
+def test_nesting_up_to_the_limit_parses() -> None:
+    message = parse(nested_selects(MAX_NESTING))
+    assert message.errors == []
+    assert len(list(arguments(message))) == MAX_NESTING
+
+
+def test_nesting_past_the_limit_is_an_error_and_keeps_the_outer_levels() -> None:
+    message = parse(nested_selects(1000) + " {z}")
+    level = len("{a, select, x {")
+    assert [(e.kind, e.offset) for e in message.errors] == [
+        ("nested-too-deep", level * MAX_NESTING)
+    ]
+    assert [a.name for a in arguments(message)] == ["a"] * MAX_NESTING + ["z"]
+
+
+def test_recursion_error_is_a_syntax_error_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(icu_parser, "MAX_NESTING", 10**9)
+    message = parse("{x} " + nested_selects(sys.getrecursionlimit()))
+    assert [(e.kind, e.offset) for e in message.errors] == [("nested-too-deep", 0)]
+    assert message.nodes == []
+
+
+def test_arguments_walks_a_deep_tree_without_recursion() -> None:
+    depth = 5000
+    root = inner = Argument("n0", 0, 1, type="select")
+    for k in range(1, depth):
+        child = Argument("n%d" % k, 0, 1, type="select")
+        inner.branches.append(Branch("x", 0, 0, 0, [child]))
+        inner = child
+    names = [a.name for a in arguments(Message([root, Argument("last", 0, 1)]))]
+    assert names == ["n%d" % k for k in range(depth)] + ["last"]
 
 
 def test_pound_is_a_node_only_directly_inside_a_plural_branch() -> None:
@@ -280,6 +335,11 @@ def test_apostrophe_before_a_brace_quotes_to_the_end_even_after_a_letter() -> No
         ("{n, plural, =x {a} other {b}}", [("bad-selector", 12)]),
         ("{n, plural, = {a} other {b}}", [("bad-selector", 12)]),
         ("{n, plural, {a} other {b}}", [("bad-selector", 12)]),
+        pytest.param(
+            nested_selects(MAX_NESTING + 1),
+            [("nested-too-deep", 15 * MAX_NESTING)],
+            id="nested-too-deep",
+        ),
     ],
 )
 def test_each_error_kind_with_its_offset(

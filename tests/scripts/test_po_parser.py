@@ -187,6 +187,12 @@ def test_bad_escape() -> None:
     assert errors('msgid "a"\nmsgstr "bad \\x"\n') == [("file-parse", 2)]
 
 
+def test_escapes_that_msgfmt_rejects_are_errors() -> None:
+    assert errors('msgid "a"\nmsgstr "it\\\'s"\n') == [("file-parse", 2)]
+    assert errors('msgid "a"\nmsgstr "ok\\?"\n') == [("file-parse", 2)]
+    assert errors('msgid "it\\\'s"\nmsgstr "x"\n') == [("file-parse", 1)]
+
+
 def test_msgstr_index_without_msgid_plural() -> None:
     assert errors('msgid "a"\nmsgstr[0] "x"\n') == [("file-parse", 2)]
 

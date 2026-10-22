@@ -236,8 +236,9 @@ def _check_suffix_groups(
         cardinal, ordinal = _with_other(cardinal), _with_other(ordinal)
     else:
         src_cardinal, src_ordinal = _suffix_members(source.units)
-        cardinal = {b: m for b, m in cardinal.items() if b in _with_other(src_cardinal)}
-        ordinal = {b: m for b, m in ordinal.items() if b in _with_other(src_ordinal)}
+        src_cardinal, src_ordinal = _with_other(src_cardinal), _with_other(src_ordinal)
+        cardinal = {b: m for b, m in cardinal.items() if b in src_cardinal}
+        ordinal = {b: m for b, m in ordinal.items() if b in src_ordinal}
     found: List[Finding] = []
     for groups, exact in ((cardinal, True), (ordinal, False)):
         for base, members in groups.items():

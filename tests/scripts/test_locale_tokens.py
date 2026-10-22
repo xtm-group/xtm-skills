@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import List, Tuple
 
 import pytest
+from icu_parser import MAX_NESTING
 from locale_tokens import (
     MARKUP,
     PLACEHOLDER,
@@ -68,6 +69,54 @@ def test_icu_ignores_percent_and_double_braces_are_nested_arguments() -> None:
 def test_icu_brace_errors_are_left_to_the_icu_parser() -> None:
     r = extract("Hello {name", "icu")
     assert not r.errors
+
+
+def test_icu_nesting_past_the_limit_is_skipped_not_a_crash() -> None:
+    depth = 1000
+    text = "{a, select, x {" * depth + "{y}" + "}}" * depth + " {z}"
+    r = extract(text, "icu")
+    assert names(r, VARIABLE) == ["a"] * (MAX_NESTING + 1) + ["z"]
+    assert not r.errors
+
+
+# --- digit names -------------------------------------------------------
+
+
+@pytest.mark.parametrize("syntax", ["generic", "icu", "vue", "python-brace"])
+@pytest.mark.parametrize(
+    "name",
+    ["\u00b2", "\u2460", "1234567890", "9" * 5000],
+    ids=["superscript", "circled", "10-digits", "5000-digits"],
+)
+def test_a_name_that_is_not_a_short_ascii_number_is_a_variable(
+    syntax: str, name: str
+) -> None:
+    r = extract("Area {" + name + "}", syntax)
+    assert names(r, VARIABLE) == [name]
+    assert not placeholders(r)
+
+
+@pytest.mark.parametrize("syntax", ["generic", "icu", "vue", "python-brace"])
+def test_a_nine_digit_name_is_a_positional_index(syntax: str) -> None:
+    assert placeholders(extract("{123456789}", syntax)) == [(123456789, "")]
+
+
+@pytest.mark.parametrize("syntax", ["printf", "generic"])
+def test_printf_index_of_nine_digits_is_read(syntax: str) -> None:
+    assert placeholders(extract("a %123456789$s", syntax)) == [(123456789, "s")]
+
+
+@pytest.mark.parametrize("syntax", ["printf", "generic"])
+@pytest.mark.parametrize(
+    "digits", ["1234567890", "9" * 5000], ids=["10-digits", "5000-digits"]
+)
+def test_printf_index_with_too_many_digits_is_not_a_placeholder(
+    syntax: str, digits: str
+) -> None:
+    for text in ("a %" + digits + "$s", "5%" + digits + "$s"):
+        r = extract(text, syntax)
+        assert not placeholders(r)
+        assert not r.errors
 
 
 # --- i18next -----------------------------------------------------------

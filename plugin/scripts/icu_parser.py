@@ -15,7 +15,8 @@ Supported syntax:
 - `#` inside the branches of a plural or selectordinal;
 - apostrophe quoting: `''` is a literal apostrophe, and an apostrophe before
   `{` or `}` (or `#` in a plural branch) quotes up to the next apostrophe;
-- nesting.
+- nesting, up to `MAX_NESTING` plural, selectordinal or select arguments
+  inside each other; a deeper one is a syntax error and is skipped.
 
 Plural categories are not checked here: any keyword is a valid selector.
 Standard library only; no network access.
@@ -36,12 +37,15 @@ NO_BRANCHES = "no-branches"
 BRANCH_WITHOUT_BRACES = "branch-without-braces"
 BAD_OFFSET = "bad-offset"
 BAD_SELECTOR = "bad-selector"
+NESTED_TOO_DEEP = "nested-too-deep"
+
+MAX_NESTING = 50
 
 SIMPLE_TYPES = ("number", "date", "time", "spellout", "ordinal", "duration")
 PLURAL_TYPES = ("plural", "selectordinal")
 BRANCH_TYPES = PLURAL_TYPES + ("select",)
 
-_OFFSET = re.compile(r"\d+")
+_OFFSET = re.compile(r"\d{1,9}")
 _EXACT = re.compile(r"=-?\d+(\.\d+)?")
 
 
@@ -141,12 +145,16 @@ def arguments(message: Message) -> Iterator[Argument]:
 
 
 def _walk(nodes: List[Node]) -> Iterator[Argument]:
-    for node in nodes:
-        if isinstance(node, Argument):
-            yield node
-            for branch in node.branches:
-                for inner in _walk(branch.nodes):
-                    yield inner
+    # An explicit stack: a deep tree must not hit the recursion limit.
+    stack = [iter(nodes)]
+    while stack:
+        for node in stack[-1]:
+            if isinstance(node, Argument):
+                yield node
+                stack.extend(iter(b.nodes) for b in reversed(node.branches))
+                break
+        else:
+            stack.pop()
 
 
 class _Abort(Exception):
@@ -158,6 +166,7 @@ class _Parser:
         self.text = text
         self.n = len(text)
         self.errors: List[IcuError] = []
+        self.level = 0
 
     def run(self) -> Message:
         nodes: List[Node] = []
@@ -165,6 +174,10 @@ class _Parser:
             nodes, _ = self._message(0, False, None)
         except _Abort:
             pass
+        except RecursionError:
+            # Only when the caller's stack is already deep: MAX_NESTING
+            # keeps a message well under the limit.
+            self._error(NESTED_TOO_DEEP, "the message is nested too deeply", 0)
         self.errors.sort(key=lambda e: e.offset)
         return Message(nodes, self.errors)
 
@@ -346,7 +359,17 @@ class _Parser:
             self._error(NO_BRANCHES, "the %s has no branches" % kind, i)
             arg.end = e + 1
             return arg, e + 1
+        if self.level >= MAX_NESTING:
+            self._error(
+                NESTED_TOO_DEEP,
+                "the %s is nested more than %d levels deep" % (kind, MAX_NESTING),
+                i,
+            )
+            close = self._skip_to_close(e + 1, i)
+            return None, close + 1
+        self.level += 1
         end = self._branches(arg, e + 1, i)
+        self.level -= 1
         arg.end = end
         return arg, end
 

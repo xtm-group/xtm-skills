@@ -130,6 +130,16 @@ def test_icu_pound_counts_as_the_plural_argument() -> None:
     assert compare({"k": translation}, {"k": source}, "icu").findings == []
 
 
+def test_icu_pound_of_a_positional_plural_is_the_positional_placeholder() -> None:
+    pound = "{0, plural, one {# file} other {# files}}"
+    braces = "{0, plural, one {{0} Datei} other {{0} Dateien}}"
+    assert compare({"k": braces}, {"k": pound}, "icu").findings == []
+    assert compare({"k": pound}, {"k": braces}, "icu").findings == []
+    other_index = "{0, plural, one {{1} Datei} other {{1} Dateien}}"
+    finding = one(compare({"k": other_index}, {"k": pound}, "icu"))
+    assert finding.rule == "placeholder-type"
+
+
 def test_icu_plural_argument_renamed_is_extra() -> None:
     translation = "{n, plural, one {# товар} other {# товара}}"
     finding = one(compare({"k": translation}, {"k": ICU_SOURCE}, "icu"))
@@ -151,6 +161,12 @@ def test_icu_syntax_error_in_translation_is_reported_and_not_compared() -> None:
     result = compare({"k": "{count, plural, one {x}"}, {"k": ICU_SOURCE}, "icu")
     assert rules(result) == [("syntax", "icu-parse")]
     assert result.findings[0].key == "k"
+
+
+def test_icu_syntax_error_in_source_is_not_compared() -> None:
+    source = "{n, plural, one {{name} has a file} other {Files: #}"
+    translation = "{n, plural, one {{name} hat eine Datei} other {Dateien: #}}"
+    assert compare({"k": translation}, {"k": source}, "icu").findings == []
 
 
 # plurals (i18next, Android, PO)
@@ -490,6 +506,24 @@ def test_po_untranslated_entry_is_not_compared() -> None:
     result = check(po(body), "es.po", role="translation", language="es")
     assert result.findings == []
     assert result.not_compared == []
+
+
+def test_po_fuzzy_entry_is_not_compared() -> None:
+    body = '#, {}c-format\nmsgid "%d files"\nmsgstr "%s archivos"\n'
+    fuzzy = check(po(body.format("fuzzy, ")), "es.po", role="translation")
+    assert fuzzy.findings == []
+    plain = check(po(body.format("")), "es.po", role="translation")
+    assert one(plain).rule == "placeholder-type"
+
+
+def test_po_fuzzy_plural_entry_is_not_compared() -> None:
+    body = (
+        '#, {}c-format\nmsgid "%d file"\nmsgid_plural "%d files"\n'
+        'msgstr[0] "%s файл"\nmsgstr[1] "файлов"\n'
+    )
+    fuzzy = check(po(body.format("fuzzy, ")), "ru.po", role="translation")
+    assert fuzzy.findings == []
+    assert check(po(body.format("")), "ru.po", role="translation").findings != []
 
 
 def test_po_malformed_msgid_is_flagged_in_source_text() -> None:

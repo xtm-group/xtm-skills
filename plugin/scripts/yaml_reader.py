@@ -8,8 +8,10 @@ text. No scalar is typed: `yes`, `1` and `null` stay text.
 
 `read(text)` returns a `Doc`, a `YamlError` (the text is not valid in this
 subset) or an `Unsupported` (valid YAML this reader does not read: anchors,
-aliases, `<<:` merges, flow collections, tags, complex keys, directives and a
-second document). It never guesses at a construct it does not read.
+`<<:` merges, flow collections, tags, complex keys, directives and a second
+document). It never guesses at a construct it does not read. An alias is an
+error, since the reader stops at the anchor that could define it, and so is a
+flow collection that never closes or has text after it.
 Standard library only; no network access.
 """
 
@@ -207,21 +209,74 @@ class _Parser:
         at = self.offset(index, col)
         return Scalar("", "plain", index + 1, col + 1, index + 1, col + 1, (at, at), "")
 
-    def guard(self, index: int, col: int) -> None:
+    def guard(self, index: int, col: int, key: bool = True) -> None:
+        """Stop at a node start this reader does not read.
+
+        An alias is an error: the reader stops at the first anchor, so an alias
+        it reaches is never defined. A flow collection is unsupported only when
+        it closes and nothing but a comment, or a `:` when a key may start here,
+        follows it.
+        """
         text = self.lines[index].text
         char = text[col]
         if char == "&":
             self.unsupported("anchor", index)
         if char == "*":
-            self.unsupported("alias", index)
+            self.fail("undefined alias", index)
         if char == "!":
             self.unsupported("tag", index)
-        if char == "{":
-            self.unsupported("flow mapping", index)
-        if char == "[":
-            self.unsupported("flow sequence", index)
+        if char in "{[":
+            end_index, end_col = self.flow_end(index, col)
+            tail = self.lines[end_index].text[end_col:].lstrip(" \t")
+            colon = key and _MAP_VALUE.match(tail) is not None
+            if tail and not tail.startswith("#") and not colon:
+                self.fail("unexpected text after a flow collection", end_index)
+            construct = "flow mapping" if char == "{" else "flow sequence"
+            self.unsupported(construct, index)
         if char == "?" and (col + 1 >= len(text) or text[col + 1] in " \t"):
             self.unsupported("complex key", index)
+
+    def flow_end(self, index: int, col: int) -> Tuple[int, int]:
+        """Find where the flow collection opening at `col` closes.
+
+        Returns (line, column after the closing bracket). Brackets inside quoted
+        scalars and comments don't count.
+        """
+        closers = {"[": "]", "{": "}"}
+        stack: List[str] = []
+        quote = ""
+        last = ""  # the last non-blank character outside quotes
+        line_index, pos = index, col
+        while line_index < len(self.lines):
+            text = self.lines[line_index].text
+            while pos < len(text):
+                char = text[pos]
+                if quote:
+                    if char == "\\" and quote == '"':
+                        pos += 1
+                    elif char == quote:
+                        if quote == "'" and text[pos + 1 : pos + 2] == "'":
+                            pos += 1
+                        else:
+                            quote = ""
+                elif char == "#" and (pos == 0 or text[pos - 1] in " \t[]{},"):
+                    break
+                elif char in "\"'" and last in "[{,:?":
+                    quote = char
+                elif char in closers:
+                    stack.append(closers[char])
+                elif char in "]}":
+                    if stack.pop() != char:
+                        self.fail(
+                            "unbalanced brackets in a flow collection", line_index
+                        )
+                    if not stack:
+                        return line_index, pos + 1
+                if not quote and char not in " \t":
+                    last = char
+                pos += 1
+            line_index, pos = line_index + 1, 0
+        self.fail("flow collection is never closed", index)
 
     # -- document ----------------------------------------------------------
 
@@ -411,7 +466,7 @@ class _Parser:
 
     def inline_value(self, index: int, col: int, parent: int) -> Tuple[Scalar, int]:
         text = self.lines[index].text
-        self.guard(index, col)
+        self.guard(index, col, key=False)
         char = text[col]
         if char in "|>":
             return self.block_scalar(index, col, parent)

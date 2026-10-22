@@ -281,7 +281,6 @@ def unsupported(text: str) -> Unsupported:
     "text, construct, line",
     [
         ("a: &x 1\nb: 2\n", "anchor", 1),
-        ("a: 1\nb: *x\n", "alias", 2),
         ("a: 1\nb:\n  <<: *x\n", "merge key", 3),
         ("a: {b: 1}\n", "flow mapping", 1),
         ("a:\n  - [1, 2]\n", "flow sequence", 2),
@@ -289,6 +288,23 @@ def unsupported(text: str) -> Unsupported:
         ("a: !custom x\n", "tag", 1),
         ("a: 1\n---\nb: 2\n", "second document", 2),
         ("{a: 1}\n", "flow mapping", 1),
+        ("a: [x, y]\n", "flow sequence", 1),
+        ("a: [x] # c\n", "flow sequence", 1),
+        ("a: [x]#c\n", "flow sequence", 1),
+        ("a: [x,\n  y]\n", "flow sequence", 1),
+        ("a: [x\n]\n", "flow sequence", 1),
+        ("a: [[x], {y: [z]}]\n", "flow sequence", 1),
+        ('a: ["]", x]\n', "flow sequence", 1),
+        ("a: ['x]', y]\n", "flow sequence", 1),
+        ('a: ["\\"]", x]\n', "flow sequence", 1),
+        ("a: ['it''s]', x]\n", "flow sequence", 1),
+        ("a: [it's, x]\n", "flow sequence", 1),
+        ("a: [x # ]\n  ]\n", "flow sequence", 1),
+        ("[a]: b\n", "flow sequence", 1),
+        ("- {a: b}: c\n", "flow mapping", 1),
+        # YAML 1.2 allows `;` in an anchor name; some parsers reject it.
+        ("a: &nbsp;\n", "anchor", 1),
+        ("a: &nbsp; text\n", "anchor", 1),
         ("? a\n: b\n", "complex key", 1),
         ("%YAML 1.2\n---\na: 1\n", "directive", 1),
     ],
@@ -297,6 +313,36 @@ def test_unsupported_constructs(text: str, construct: str, line: int) -> None:
     result = unsupported(text)
     assert result.construct == construct
     assert result.line == line
+
+
+INVALID_NODE_STARTS = [
+    ("a: 1\nb: *x\n", "undefined alias", 2),
+    ("a: *bold*\n", "undefined alias", 1),
+    ("- *x\n", "undefined alias", 1),
+    ("*x : b\n", "undefined alias", 1),
+    ("a: {name} items\n", "after a flow collection", 1),
+    ("a: [beta] feature\n", "after a flow collection", 1),
+    ("a: [x]]\n", "after a flow collection", 1),
+    ("a: [x],\n", "after a flow collection", 1),
+    ("a:\n  [x] y\n", "after a flow collection", 2),
+    ("a: [x,\n  y] z\n", "after a flow collection", 2),
+    ("a: [b]: c\n", "after a flow collection", 1),
+    ("a: [x\n", "never closed", 1),
+    ("a: [x\nb: c\n", "never closed", 1),
+    ("a: {x]\n", "unbalanced", 1),
+    ("a: [x}\n", "unbalanced", 1),
+]
+
+
+@pytest.mark.parametrize("text, message, line", INVALID_NODE_STARTS)
+def test_invalid_alias_or_flow_collection_is_an_error(
+    text: str, message: str, line: int
+) -> None:
+    result = error(text)
+    assert message in result.message
+    assert result.line == line
+    with pytest.raises(yaml.YAMLError):
+        yaml.load(text, Loader=yaml.BaseLoader)
 
 
 def test_first_problem_wins() -> None:

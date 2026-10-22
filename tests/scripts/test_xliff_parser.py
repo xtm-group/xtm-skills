@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List, Tuple
 
 import xliff_parser
 from locale_model import ParsedFile, Unit
@@ -181,3 +181,28 @@ def test_deep_nesting_is_not_a_crash() -> None:
     )
     parsed = xliff_parser.parse_text(text)
     assert parsed.units == []
+
+
+class _CountingText(str):
+    """A text that counts backward line searches, the per-value cost of a scan."""
+
+    calls: List[Tuple[object, ...]] = []
+
+    def rfind(self, *args: object) -> int:
+        self.calls.append(args)
+        return str.rfind(self, *args)  # type: ignore[arg-type]
+
+
+def test_columns_on_one_long_line_do_not_rescan_the_line() -> None:
+    units = "".join(
+        f'<trans-unit id="{i}"><source>s</source><target>t{i}</target></trans-unit>'
+        for i in range(2000)
+    )
+    text = _CountingText(
+        f'<xliff version="1.2"><file><body>{units}</body></file></xliff>'
+    )
+    _CountingText.calls = []
+    parsed = xliff_parser.parse_text(text)
+    assert _CountingText.calls == []
+    last = parsed.units[-1].values[0]
+    assert (last.line, last.col) == (1, text.rindex("<target>") + 9)
