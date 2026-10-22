@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Set
 
 import pytest
+from checks import layout
 from checks.layout import STDLIB_NAMES, check_layout
 
 REPO = Path(__file__).resolve().parent.parent
@@ -356,4 +357,44 @@ def test_shipped_code_imports_only_the_standard_library(path: Path) -> None:
     local = {script.stem for script in SHIPPED}
     names = _imported(path)
     assert names <= set(STDLIB_NAMES) | {"__future__"} | local
-    assert not names & {"urllib", "http", "socket", "ssl"}
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from urllib import request\n",
+        "import urllib.request\n",
+        "import http.client as h\n",
+        "import socket\n",
+        "from ssl import create_default_context\n",
+        "import ftplib\n",
+        "import smtplib\n",
+        "import imaplib\n",
+        "import poplib\n",
+        "import telnetlib\n",
+        "from xmlrpc import client\n",
+    ],
+)
+def test_network_import_needs_an_allowlist_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    root = _good_plugin(tmp_path)
+    _write(root / "scripts" / "fetch_strings.py", code)
+    path = "plugin/scripts/fetch_strings.py"
+    assert _hits(_findings(root), "network-import") == [path]
+    assert layout.NETWORK_ALLOWED == frozenset()
+    monkeypatch.setattr(layout, "NETWORK_ALLOWED", frozenset({"fetch_strings.py"}))
+    assert _hits(_findings(root), "network-import") == []
+
+
+def test_other_imports_and_broken_files_are_not_network_imports(tmp_path: Path) -> None:
+    root = _good_plugin(tmp_path)
+    _write(root / "scripts" / "fine.py", "import json\nfrom . import socket_like\n")
+    _write(root / "scripts" / "broken.py", "def (:\n")
+    assert _hits(_findings(root), "network-import") == []
+
+
+def test_the_rule_looks_at_the_plugin_only(tmp_path: Path) -> None:
+    root = _good_plugin(tmp_path)
+    _write(tmp_path / "tools" / "fetch.py", "import urllib.request\n")
+    assert _hits(_findings(root), "network-import") == []

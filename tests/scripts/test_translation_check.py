@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Dict, List, Tuple
 
 import android_parser
 import json_parser
 import po_parser
+import pytest
+import translation_check
 import xliff_parser
 import yaml_parser
-from locale_model import Finding, ParsedFile
+from locale_entries import Entry, Finding
 from translation_check import NotCompared, Result, check
 
 
-def js(pairs: Dict[str, str]) -> ParsedFile:
+def js(pairs: Dict[str, str]) -> List[Entry]:
     return json_parser.parse_text(
         json.dumps(pairs, indent=2) + "\n", json_parser.KEYVALUE
     )
@@ -271,7 +274,7 @@ def test_i18next_ordinals_pair_with_their_own_group() -> None:
 
 
 def test_android_plural_other_form_keeps_the_placeholder() -> None:
-    def plurals(one_text: str, other_text: str) -> ParsedFile:
+    def plurals(one_text: str, other_text: str) -> List[Entry]:
         xml = (
             '<resources>\n<plurals name="n">\n'
             f'<item quantity="one">{one_text}</item>\n'
@@ -306,7 +309,7 @@ def test_android_plural_other_form_keeps_the_placeholder() -> None:
 PO_HEAD = 'msgid ""\nmsgstr ""\n"Language: ru\\n"\n\n'
 
 
-def po(body: str) -> ParsedFile:
+def po(body: str) -> List[Entry]:
     return po_parser.parse_text(PO_HEAD + body)
 
 
@@ -316,9 +319,12 @@ def test_po_plural_forms_only_the_last_must_keep_the_placeholder() -> None:
         'msgstr[0] "{0}"\nmsgstr[1] "{1}"\nmsgstr[2] "{2}"\n'
     )
     good = body.format("файл", "%d файла", "%d файлов")
-    assert check(po(good), "ru.po", role="translation", language="ru").findings == []
+    assert (
+        check(po(good), "ru.po", fmt="PO", role="translation", language="ru").findings
+        == []
+    )
     bad = body.format("файл", "%d файла", "файлов")
-    finding = one(check(po(bad), "ru.po", role="translation", language="ru"))
+    finding = one(check(po(bad), "ru.po", fmt="PO", role="translation", language="ru"))
     assert finding.rule == "placeholder-count"
     assert finding.plural_form == "2"
 
@@ -328,7 +334,7 @@ def test_po_plural_extra_placeholder_is_flagged() -> None:
         '#, c-format\nmsgid "%d file"\nmsgid_plural "%d files"\n'
         'msgstr[0] "%d %s"\nmsgstr[1] "%d файлов"\n'
     )
-    finding = one(check(po(body), "ru.po", role="translation", language="ru"))
+    finding = one(check(po(body), "ru.po", fmt="PO", role="translation", language="ru"))
     assert finding.rule == "placeholder-count"
     assert finding.plural_form == "0"
 
@@ -471,13 +477,8 @@ def test_key_missing_from_the_source_is_not_compared() -> None:
     assert result.not_compared == [NotCompared("ru.json", "k", "no-source-key")]
 
 
-def test_unparseable_file_gives_nothing() -> None:
-    bad = json_parser.parse_text("{", json_parser.KEYVALUE)
-    assert check(bad, "x.json", role="translation", language="es") == Result()
-
-
 def test_yaml_translation_is_paired_by_key() -> None:
-    def yml(text: str) -> ParsedFile:
+    def yml(text: str) -> List[Entry]:
         return yaml_parser.parse_text(text, yaml_parser.RAILS)
 
     result = check(
@@ -496,23 +497,23 @@ def test_yaml_translation_is_paired_by_key() -> None:
 
 def test_po_msgid_is_the_source_even_without_a_source_file() -> None:
     body = '#, python-brace-format\nmsgid "Hello {name}"\nmsgstr "Hola"\n'
-    finding = one(check(po(body), "es.po", role="translation", language="es"))
+    finding = one(check(po(body), "es.po", fmt="PO", role="translation", language="es"))
     assert finding.rule == "variable-missing"
-    assert finding.line == 7
+    assert finding.line == 6
 
 
 def test_po_untranslated_entry_is_not_compared() -> None:
     body = '#, python-brace-format\nmsgid "Hello {name}"\nmsgstr ""\n'
-    result = check(po(body), "es.po", role="translation", language="es")
+    result = check(po(body), "es.po", fmt="PO", role="translation", language="es")
     assert result.findings == []
     assert result.not_compared == []
 
 
 def test_po_fuzzy_entry_is_not_compared() -> None:
     body = '#, {}c-format\nmsgid "%d files"\nmsgstr "%s archivos"\n'
-    fuzzy = check(po(body.format("fuzzy, ")), "es.po", role="translation")
+    fuzzy = check(po(body.format("fuzzy, ")), "es.po", fmt="PO", role="translation")
     assert fuzzy.findings == []
-    plain = check(po(body.format("")), "es.po", role="translation")
+    plain = check(po(body.format("")), "es.po", fmt="PO", role="translation")
     assert one(plain).rule == "placeholder-type"
 
 
@@ -521,14 +522,16 @@ def test_po_fuzzy_plural_entry_is_not_compared() -> None:
         '#, {}c-format\nmsgid "%d file"\nmsgid_plural "%d files"\n'
         'msgstr[0] "%s файл"\nmsgstr[1] "файлов"\n'
     )
-    fuzzy = check(po(body.format("fuzzy, ")), "ru.po", role="translation")
+    fuzzy = check(po(body.format("fuzzy, ")), "ru.po", fmt="PO", role="translation")
     assert fuzzy.findings == []
-    assert check(po(body.format("")), "ru.po", role="translation").findings != []
+    assert (
+        check(po(body.format("")), "ru.po", fmt="PO", role="translation").findings != []
+    )
 
 
 def test_po_malformed_msgid_is_flagged_in_source_text() -> None:
     body = '#, python-brace-format\nmsgid "Hello {name"\nmsgstr "Hola"\n'
-    result = check(po(body), "es.po", role="translation", language="es")
+    result = check(po(body), "es.po", fmt="PO", role="translation", language="es")
     finding = one(result)
     assert finding.rule == "variable-malformed"
     assert finding.in_source_text is True
@@ -538,7 +541,7 @@ def test_po_malformed_msgid_is_flagged_in_source_text() -> None:
 
 def test_po_malformed_msgstr_is_not_in_source_text() -> None:
     body = '#, python-brace-format\nmsgid "Hello {name}"\nmsgstr "Hola {name"\n'
-    result = check(po(body), "es.po", role="translation", language="es")
+    result = check(po(body), "es.po", fmt="PO", role="translation", language="es")
     assert [f.in_source_text for f in result.findings] == [False, False]
     assert {f.rule for f in result.findings} == {
         "variable-malformed",
@@ -548,7 +551,7 @@ def test_po_malformed_msgstr_is_not_in_source_text() -> None:
 
 def test_po_template_is_checked_on_its_own_msgid() -> None:
     body = '#, python-brace-format\nmsgid "Hello {name"\nmsgstr ""\n'
-    result = check(po(body), "app.pot", role="source")
+    result = check(po(body), "app.pot", fmt="PO", role="source")
     finding = one(result)
     assert finding.rule == "variable-malformed"
     assert finding.in_source_text is False
@@ -556,9 +559,17 @@ def test_po_template_is_checked_on_its_own_msgid() -> None:
 
 def test_po_flags_pick_the_grammar() -> None:
     body = 'msgid "100% {x}"\nmsgstr "100% {y}"\n'
-    assert check(po(body), "es.po", role="translation", language="es").findings != []
+    assert (
+        check(po(body), "es.po", fmt="PO", role="translation", language="es").findings
+        != []
+    )
     flagged = '#, c-format\nmsgid "%s {x}"\nmsgstr "%s {y}"\n'
-    assert check(po(flagged), "es.po", role="translation", language="es").findings == []
+    assert (
+        check(
+            po(flagged), "es.po", fmt="PO", role="translation", language="es"
+        ).findings
+        == []
+    )
 
 
 XLIFF = """\
@@ -578,13 +589,16 @@ XLIFF = """\
 
 def test_xliff_source_is_the_unit_source() -> None:
     parsed = xliff_parser.parse_text(XLIFF % "Pulse aqui")
-    result = check(parsed, "fr.xlf", role="translation", language="fr")
+    result = check(parsed, "fr.xlf", fmt="XLIFF", role="translation", language="fr")
     assert [(f.type, f.rule) for f in result.findings] == [
         ("variable", "variable-missing"),
         ("html_xml", "markup-differs"),
     ]
     ok = xliff_parser.parse_text(XLIFF % 'Pulse <g id="1">aqui</g> {name}')
-    assert check(ok, "fr.xlf", role="translation", language="fr").findings == []
+    assert (
+        check(ok, "fr.xlf", fmt="XLIFF", role="translation", language="fr").findings
+        == []
+    )
 
 
 def test_markup_may_be_dropped_in_a_non_other_plural_form() -> None:
@@ -595,9 +609,241 @@ def test_markup_may_be_dropped_in_a_non_other_plural_form() -> None:
     assert one(compare({"k": bad}, {"k": source}, "icu")).rule == "markup-differs"
 
 
-def test_unparseable_source_counts_as_no_source_file() -> None:
-    bad = json_parser.parse_text("{", json_parser.KEYVALUE)
-    result = check(
-        js({"k": "Hola"}), "es.json", role="translation", source=bad, language="es"
+def test_a_whitespace_only_po_msgstr_is_compared() -> None:
+    body = '#, python-brace-format\nmsgid "Hello {name}"\nmsgstr " "\n'
+    finding = one(check(po(body), "es.po", fmt="PO", role="translation", language="es"))
+    assert finding.rule == "variable-missing"
+
+
+def test_a_whitespace_only_xliff_target_and_a_state_are_not_compared() -> None:
+    blank = check(
+        xliff_parser.parse_text(XLIFF % "  "),
+        "fr.xlf",
+        fmt="XLIFF",
+        role="translation",
+        language="fr",
     )
-    assert result.not_compared == [NotCompared("es.json", None, "no-source-file")]
+    assert blank.findings == []
+    stated = XLIFF.replace("<target>", '<target state="needs-translation">')
+    skipped = check(
+        xliff_parser.parse_text(stated % "Pulse aqui"),
+        "fr.xlf",
+        fmt="XLIFF",
+        role="translation",
+        language="fr",
+    )
+    assert skipped.findings == []
+
+
+def test_android_string_and_plural_of_one_name_are_paired_by_kind() -> None:
+    def res(items: str) -> List[Entry]:
+        return android_parser.parse_text(
+            '<resources><string name="items">%s</string>'
+            '<plurals name="items"><item quantity="one">%%d item</item>'
+            '<item quantity="other">%%d items</item></plurals></resources>' % items
+        )
+
+    result = check(
+        res("Items: %1$s"),
+        "values-fr/strings.xml",
+        role="translation",
+        source=res("Items: %1$s"),
+        syntax="java",
+        language="fr",
+    )
+    assert result.findings == [] and result.not_compared == []
+
+
+def test_a_string_turned_into_a_plural_is_paired_by_key() -> None:
+    src = android_parser.parse_text(
+        '<resources><string name="n">%d files</string></resources>'
+    )
+    tr = android_parser.parse_text(
+        '<resources><plurals name="n"><item quantity="other">archivos</item></plurals></resources>'
+    )
+    result = check(
+        tr, "s.xml", role="translation", source=src, syntax="java", language="es"
+    )
+    assert [f.rule for f in result.findings] == ["placeholder-count"]
+
+
+def test_the_shared_helpers_replace_the_per_check_ones() -> None:
+    for name in ("_diff", "_detail", "_culprit"):
+        assert hasattr(translation_check, name)
+    for gone in (
+        "_plural_placeholders",
+        "_where",
+        "_group_id",
+        "_groups",
+        "_suffix",
+        "_ORDINAL_KEY",
+    ):
+        assert not hasattr(translation_check, gone)
+
+
+def test_each_value_is_tokenized_and_parsed_once() -> None:
+    translation_check._extract.cache_clear()
+    translation_check._parse.cache_clear()
+    source = js({"a": "{n, plural, one {# x {u}} other {# xs {u}}}"})
+    for name in ("de.json", "fr.json", "es.json"):
+        check(
+            js({"a": "{n, plural, one {# y {u}} other {# ys {u}}}"}),
+            name,
+            role="translation",
+            source=source,
+            syntax="icu",
+            language="de",
+        )
+    assert translation_check._extract.cache_info().misses == 2
+    assert translation_check._parse.cache_info().misses == 2
+
+
+def test_many_distinct_icu_plurals_check_quickly() -> None:
+    count = 20000
+    src = {
+        f"k{i}": "{n, plural, one {# item %d {u}} other {# items %d {u}}}" % (i, i)
+        for i in range(count)
+    }
+    tr = {
+        f"k{i}": "{n, plural, one {# ding %d {u}} other {# dinge %d {u}}}" % (i, i)
+        for i in range(count)
+    }
+    start = time.perf_counter()
+    result = check(
+        js(tr),
+        "de.json",
+        role="translation",
+        source=js(src),
+        syntax="icu",
+        language="de",
+    )
+    assert result.findings == []
+    assert time.perf_counter() - start < 8
+
+
+# reordered placeholders
+
+
+def test_reordered_printf_placeholders_are_no_finding() -> None:
+    result = compare({"k": "%2$s и %1$s"}, {"k": "%s and %s"})
+    assert result.findings == []
+
+
+def test_reordered_brace_placeholders_are_no_finding() -> None:
+    result = check(
+        js({"k": "{1}: {0}"}),
+        "ru.json",
+        role="translation",
+        source=js({"k": "{} of {}"}),
+        syntax="python-brace",
+        language="ru",
+    )
+    assert result.findings == []
+
+
+def test_a_swap_that_changes_a_conversion_is_a_type_difference() -> None:
+    finding = one(compare({"k": "%2$s и %1$d"}, {"k": "%s and %d"}))
+    assert finding.rule == "placeholder-type"
+
+
+def test_a_repeated_index_is_a_count_difference() -> None:
+    result = check(
+        js({"k": "{1}: {1}"}),
+        "ru.json",
+        role="translation",
+        source=js({"k": "{} of {}"}),
+        syntax="python-brace",
+        language="ru",
+    )
+    assert [f.rule for f in result.findings] == ["placeholder-count"]
+
+
+def test_po_plural_forms_may_each_reorder_their_placeholders() -> None:
+    body = (
+        '#, c-format\nmsgid "%d file in %s"\nmsgid_plural "%d files in %s"\n'
+        'msgstr[0] "%2$s: %1$d файл"\nmsgstr[1] "%2$s: %1$d файла"\n'
+        'msgstr[2] "%2$s: %1$d файлов"\n'
+    )
+    result = check(po(body), "ru.po", fmt="PO", role="translation", language="ru")
+    assert result.findings == []
+
+
+# select arms
+
+SELECT = "{g, select, male {<b>Il</b>} other {<b>Ils</b>}}"
+
+
+@pytest.mark.parametrize(
+    "translation",
+    [
+        "{g, select, male {<b>Il</b>} female {<b>Elle</b>} other {<b>Ils</b>}}",
+        "{g, select, other {<b>Ils</b>}}",
+    ],
+)
+def test_select_arms_may_be_added_or_merged(translation: str) -> None:
+    assert compare({"k": translation}, {"k": SELECT}, "icu").findings == []
+
+
+def test_dropping_the_tags_from_every_arm_is_missing() -> None:
+    finding = one(
+        compare({"k": "{g, select, male {Il} other {Ils}}"}, {"k": SELECT}, "icu")
+    )
+    assert finding.rule == "markup-differs"
+    assert "missing from the translation" in finding.detail
+
+
+def test_changing_a_tag_in_one_arm_is_not_in_the_source() -> None:
+    translation = "{g, select, male {<b>Il</b>} other {<i>Ils</i>}}"
+    finding = one(compare({"k": translation}, {"k": SELECT}, "icu"))
+    assert finding.rule == "markup-differs"
+    assert "'<i>', '</i>' not in the source" in finding.detail
+
+
+# other per plural
+
+GENDER_PLURAL = (
+    "{g, select, female {{n, plural, one {# Datei} other {# Dateien}}} "
+    "other {{n, plural, one {# Datei} other {# Dateien}}}}"
+)
+
+
+def test_one_other_form_cannot_hide_another_ones_missing_token() -> None:
+    translation = (
+        "{g, select, female {{n, plural, one {# Datei} other {Sie hat Dateien}}} "
+        "other {{n, plural, one {# Datei} other {# Dateien}}}}"
+    )
+    finding = one(compare({"k": translation}, {"k": GENDER_PLURAL}, "icu"))
+    assert finding.rule == "variable-missing"
+    assert "'n'" in finding.detail
+    assert finding.plural_form == "other"
+
+
+def test_each_other_form_that_keeps_its_token_is_fine() -> None:
+    assert compare({"k": GENDER_PLURAL}, {"k": GENDER_PLURAL}, "icu").findings == []
+
+
+def test_a_translation_with_no_plural_at_that_path_falls_back_on_the_union() -> None:
+    translation = (
+        "{g, select, female {{n, plural, one {# Datei} other {# Dateien}}} "
+        "other {Er hat Dateien}}"
+    )
+    assert compare({"k": translation}, {"k": GENDER_PLURAL}, "icu").findings == []
+
+
+def test_the_caches_are_bounded_and_long_values_are_not_cached() -> None:
+    for cached in (translation_check._extract, translation_check._parse):
+        assert cached.cache_info().maxsize == 4096
+    translation_check._extract.cache_clear()
+    translation_check._parse.cache_clear()
+    translation_check._text_parts.cache_clear()
+    long_text = "{n, plural, one {# x} other {# xs}} " * 200
+    assert len(long_text) > 4096
+    source = [Entry("k", long_text, line=1)]
+    check(source, "f", role="translation", source=source, syntax="icu")
+    assert translation_check._extract.cache_info().currsize == 0
+    assert translation_check._parse.cache_info().currsize == 0
+    assert translation_check._text_parts.cache_info().maxsize == 4096
+    assert translation_check._text_parts.cache_info().currsize == 0
+    short = [Entry("k", "Hello {n}", line=1)]
+    check(short, "f", role="translation", source=short, syntax="icu")
+    assert translation_check._extract.cache_info().currsize == 1

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="app_name">Demo shop</string>
+    <string name="hello">Hello <b>world</b></string>
+    <string name="skip" translatable="false">Skip me</string>
+    <string name="quote">Don\'t stop</string>
+    <string name="cdata"><![CDATA[Some <b>text</b>]]></string>
+    <string name="count">Total <xliff:g id="n" example="3">%1$d</xliff:g> items</string>
+
+    <plurals name="items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="empty_plural">
+        <item quantity="one"></item>
+        <item quantity="other"></item>
+    </plurals>
+
+    <string-array name="colors">
+        <item>Red</item>
+        <item>Blue</item>
+    </string-array>
+    <string-array name="gaps">
+        <item>First</item>
+        <item></item>
+        <item>Third</item>
+    </string-array>
+
+    <string name="title" product="default">Home</string>
+    <string name="title" product="tablet">Tablet home</string>
+
+    <string name="empty"></string>
+    <string name="blank">   </string>
+    <string name="kept">Kept</string>
+
+    <string name="a">As a string</string>
+    <plurals name="a">
+        <item quantity="one">%d a</item>
+        <item quantity="other">%d as</item>
+    </plurals>
+    <plurals name="b">
+        <item quantity="other">%d b</item>
+    </plurals>
+    <string name="b">B as a string</string>
+    <string name="c" product="tablet">C tablet</string>
+    <plurals name="c" product="tablet">
+        <item quantity="other">%d c</item>
+    </plurals>
+</resources>

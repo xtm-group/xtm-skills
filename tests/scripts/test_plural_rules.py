@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 import re
-import sys
 from pathlib import Path
-from typing import Dict, Optional, Set, Tuple
+from typing import Dict, Optional, Tuple
 
 import plural_rules
 import pytest
@@ -49,7 +47,7 @@ def plural_index(equation: str, n: int) -> int:
     question = _top_level(text, "?")
     if question is None:
         python = text.replace("&&", " and ").replace("||", " or ")
-        return int(eval(python, {"__builtins__": {}}, {"n": n}))  # noqa: S307
+        return int(eval(python, {"__builtins__": {}}, {"n": n}))
     rest = text[question + 1 :]
     pending = 0
     depth = 0
@@ -62,7 +60,7 @@ def plural_index(equation: str, n: int) -> int:
         elif current == ":":
             if pending == 0:
                 condition = text[:question].replace("&&", " and ").replace("||", " or ")
-                test = eval(condition, {"__builtins__": {}}, {"n": n})  # noqa: S307
+                test = eval(condition, {"__builtins__": {}}, {"n": n})
                 return plural_index(rest[:index] if test else rest[index + 1 :], n)
             pending -= 1
     raise AssertionError(equation)
@@ -204,19 +202,6 @@ def test_a_language_without_a_formula_or_table_entry_is_none() -> None:
         assert plural_forms(missing[0]) is None
 
 
-def test_module_imports_only_the_standard_library() -> None:
-    tree = ast.parse(MODULE.read_text(encoding="utf-8"))
-    names: Set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.update(a.name.split(".")[0] for a in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.add(node.module.split(".")[0])
-    stdlib = getattr(sys, "stdlib_module_names", None)
-    assert names <= (set(stdlib) if stdlib else {"__future__", "typing"})
-    assert not names & {"urllib", "http", "socket", "ssl"}
-
-
 def test_layout_check_passes_on_the_plugin() -> None:
     assert check_layout(REPO / "plugin") == {"findings": []}
 
@@ -224,3 +209,54 @@ def test_layout_check_passes_on_the_plugin() -> None:
 def test_module_exposes_the_documented_names() -> None:
     for name in ("PLURALS", "PLURAL_FORMS", "categories", "plural_forms"):
         assert hasattr(plural_rules, name)
+
+
+# the generated table and its lookup
+
+
+def test_lookup_falls_back_on_the_variant_then_the_language() -> None:
+    assert categories("sr@latin") == categories("sr") == ("one", "few", "other")
+    assert categories("ca@valencia") == categories("ca") == ("one", "other")
+    assert categories("sr_RS@latin") == categories("sr")
+    assert plural_forms("sr@latin") == plural_forms("sr")
+    assert plural_forms("ca-ES@valencia") == plural_forms("ca")
+
+
+def test_an_exact_code_wins_over_its_fallback() -> None:
+    assert categories("pt_BR") is PLURALS["pt_BR"]
+    assert plural_rules._lookup(PLURALS, "pt-BR") is PLURALS["pt_BR"]
+    assert plural_rules._lookup(PLURALS, "xx@yy") is None
+
+
+def test_categories_and_plural_forms_share_one_lookup() -> None:
+    source = MODULE.read_text(encoding="utf-8")
+    assert source.count("def _lookup") == 1
+    assert "_lookup(PLURALS" in source and "_lookup(PLURAL_FORMS" in source
+
+
+def test_the_generated_block_is_marked_and_dated() -> None:
+    source = MODULE.read_text(encoding="utf-8")
+    assert source.count("# BEGIN plural table") == 1
+    assert source.count("# END plural table") == 1
+    assert re.search(
+        r"# Written by tools/plural_table\.py on \d{4}-\d{2}-\d{2}\.", source
+    )
+
+
+@pytest.mark.parametrize(
+    "lang, same_as",
+    [
+        ("EN", "en"),
+        ("Fr", "fr"),
+        ("PT_BR", "pt_BR"),
+        ("pt-br", "pt_BR"),
+        ("pt-BR", "pt_BR"),
+        ("ZH-cn", "zh_CN"),
+        ("SR@latin", "sr"),
+        ("Sr_RS@Latin", "sr"),
+        ("fr_ca", "fr"),
+    ],
+)
+def test_the_language_part_is_case_insensitive(lang: str, same_as: str) -> None:
+    assert categories(lang) == categories(same_as) is not None
+    assert plural_forms(lang) == plural_forms(same_as)

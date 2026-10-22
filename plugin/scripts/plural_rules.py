@@ -1,202 +1,137 @@
 """Transifex plural categories and gettext plural formulas per language.
 
-A hand-written, static table. It lists the plural categories and the gettext
-formula per language as Transifex defines them, which differ from CLDR in places
-(Catalan has only `one` and `other`; Welsh has no `zero` or `few`; French,
-Spanish, Italian and Portuguese have `one`, `many` and `other`). Checked on
-2026-10-20 against the plural rules the Transifex API returns for each language.
-A language that is not confirmed is left out on purpose, so `categories` returns
-None for it. Update the table by hand when Transifex changes a language. No
-network access at run time, no generated data.
-
-`PLURALS` maps a Transifex language code to its categories in the order `zero`,
-`one`, `two`, `few`, `many`, `other`. `PLURAL_FORMS` maps a language to its
-gettext `Plural-Forms` value.
+The table between the markers is written by `tools/plural_table.py` from saved
+pages of Transifex's languages list. It holds 81 languages, checked by hand
+against Transifex's rules, which differ from CLDR in places (Catalan has only
+`one` and `other`; French, Spanish, Italian and Portuguese have `one`, `many`
+and `other`). `PLURALS` maps a language code to its categories in the order
+`zero` to `other`, `PLURAL_FORMS` to its `Plural-Forms` value; a language the
+table lacks gives None. No network access.
 """
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, Tuple, TypeVar
 
-_ONE_OTHER = ("one", "other")
-_ONE_MANY_OTHER = ("one", "many", "other")
-_SLAVIC = ("one", "few", "many", "other")
-_ONE_FEW_OTHER = ("one", "few", "other")
-_ALL = ("zero", "one", "two", "few", "many", "other")
+T = TypeVar("T")
+
+# BEGIN plural table
+# Written by tools/plural_table.py on 2026-10-22.
+# fmt: off
+_TABLE: Dict[str, Tuple[Tuple[str, ...], str]] = {
+    'af': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'ar': (('zero', 'one', 'two', 'few', 'many', 'other'), 'nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5;'),
+    'az': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'be': (('one', 'few', 'many', 'other'), 'nplurals=4; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : n%10==0 || (n%10>=5 && n%10<=9) || (n%100>=11 && n%100<=14)? 2 : 3);'),
+    'bg': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'bn': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'bs': (('one', 'few', 'other'), 'nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);'),
+    'ca': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'cs': (('one', 'few', 'many', 'other'), 'nplurals=4; plural=(n == 1 && n % 1 == 0) ? 0 : (n >= 2 && n <= 4 && n % 1 == 0) ? 1: (n % 1 != 0 ) ? 2 : 3;'),
+    'cy': (('one', 'two', 'many', 'other'), 'nplurals=4; plural=(n==1) ? 0 : (n==2) ? 1 : (n != 8 && n != 11) ? 2 : 3;'),
+    'da': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'de': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'el': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'en': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'es': (('one', 'many', 'other'), 'nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;'),
+    'et': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'eu': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'fa': (('one', 'other'), 'nplurals=2; plural=(n > 1);'),
+    'fi': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'fo': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'fr': (('one', 'many', 'other'), 'nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;'),
+    'ga': (('one', 'two', 'few', 'many', 'other'), 'nplurals=5; plural=(n==1 ? 0 : n==2 ? 1 : n<7 ? 2 : n<11 ? 3 : 4);'),
+    'gl': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'gu': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'he': (('one', 'two', 'other'), 'nplurals=3; plural=(n == 1 && n % 1 == 0) ? 0 : (n == 2 && n % 1 == 0) ? 1: 2;'),
+    'hi': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'hr': (('one', 'few', 'other'), 'nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);'),
+    'hu': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'id': (('other',), 'nplurals=1; plural=0;'),
+    'is': (('one', 'other'), 'nplurals=2; plural=(n % 10 != 1 || n % 100 == 11);'),
+    'it': (('one', 'many', 'other'), 'nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;'),
+    'ja': (('other',), 'nplurals=1; plural=0;'),
+    'jv': (('other',), 'nplurals=1; plural=0;'),
+    'ka': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'kk': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'km': (('other',), 'nplurals=1; plural=0;'),
+    'kn': (('one', 'other'), 'nplurals=2; plural=(n > 1);'),
+    'ko': (('other',), 'nplurals=1; plural=0;'),
+    'ku': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'ky': (('other',), 'nplurals=1; plural=0;'),
+    'lo': (('other',), 'nplurals=1; plural=0;'),
+    'lt': (('one', 'few', 'many', 'other'), 'nplurals=4; plural=(n % 10 == 1 && (n % 100 > 19 || n % 100 < 11) ? 0 : (n % 10 >= 2 && n % 10 <=9) && (n % 100 > 19 || n % 100 < 11) ? 1 : n % 1 != 0 ? 2: 3);'),
+    'lv': (('zero', 'one', 'other'), 'nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n != 0 ? 1 : 2);'),
+    'mk': (('one', 'other'), 'nplurals=2; plural=(n % 10 == 1 && n % 100 != 11) ? 0 : 1;'),
+    'ml': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'mn': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'mr': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'ms': (('other',), 'nplurals=1; plural=0;'),
+    'my': (('other',), 'nplurals=1; plural=0;'),
+    'nb': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'ne': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'nl': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'nn': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'no': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'pl': (('one', 'few', 'many', 'other'), 'nplurals=4; plural=(n==1 ? 0 : (n%10>=2 && n%10<=4) && (n%100<12 || n%100>14) ? 1 : n!=1 && (n%10>=0 && n%10<=1) || (n%10>=5 && n%10<=9) || (n%100>=12 && n%100<=14) ? 2 : 3);'),
+    'ps': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'pt': (('one', 'many', 'other'), 'nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;'),
+    'pt_BR': (('one', 'many', 'other'), 'nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;'),
+    'pt_PT': (('one', 'many', 'other'), 'nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;'),
+    'ro': (('one', 'few', 'other'), 'nplurals=3; plural=(n==1?0:(((n%100>19)||((n%100==0)&&(n!=0)))?2:1));'),
+    'ru': (('one', 'few', 'many', 'other'), 'nplurals=4; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : n%10==0 || (n%10>=5 && n%10<=9) || (n%100>=11 && n%100<=14)? 2 : 3);'),
+    'sk': (('one', 'few', 'many', 'other'), 'nplurals=4; plural=(n % 1 == 0 && n == 1 ? 0 : n % 1 == 0 && n >= 2 && n <= 4 ? 1 : n % 1 != 0 ? 2: 3);'),
+    'sl': (('one', 'two', 'few', 'other'), 'nplurals=4; plural=(n%100==1 ? 0 : n%100==2 ? 1 : n%100==3 || n%100==4 ? 2 : 3);'),
+    'sq': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'sr': (('one', 'few', 'other'), 'nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);'),
+    'sv': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'sw': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'ta': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'te': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'tg': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'th': (('other',), 'nplurals=1; plural=0;'),
+    'tk': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'tr': (('one', 'other'), 'nplurals=2; plural=(n > 1);'),
+    'ug': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'uk': (('one', 'few', 'many', 'other'), 'nplurals=4; plural=(n % 1 == 0 && n % 10 == 1 && n % 100 != 11 ? 0 : n % 1 == 0 && n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : n % 1 == 0 && (n % 10 ==0 || (n % 10 >=5 && n % 10 <=9) || (n % 100 >=11 && n % 100 <=14 )) ? 2: 3);'),
+    'ur': (('one', 'other'), 'nplurals=2; plural=(n != 1);'),
+    'uz': (('other',), 'nplurals=1; plural=0;'),
+    'vi': (('other',), 'nplurals=1; plural=0;'),
+    'zh': (('other',), 'nplurals=1; plural=0;'),
+    'zh_CN': (('other',), 'nplurals=1; plural=0;'),
+    'zh_TW': (('other',), 'nplurals=1; plural=0;'),
+}
+# fmt: on
+# END plural table
+
+PLURALS: Dict[str, Tuple[str, ...]] = {code: row[0] for code, row in _TABLE.items()}
+PLURAL_FORMS: Dict[str, str] = {code: row[1] for code, row in _TABLE.items()}
 
 
-def _formula(nplurals: int, equation: str) -> str:
-    return f"nplurals={nplurals}; plural={equation};"
+def _normal(code: str) -> str:
+    base, at, variant = code.replace("-", "_").partition("@")
+    first, *rest = base.split("_")
+    parts = [first.lower()] + [p.upper() if len(p) == 2 else p for p in rest]
+    return "_".join(parts) + at + variant
 
 
-_F_ONE = _formula(1, "0")
-_F_TWO = _formula(2, "(n != 1)")
-_F_GT_ONE = _formula(2, "(n > 1)")
-_F_IS = _formula(2, "(n % 10 != 1 || n % 100 == 11)")
-_F_MK = _formula(2, "(n % 10 == 1 && n % 100 != 11) ? 0 : 1")
-_F_FR = _formula(3, "(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2")
-_F_ES = _formula(3, "n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2")
-_F_RU = _formula(
-    4,
-    "(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : "
-    "n%10==0 || (n%10>=5 && n%10<=9) || (n%100>=11 && n%100<=14)? 2 : 3)",
-)
-_F_UK = _formula(
-    4,
-    "(n % 1 == 0 && n % 10 == 1 && n % 100 != 11 ? 0 : "
-    "n % 1 == 0 && n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : "
-    "n % 1 == 0 && (n % 10 ==0 || (n % 10 >=5 && n % 10 <=9) || "
-    "(n % 100 >=11 && n % 100 <=14 )) ? 2: 3)",
-)
-_F_PL = _formula(
-    4,
-    "(n==1 ? 0 : (n%10>=2 && n%10<=4) && (n%100<12 || n%100>14) ? 1 : "
-    "n!=1 && (n%10>=0 && n%10<=1) || (n%10>=5 && n%10<=9) || "
-    "(n%100>=12 && n%100<=14) ? 2 : 3)",
-)
-_F_CS = _formula(
-    4,
-    "(n == 1 && n % 1 == 0) ? 0 : (n >= 2 && n <= 4 && n % 1 == 0) ? 1: "
-    "(n % 1 != 0 ) ? 2 : 3",
-)
-_F_SK = _formula(
-    4,
-    "(n % 1 == 0 && n == 1 ? 0 : n % 1 == 0 && n >= 2 && n <= 4 ? 1 : "
-    "n % 1 != 0 ? 2: 3)",
-)
-_F_LT = _formula(
-    4,
-    "(n % 10 == 1 && (n % 100 > 19 || n % 100 < 11) ? 0 : "
-    "(n % 10 >= 2 && n % 10 <=9) && (n % 100 > 19 || n % 100 < 11) ? 1 : "
-    "n % 1 != 0 ? 2: 3)",
-)
-_F_RO = _formula(3, "(n==1?0:(((n%100>19)||((n%100==0)&&(n!=0)))?2:1))")
-_F_HR = _formula(
-    3,
-    "(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2)",
-)
-_F_LV = _formula(3, "(n%10==1 && n%100!=11 ? 0 : n != 0 ? 1 : 2)")
-_F_SL = _formula(4, "(n%100==1 ? 0 : n%100==2 ? 1 : n%100==3 || n%100==4 ? 2 : 3)")
-_F_HE = _formula(3, "(n == 1 && n % 1 == 0) ? 0 : (n == 2 && n % 1 == 0) ? 1: 2")
-_F_GA = _formula(5, "(n==1 ? 0 : n==2 ? 1 : n<7 ? 2 : n<11 ? 3 : 4)")
-_F_AR = _formula(
-    6,
-    "n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : "
-    "n%100>=11 && n%100<=99 ? 4 : 5",
-)
-_F_CY = _formula(4, "(n==1) ? 0 : (n==2) ? 1 : (n != 8 && n != 11) ? 2 : 3")
-
-# (categories, formula, language codes)
-_GROUPS: Tuple[Tuple[Tuple[str, ...], str, Tuple[str, ...]], ...] = (
-    (
-        ("other",),
-        _F_ONE,
-        (
-            "id",
-            "ja",
-            "jv",
-            "km",
-            "ko",
-            "ky",
-            "lo",
-            "ms",
-            "my",
-            "th",
-            "uz",
-            "vi",
-            "zh",
-            "zh_CN",
-            "zh_TW",
-        ),
-    ),
-    (
-        _ONE_OTHER,
-        _F_TWO,
-        (
-            "af",
-            "az",
-            "bg",
-            "bn",
-            "ca",
-            "da",
-            "de",
-            "el",
-            "en",
-            "et",
-            "eu",
-            "fi",
-            "fo",
-            "gl",
-            "gu",
-            "hi",
-            "hu",
-            "ka",
-            "kk",
-            "ku",
-            "ml",
-            "mn",
-            "mr",
-            "nb",
-            "ne",
-            "nl",
-            "nn",
-            "no",
-            "ps",
-            "sq",
-            "sv",
-            "sw",
-            "ta",
-            "te",
-            "tg",
-            "tk",
-            "ug",
-            "ur",
-        ),
-    ),
-    (_ONE_OTHER, _F_GT_ONE, ("fa", "kn", "tr")),
-    (_ONE_OTHER, _F_IS, ("is",)),
-    (_ONE_OTHER, _F_MK, ("mk",)),
-    (_ONE_MANY_OTHER, _F_FR, ("fr", "pt", "pt_BR", "pt_PT")),
-    (_ONE_MANY_OTHER, _F_ES, ("es", "it")),
-    (_SLAVIC, _F_RU, ("ru", "be")),
-    (_SLAVIC, _F_UK, ("uk",)),
-    (_SLAVIC, _F_PL, ("pl",)),
-    (_SLAVIC, _F_CS, ("cs",)),
-    (_SLAVIC, _F_SK, ("sk",)),
-    (_SLAVIC, _F_LT, ("lt",)),
-    (_ONE_FEW_OTHER, _F_RO, ("ro",)),
-    (_ONE_FEW_OTHER, _F_HR, ("hr", "bs", "sr")),
-    (("one", "two", "other"), _F_HE, ("he",)),
-    (("zero", "one", "other"), _F_LV, ("lv",)),
-    (("one", "two", "few", "other"), _F_SL, ("sl",)),
-    (("one", "two", "few", "many", "other"), _F_GA, ("ga",)),
-    (_ALL, _F_AR, ("ar",)),
-    (("one", "two", "many", "other"), _F_CY, ("cy",)),
-)
-
-PLURALS: Dict[str, Tuple[str, ...]] = {}
-PLURAL_FORMS: Dict[str, str] = {}
-for _cats, _gettext, _langs in _GROUPS:
-    for _lang in _langs:
-        PLURALS[_lang] = _cats
-        PLURAL_FORMS[_lang] = _gettext
+def _lookup(table: Dict[str, T], lang: str) -> Optional[T]:
+    """An exact match, then the code without `@variant`, then the language. The
+    language is read in lower case and a two-letter region in upper case, so `EN`,
+    `pt-br` and `PT_BR` find `en` and `pt_BR`.
+    """
+    code = _normal(lang)
+    bare = code.split("@")[0]
+    for candidate in (code, bare, bare.split("_")[0]):
+        if candidate in table:
+            return table[candidate]
+    return None
 
 
 def categories(lang: str) -> Optional[Tuple[str, ...]]:
-    """The plural categories of a language, or None when it is unknown.
-
-    A `-` reads as `_`. A code with a region or script falls back to its
-    language (`fr_CA` reads as `fr`), after an exact match.
-    """
-    code = lang.replace("-", "_")
-    if code in PLURALS:
-        return PLURALS[code]
-    return PLURALS.get(code.split("_")[0])
+    """The plural categories of a language (`sr@latin` reads as `sr`, `fr_CA` as `fr`), or None."""
+    return _lookup(PLURALS, lang)
 
 
 def plural_forms(lang: str) -> Optional[str]:
-    """The gettext `Plural-Forms` value of a language, or None without one."""
-    code = lang.replace("-", "_")
-    if code in PLURAL_FORMS:
-        return PLURAL_FORMS[code]
-    return PLURAL_FORMS.get(code.split("_")[0])
+    return _lookup(PLURAL_FORMS, lang)

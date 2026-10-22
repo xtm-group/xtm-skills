@@ -15,7 +15,7 @@ from icu_parser import (
     Pound,
     Text,
     arguments,
-    line_at,
+    is_index,
     parse,
 )
 
@@ -57,14 +57,14 @@ def test_simple_named_argument() -> None:
     arg = message.nodes[1]
     assert isinstance(arg, Argument)
     assert (arg.name, arg.start, arg.end, arg.name_start) == ("name", 3, 9, 4)
-    assert arg.type == "" and not arg.positional
+    assert arg.type == ""
     assert message.nodes[0] == Text(0, 3, "Hi ")
     assert message.nodes[2] == Text(9, 10, "!")
 
 
 def test_positional_argument_and_spaces_around_the_name() -> None:
     arg = only_arg("{ 0 }")
-    assert arg.name == "0" and arg.positional
+    assert arg.name == "0" and is_index(arg.name)
     assert arg.name_start == 2
 
 
@@ -196,7 +196,7 @@ def test_nesting_and_arguments_walk_in_text_order() -> None:
 
 
 def nested_selects(depth: int) -> str:
-    return "{a, select, x {" * depth + "y" + "}}" * depth
+    return "{a, select, other {" * depth + "y" + "}}" * depth
 
 
 def test_nesting_up_to_the_limit_parses() -> None:
@@ -207,7 +207,7 @@ def test_nesting_up_to_the_limit_parses() -> None:
 
 def test_nesting_past_the_limit_is_an_error_and_keeps_the_outer_levels() -> None:
     message = parse(nested_selects(1000) + " {z}")
-    level = len("{a, select, x {")
+    level = len("{a, select, other {")
     assert [(e.kind, e.offset) for e in message.errors] == [
         ("nested-too-deep", level * MAX_NESTING)
     ]
@@ -337,7 +337,7 @@ def test_apostrophe_before_a_brace_quotes_to_the_end_even_after_a_letter() -> No
         ("{n, plural, {a} other {b}}", [("bad-selector", 12)]),
         pytest.param(
             nested_selects(MAX_NESTING + 1),
-            [("nested-too-deep", 15 * MAX_NESTING)],
+            [("nested-too-deep", 19 * MAX_NESTING)],
             id="nested-too-deep",
         ),
     ],
@@ -361,19 +361,11 @@ def test_each_error_is_a_syntax_error_of_the_icu_rule_with_a_message() -> None:
             assert error.message
 
 
-def test_error_line_and_column_count_from_one() -> None:
-    message = parse("line one\nline {two")
-    (error,) = message.errors
-    assert (error.offset, error.line, error.col) == (14, 2, 6)
-    first = parse("{x")
-    assert (first.errors[0].line, first.errors[0].col) == (1, 1)
-
-
-def test_line_is_counted_over_crlf_and_in_nested_text() -> None:
-    text = "a\r\nb\r\n{n, plural,\r\n one }"
-    (error,) = parse(text).errors
-    assert error.kind == "branch-without-braces"
-    assert error.line == 4
+def test_errors_carry_an_offset_and_no_line_or_column() -> None:
+    (error,) = parse("line one\nline {two").errors
+    assert error.offset == 14
+    assert not hasattr(error, "line") and not hasattr(error, "col")
+    assert not hasattr(only_arg("{x}"), "positional")
 
 
 def test_several_errors_are_reported_in_text_order() -> None:
@@ -391,14 +383,69 @@ def test_a_branch_error_does_not_hide_later_branches() -> None:
     assert selectors(arg) == ["other"]
 
 
-def test_line_at() -> None:
-    text = "ab\ncd\r\nef"
-    assert line_at(text, 0) == 1
-    assert line_at(text, 2) == 1
-    assert line_at(text, 3) == 2
-    assert line_at(text, 7) == 3
-    assert line_at(text, len(text)) == 3
+def test_is_index_is_the_only_index_test() -> None:
+    for name in ("0", "7", "123456789"):
+        assert is_index(name)
+    for name in ("", "x", "1x", "1234567890", "\u0661", "-1", "1.5"):
+        assert not is_index(name)
+    assert not hasattr(icu_parser, "line_at")
 
 
-def test_message_without_errors_is_what_parse_returns() -> None:
-    assert isinstance(parse("x"), Message)
+@pytest.mark.parametrize(
+    "text, offset",
+    [
+        ("{n, plural, one {x} other {y} other {z}}", 30),
+        ("{n, selectordinal, one {x} one {y} other {z}}", 27),
+        ("{g, select, a {x} a {y} other {z}}", 18),
+        ("{n, plural, =1 {x} =1 {y} other {z}}", 19),
+    ],
+)
+def test_a_repeated_selector_is_a_bad_selector(text: str, offset: int) -> None:
+    assert errs(text) == [("bad-selector", offset)]
+
+
+def test_a_select_without_other_is_a_bad_selector_and_a_plural_is_not() -> None:
+    assert errs("{g, select, a {x}}") == [("bad-selector", 0)]
+    assert errs("{n, plural, one {x}}") == []
+    assert errs("{g, select, a {x} other {y}}") == []
+
+
+@pytest.mark.parametrize(
+    "text, offset",
+    [
+        ("{user.name}", 1),
+        ("{user-name}", 1),
+        ("{first name}", 1),
+        ("{a$b, number}", 1),
+        ("Hi { a@b } there", 5),
+        ("{n, plural, one {{x:y}} other {#}}", 18),
+    ],
+)
+def test_a_bad_argument_name_is_reported_at_the_name(text: str, offset: int) -> None:
+    assert ("bad-argument-name", offset) in errs(text)
+
+
+@pytest.mark.parametrize("text", ["{café}", "{0}", "{ user }", "{user_name}", "{名前}"])
+def test_valid_argument_names_are_clean(text: str) -> None:
+    assert errs(text) == []
+
+
+def test_a_quoted_literal_in_a_date_or_time_style() -> None:
+    arg = only_arg("{t, time, HH:mm 'Uhr'}")
+    assert (arg.type, arg.style) == ("time", "HH:mm 'Uhr'")
+    assert errs("Termin um {t, time, HH:mm 'Uhr'} mit {name}") == []
+    assert only_arg("{n, number, ''yy}").style == "''yy"
+    assert only_arg("{n, number, '{'#}").style == "'{'#"
+
+
+def test_an_unclosed_quote_in_a_style_is_an_error() -> None:
+    assert [kind for kind, _ in errs("{n, number, it's}")] == ["unbalanced-brace"]
+
+
+def test_many_stray_braces_are_linear() -> None:
+    import time
+
+    start = time.perf_counter()
+    message = parse("}" * 100000)
+    assert len(message.errors) == 100000
+    assert time.perf_counter() - start < 1

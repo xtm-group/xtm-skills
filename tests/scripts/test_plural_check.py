@@ -8,13 +8,12 @@ import android_parser
 import json_parser
 import plural_check
 import po_parser
-import pytest
 import yaml_parser
-from locale_model import Finding, ParsedFile
+from locale_entries import Entry, Finding
 from plural_check import check
 
 
-def icu_file(value: str, key: str = "k") -> ParsedFile:
+def icu_file(value: str, key: str = "k") -> List[Entry]:
     text = '{\n  "%s": "%s"\n}\n' % (key, value)
     return json_parser.parse_text(text, json_parser.KEYVALUE)
 
@@ -137,13 +136,12 @@ def test_icu_off_skips_icu_values() -> None:
     assert check(parsed, "en.json", "en") == []
 
 
-def test_icu_line_stays_on_the_value_line_for_an_escaped_newline() -> None:
+def test_icu_finding_points_at_the_entry_line_and_has_no_column() -> None:
     text = '{\n  "k": "first\\n{n, plural, one {a} othr {b}}"\n}\n'
     parsed = json_parser.parse_text(text, json_parser.KEYVALUE)
     found = check(parsed, "en.json", "en", icu=True)
     assert len(found) == 1
-    assert found[0].line == 2
-    assert found[0].span == parsed.units[0].values[0].span
+    assert (found[0].line, found[0].col) == (2, None)
 
 
 # Language lookup
@@ -171,7 +169,7 @@ def test_unknown_language_checks_names_and_other_only() -> None:
 # i18next
 
 
-def i18next_file(pairs: List[Tuple[str, str]]) -> ParsedFile:
+def i18next_file(pairs: List[Tuple[str, str]]) -> List[Entry]:
     body = ",\n".join('  "%s": "%s"' % pair for pair in pairs)
     return json_parser.parse_text("{\n%s\n}\n" % body, json_parser.KEYVALUE)
 
@@ -303,22 +301,53 @@ def test_source_is_ignored_without_i18next() -> None:
     assert [f.rule for f in got] == ["plural-other-missing"]
 
 
-def test_i18next_source_groups_are_filtered_once_for_many_bases(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    pairs = [(f"k{i}_{name}", "x") for i in range(50) for name in ("one", "other")]
+def test_no_copy_of_the_suffix_helpers_or_of_where() -> None:
+    for gone in ("_suffix_members", "_with_other", "_where", "_ORDINAL_KEY"):
+        assert not hasattr(plural_check, gone)
+
+
+def test_many_groups_are_checked() -> None:
+    pairs = [(f"k{i}_{name}", "x") for i in range(500) for name in ("one", "other")]
     source = i18next_file(pairs)
-    calls: List[int] = []
-    real = plural_check._with_other
-
-    def spy(groups: "plural_check._Groups") -> "plural_check._Groups":
-        calls.append(len(groups))
-        return real(groups)
-
-    monkeypatch.setattr(plural_check, "_with_other", spy)
     found = check(i18next_file(pairs), "fr.json", "fr", i18next=True, source=source)
-    assert len(found) == 50
-    assert len(calls) <= 2
+    assert len(found) == 500
+
+
+def test_gender_suffixes_are_not_a_plural_but_one_other_is() -> None:
+    gender = i18next_file([("gender_male", "a"), ("gender_other", "b")])
+    assert check(gender, "fr.json", "fr", i18next=True) == []
+    item = i18next_file([("item_one", "a"), ("item_other", "b")])
+    assert [f.key for f in check(item, "fr.json", "fr", i18next=True)] == ["item"]
+
+
+def test_a_lone_other_is_a_plural_only_for_a_language_with_only_other() -> None:
+    lone = i18next_file([("item_other", "a")])
+    assert check(lone, "en.json", "en", i18next=True) == []
+    source = i18next_file([("item_other", "a")])
+    translation = i18next_file([("item_one", "b")])
+    found = check(
+        translation, "ja.json", "ja", i18next=True, source=source, source_language="ja"
+    )
+    assert rules(found) == [
+        ("plural-other-missing", ["plural-other-missing", "plural-category-extra"])
+    ]
+
+
+def test_the_source_language_decides_which_keys_are_a_plural() -> None:
+    source = i18next_file([("item_one", "a"), ("item_other", "b")])
+    translation = i18next_file([("item_other", "c")])
+    found = check(
+        translation, "fr.json", "fr", i18next=True, source=source, source_language="en"
+    )
+    assert rules(found) == [("plural-category-missing", ["plural-category-missing"])]
+    assert "'one' and 'many' are missing" in found[0].detail
+    assert found[0].key == "item"
+
+
+def test_without_a_source_language_the_files_language_decides() -> None:
+    source = i18next_file([("gender_male", "a"), ("gender_other", "b")])
+    translation = i18next_file([("gender_male", "c")])
+    assert check(translation, "fr.json", "fr", i18next=True, source=source) == []
 
 
 # PO
@@ -330,43 +359,53 @@ PO_HEADER = (
 PO_ENTRY = 'msgid "a"\nmsgid_plural "as"\nmsgstr[0] "x"\nmsgstr[1] "y"\n%s\n'
 
 
-def po(header_lines: str, forms: str = "") -> ParsedFile:
+def po_check(
+    header_lines: str, forms: str = "", file: str = "fr.po", language: str = "fr"
+) -> List[Finding]:
     text = PO_HEADER % header_lines + PO_ENTRY % forms
-    return po_parser.parse_text(text)
+    entries, header = po_parser.parse_catalog(text)
+    return check(
+        entries,
+        file,
+        language,
+        fmt="PO",
+        nplurals=po_parser.header_nplurals(header),
+    )
 
 
 def test_po_count_differs_from_nplurals() -> None:
-    parsed = po('"Plural-Forms: nplurals=3; plural=n;\\n"')
-    found = check(parsed, "fr.po", "fr")
+    found = po_check('"Plural-Forms: nplurals=3; plural=n;\\n"')
     assert rules(found) == [("po-plural-count", ["po-plural-count"])]
     assert "3" in found[0].detail and "2" in found[0].detail
     assert found[0].line == 6
 
 
 def test_po_count_matches_nplurals() -> None:
-    parsed = po('"Plural-Forms: nplurals=2; plural=n != 1;\\n"')
-    assert check(parsed, "en.po", "en") == []
+    assert (
+        po_check('"Plural-Forms: nplurals=2; plural=n != 1;\\n"', "", "en.po", "en")
+        == []
+    )
 
 
 def test_po_extra_forms_are_flagged() -> None:
-    parsed = po('"Plural-Forms: nplurals=2; plural=n != 1;\\n"', 'msgstr[2] "z"')
-    assert rules(check(parsed, "en.po", "en")) == [
-        ("po-plural-count", ["po-plural-count"])
-    ]
+    found = po_check(
+        '"Plural-Forms: nplurals=2; plural=n != 1;\\n"', 'msgstr[2] "z"', "en.po", "en"
+    )
+    assert rules(found) == [("po-plural-count", ["po-plural-count"])]
 
 
 def test_po_without_header_plural_forms_has_no_count_check() -> None:
-    assert check(po(""), "fr.po", "fr") == []
+    assert po_check("") == []
 
 
 def test_pot_has_no_count_check() -> None:
-    parsed = po('"Plural-Forms: nplurals=3; plural=n;\\n"')
-    assert check(parsed, "messages.pot", None) == []
+    assert (
+        po_check('"Plural-Forms: nplurals=3; plural=n;\\n"', "", "messages.pot") == []
+    )
 
 
 def test_po_does_not_get_category_rules() -> None:
-    parsed = po('"Plural-Forms: nplurals=2; plural=n != 1;\\n"')
-    assert check(parsed, "fr.po", "fr") == []
+    assert po_check('"Plural-Forms: nplurals=2; plural=n != 1;\\n"') == []
 
 
 def test_po_untranslated_plural_is_skipped() -> None:
@@ -374,13 +413,26 @@ def test_po_untranslated_plural_is_skipped() -> None:
         PO_HEADER % '"Plural-Forms: nplurals=3; plural=n;\\n"'
         + 'msgid "a"\nmsgid_plural "as"\nmsgstr[0] ""\nmsgstr[1] ""\n'
     )
-    assert check(po_parser.parse_text(text), "fr.po", "fr") == []
+    entries, header = po_parser.parse_catalog(text)
+    nplurals = po_parser.header_nplurals(header)
+    assert check(entries, "fr.po", "fr", fmt="PO", nplurals=nplurals) == []
+
+
+def test_a_fuzzy_po_plural_is_skipped() -> None:
+    text = (
+        PO_HEADER % '"Plural-Forms: nplurals=3; plural=n;\\n"'
+        + "#, fuzzy\n"
+        + 'msgid "a"\nmsgid_plural "as"\nmsgstr[0] "x"\nmsgstr[1] "y"\n'
+    )
+    entries, header = po_parser.parse_catalog(text)
+    nplurals = po_parser.header_nplurals(header)
+    assert check(entries, "fr.po", "fr", fmt="PO", nplurals=nplurals) == []
 
 
 # Android and YAML
 
 
-def android(quantities: List[str]) -> ParsedFile:
+def android(quantities: List[str]) -> List[Entry]:
     items = "".join('<item quantity="%s">x</item>' % q for q in quantities)
     text = '<resources><plurals name="n">%s</plurals></resources>' % items
     return android_parser.parse_text(text)
@@ -407,7 +459,7 @@ def test_android_unknown_and_extra_quantities() -> None:
     ]
 
 
-def yaml_plural(forms: List[str]) -> ParsedFile:
+def yaml_plural(forms: List[str]) -> List[Entry]:
     body = "".join("    %s: x\n" % form for form in forms)
     return yaml_parser.parse_text("en:\n  item:\n%s" % body, yaml_parser.RAILS)
 
@@ -425,17 +477,20 @@ def test_yaml_unknown_name_is_one_finding() -> None:
     assert found[0].rules[:2] == ["plural-category-unknown", "plural-other-missing"]
 
 
-def test_group_finding_spans_the_forms() -> None:
+def test_group_finding_points_at_the_entry_line() -> None:
     parsed = android(["one", "few", "other"])
     found = check(parsed, "strings.xml", "en")
-    values = parsed.units[0].values
-    assert found[0].span == (values[0].span[0], values[-1].span[1])
-    assert found[0].line == parsed.units[0].line
+    assert found[0].line == parsed[0].line
 
 
-def test_icu_line_follows_a_value_spanning_file_lines() -> None:
+def test_yaml_plurals_come_only_from_rails_files() -> None:
+    text = "item:\n  one: x\n  few: y\n  other: z\n"
+    generic = yaml_parser.parse_text(text, yaml_parser.GENERIC)
+    assert check(generic, "en.yml", "en") == []
+
+
+def test_icu_in_a_multiline_value_points_at_the_entry_line() -> None:
     text = "en:\n  k: |\n    first\n    {n, plural, one {a} othr {b}}\n"
     parsed = yaml_parser.parse_text(text, yaml_parser.RAILS)
     found = check(parsed, "en.yml", "en", icu=True)
-    assert len(found) == 1
-    assert found[0].line == parsed.units[0].values[0].line + 1
+    assert [f.line for f in found] == [parsed[0].line]

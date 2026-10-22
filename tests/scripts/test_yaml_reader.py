@@ -1,4 +1,4 @@
-"""Tests for the YAML subset reader."""
+"""Tests for the YAML reader."""
 
 from __future__ import annotations
 
@@ -6,13 +6,13 @@ from typing import Any, List, cast
 
 import pytest
 import yaml
-from yaml_reader import Doc, Map, Scalar, Seq, Unsupported, YamlError, read
+import yaml_reader
+from locale_entries import ParseError
+from yaml_reader import Doc, Map, Scalar, Seq
 
 
 def doc(text: str) -> Doc:
-    result = read(text)
-    assert isinstance(result, Doc), result
-    return result
+    return Doc(yaml_reader.read(text))
 
 
 def root_map(text: str) -> Map:
@@ -223,10 +223,11 @@ def test_no_scalar_is_typed() -> None:
 # --- errors ----------------------------------------------------------------
 
 
-def error(text: str) -> YamlError:
-    result = read(text)
-    assert isinstance(result, YamlError), result
-    return result
+def error(text: str) -> ParseError:
+    with pytest.raises(ParseError) as caught:
+        yaml_reader.read(text)
+    assert caught.value.rule == "file-parse"
+    return caught.value
 
 
 def test_tab_indent() -> None:
@@ -271,50 +272,6 @@ def test_item_where_key_expected() -> None:
     assert error("a: 1\n- b\n").line == 2
 
 
-def unsupported(text: str) -> Unsupported:
-    result = read(text)
-    assert isinstance(result, Unsupported), result
-    return result
-
-
-@pytest.mark.parametrize(
-    "text, construct, line",
-    [
-        ("a: &x 1\nb: 2\n", "anchor", 1),
-        ("a: 1\nb:\n  <<: *x\n", "merge key", 3),
-        ("a: {b: 1}\n", "flow mapping", 1),
-        ("a:\n  - [1, 2]\n", "flow sequence", 2),
-        ("a: !!str 1\n", "tag", 1),
-        ("a: !custom x\n", "tag", 1),
-        ("a: 1\n---\nb: 2\n", "second document", 2),
-        ("{a: 1}\n", "flow mapping", 1),
-        ("a: [x, y]\n", "flow sequence", 1),
-        ("a: [x] # c\n", "flow sequence", 1),
-        ("a: [x]#c\n", "flow sequence", 1),
-        ("a: [x,\n  y]\n", "flow sequence", 1),
-        ("a: [x\n]\n", "flow sequence", 1),
-        ("a: [[x], {y: [z]}]\n", "flow sequence", 1),
-        ('a: ["]", x]\n', "flow sequence", 1),
-        ("a: ['x]', y]\n", "flow sequence", 1),
-        ('a: ["\\"]", x]\n', "flow sequence", 1),
-        ("a: ['it''s]', x]\n", "flow sequence", 1),
-        ("a: [it's, x]\n", "flow sequence", 1),
-        ("a: [x # ]\n  ]\n", "flow sequence", 1),
-        ("[a]: b\n", "flow sequence", 1),
-        ("- {a: b}: c\n", "flow mapping", 1),
-        # YAML 1.2 allows `;` in an anchor name; some parsers reject it.
-        ("a: &nbsp;\n", "anchor", 1),
-        ("a: &nbsp; text\n", "anchor", 1),
-        ("? a\n: b\n", "complex key", 1),
-        ("%YAML 1.2\n---\na: 1\n", "directive", 1),
-    ],
-)
-def test_unsupported_constructs(text: str, construct: str, line: int) -> None:
-    result = unsupported(text)
-    assert result.construct == construct
-    assert result.line == line
-
-
 INVALID_NODE_STARTS = [
     ("a: 1\nb: *x\n", "undefined alias", 2),
     ("a: *bold*\n", "undefined alias", 1),
@@ -346,8 +303,8 @@ def test_invalid_alias_or_flow_collection_is_an_error(
 
 
 def test_first_problem_wins() -> None:
-    assert isinstance(read("a: 1\na: 2\nb: &x 1\n"), YamlError)
-    assert isinstance(read("b: &x 1\na: 1\na: 2\n"), Unsupported)
+    assert error("a: 1\na: 2\nb: *x\n").line == 2
+    assert error("b: *x\na: 1\na: 2\n").line == 1
 
 
 # --- PyYAML parity ---------------------------------------------------------
@@ -387,11 +344,390 @@ def test_parity_with_pyyaml_base_loader(text: str) -> None:
 
 @pytest.mark.parametrize("text", ["a: -\n", "a: - z\n", "a:   - z\n"])
 def test_a_dash_after_a_key_is_not_a_scalar(text: str) -> None:
-    assert isinstance(read(text), YamlError)
+    error(text)
     with pytest.raises(yaml.YAMLError):
         yaml.safe_load(text)
 
 
 def test_deep_nesting_is_an_error_not_a_crash() -> None:
     text = "".join("  " * i + "a:\n" for i in range(3000)) + "  " * 3000 + "b: x\n"
-    assert isinstance(read(text), YamlError)
+    error(text)
+
+
+# --- flow collections, anchors, aliases, merges and tags --------------------
+
+
+class _Strings(yaml.SafeLoader):
+    """PyYAML with every plain scalar a string, merges and tags kept."""
+
+
+_Strings.yaml_implicit_resolvers = {
+    "<": list(yaml.SafeLoader.yaml_implicit_resolvers["<"])
+}
+
+
+def _any_tag(loader: Any, suffix: str, node: Any) -> Any:
+    if isinstance(node, yaml.ScalarNode):
+        return loader.construct_scalar(node)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_mapping(node, deep=True)
+
+
+def _any_tag_str(loader: Any, node: Any) -> Any:
+    return loader.construct_scalar(node)
+
+
+_Strings.add_multi_constructor("", _any_tag)  # type: ignore[no-untyped-call]
+_Strings.add_constructor("tag:yaml.org,2002:str", _any_tag_str)
+
+
+def pyyaml(text: str) -> Any:
+    return yaml.load(text, Loader=_Strings)
+
+
+def read_root(text: str) -> Any:
+    return yaml_reader.read(text)
+
+
+def check(text: str, expected: Any) -> None:
+    assert to_py(read_root(text)) == expected
+    assert pyyaml(text) == expected
+
+
+FLOW_CASES = [
+    ("a: {a: 1, b: [x, y]}\n", {"a": {"a": "1", "b": ["x", "y"]}}),
+    ("days: [Sun, Mon]\n", {"days": ["Sun", "Mon"]}),
+    ("days: [Sun,\n  Mon,\n  Tue]\n", {"days": ["Sun", "Mon", "Tue"]}),
+    ("m: {a: 1,\n  b: 2}\n", {"m": {"a": "1", "b": "2"}}),
+    ("a: [[1, 2], {b: [c]}]\n", {"a": [["1", "2"], {"b": ["c"]}]}),
+    (
+        "a: ['it''s', \"x, y\", plain text, \"q\\n\"]\n",
+        {"a": ["it's", "x, y", "plain text", "q\n"]},
+    ),
+    ("a: [a: 1, b]\n", {"a": [{"a": "1"}, "b"]}),
+    ("[Sun, Mon]\n", ["Sun", "Mon"]),
+    ("{a: 1, b: two}\n", {"a": "1", "b": "two"}),
+    ("o: {one, two, three}\n", {"o": {"one": "", "two": "", "three": ""}}),
+    ("a: []\nb: {}\n", {"a": [], "b": {}}),
+    ("a: [x, # c\n  y]\n", {"a": ["x", "y"]}),
+    ("a: {\"k\":v, 'j': w}\n", {"a": {"k": "v", "j": "w"}}),
+    ("a: [x]\nb: tail\n", {"a": ["x"], "b": "tail"}),
+    ("- [a, b]\n- {c: d}\n", [["a", "b"], {"c": "d"}]),
+    ("a: [it's, x:y, -z]\n", {"a": ["it's", "x:y", "-z"]}),
+]
+
+
+@pytest.mark.parametrize("text, expected", FLOW_CASES)
+def test_flow_collections_are_read_like_pyyaml(text: str, expected: Any) -> None:
+    check(text, expected)
+
+
+def test_flow_nodes_keep_their_lines() -> None:
+    text = "days: [Sun,\n  Mon]\nnext: {a: 1}\n"
+    root = read_root(text)
+    assert isinstance(root, Map)
+    days = root.entries[0].value
+    assert isinstance(days, Seq)
+    assert (days.line, days.end_line) == (1, 2)
+    assert [(i.line, i.col) for i in days.items if isinstance(i, Scalar)] == [
+        (1, 8),
+        (2, 3),
+    ]
+    assert text[days.span[0] : days.span[1]] == "[Sun,\n  Mon]"
+    nxt = root.entries[1].value
+    assert isinstance(nxt, Map) and nxt.line == 3
+    assert (nxt.entries[0].key_line, nxt.entries[0].key_col) == (3, 8)
+
+
+ANCHOR_CASES = [
+    ("a: &x one\nb: *x\n", {"a": "one", "b": "one"}),
+    ("base: &b\n  k: v\nother: *b\n", {"base": {"k": "v"}, "other": {"k": "v"}}),
+    ("- &x a\n- *x\n", ["a", "a"]),
+    ("a: &x 1\nb: [*x, two]\n", {"a": "1", "b": ["1", "two"]}),
+    ("a: &x !!str 1\nb: *x\n", {"a": "1", "b": "1"}),
+    ("a: &x [p, q]\nb: *x\n", {"a": ["p", "q"], "b": ["p", "q"]}),
+    ("a: &x\n  - p\nb: *x\n", {"a": ["p"], "b": ["p"]}),
+]
+
+
+@pytest.mark.parametrize("text, expected", ANCHOR_CASES)
+def test_anchors_and_aliases_are_read_like_pyyaml(text: str, expected: Any) -> None:
+    check(text, expected)
+
+
+def test_an_alias_is_marked_aliased_on_the_copy_only() -> None:
+    root = read_root("a: &x\n  k: v\nb: *x\n")
+    assert isinstance(root, Map)
+    first, second = root.entries[0].value, root.entries[1].value
+    assert isinstance(first, Map) and isinstance(second, Map)
+    assert not first.aliased and not first.entries[0].value.aliased
+    assert second.aliased and second.entries[0].value.aliased
+    assert second.entries[0].value.line == first.entries[0].value.line == 2
+    assert not read_root("a: x\n").entries[0].value.aliased
+
+
+def test_a_merge_with_one_alias() -> None:
+    text = "b: &b\n  x: 1\n  y: 2\nd:\n  <<: *b\n  y: 3\n"
+    root = read_root(text)
+    assert isinstance(root, Map)
+    merged = root.entries[1].value
+    assert isinstance(merged, Map)
+    assert to_py(merged) == {"x": "1", "y": "3"} == pyyaml(text)["d"]
+    flags = {e.key: e.value.aliased for e in merged.entries}
+    assert flags == {"x": True, "y": False}
+
+
+def test_a_merge_with_a_list_of_aliases_earlier_wins() -> None:
+    text = "a: &a\n  k: 1\nb: &b\n  k: 2\n  m: 3\nd:\n  <<: [*a, *b]\n"
+    merged = to_py(read_root(text))["d"]
+    assert merged == {"k": "1", "m": "3"} == pyyaml(text)["d"]
+
+
+def test_a_merge_of_a_flow_mapping_and_in_a_flow_mapping() -> None:
+    text = "a: &a {k: 1}\nd: {<<: *a, j: 2}\n"
+    assert to_py(read_root(text))["d"] == {"k": "1", "j": "2"} == pyyaml(text)["d"]
+
+
+def test_a_merge_of_something_that_is_not_a_mapping_is_an_error() -> None:
+    with pytest.raises(ParseError) as caught:
+        yaml_reader.read("a: 1\nd:\n  <<: *x\n")
+    assert caught.value.line == 3
+    with pytest.raises(ParseError):
+        yaml_reader.read("a: &a one\nd:\n  <<: *a\n")
+
+
+TAG_CASES = [
+    ("a: !!str 12\n", {"a": "12"}),
+    ("a: !custom x\nb: ! y\n", {"a": "x", "b": "y"}),
+    ("a: !<tag:x> y\n", {"a": "y"}),
+    ("d: !!map\n  e: f\n", {"d": {"e": "f"}}),
+    ("e: !!seq\n  - g\n", {"e": ["g"]}),
+    ("a: !!str [x]\n", {"a": ["x"]}),
+    ("- !!str a\n- &x !!str b\n- *x\n", ["a", "b", "b"]),
+]
+
+
+@pytest.mark.parametrize("text, expected", TAG_CASES)
+def test_tags_are_read_like_pyyaml(text: str, expected: Any) -> None:
+    if text.startswith("a: !!str [x]"):
+        assert to_py(read_root(text)) == expected
+    else:
+        check(text, expected)
+
+
+BAD_CASES = [
+    ("a: *x\n", "undefined alias", 1),
+    ("a: 1\nb: [*x]\n", "undefined alias", 2),
+    ("a: [x\n", "never closed", 1),
+    ("a: {x: 1\n", "never closed", 1),
+    ("a: [x] y\n", "after a flow collection", 1),
+    ("a: [x,\n  y] z\n", "after a flow collection", 2),
+    ("a: {x]\n", "unbalanced", 1),
+    ("a: [x}\n", "unbalanced", 1),
+    ("a: [,]\n", "flow sequence", 1),
+    ("a: *x y\n&x: 1\n", "undefined alias", 1),
+]
+
+
+@pytest.mark.parametrize("text, message, line", BAD_CASES)
+def test_bad_alias_or_flow_collection_is_a_parse_error(
+    text: str, message: str, line: int
+) -> None:
+    with pytest.raises(ParseError) as caught:
+        yaml_reader.read(text)
+    assert message in caught.value.message
+    assert (caught.value.line, caught.value.rule) == (line, "file-parse")
+    with pytest.raises(yaml.YAMLError):
+        pyyaml(text)
+
+
+@pytest.mark.parametrize(
+    "text, construct, line",
+    [
+        ("a: 1\n---\nb: 2\n", "second document", 2),
+        ("a: 1\n...\n---\nb: 2\n", "second document", 3),
+        ("? a\n: b\n", "complex key", 1),
+        ("a: 1\n? b\n: c\n", "complex key", 2),
+        ("[a]: b\n", "complex key", 1),
+        ("{a: 1}: b\n", "complex key", 1),
+        ("%YAML 1.2\n---\na: 1\n", "directive", 1),
+    ],
+)
+def test_valid_yaml_it_cannot_read_is_yaml_unsupported(
+    text: str, construct: str, line: int
+) -> None:
+    with pytest.raises(ParseError) as caught:
+        yaml_reader.read(text)
+    assert caught.value.rule == "yaml-unsupported"
+    assert construct in caught.value.message
+    assert caught.value.line == line
+
+
+def test_read_returns_none_for_an_empty_document() -> None:
+    assert yaml_reader.read("") is None
+    assert yaml_reader.read("# only a comment\n---\n") is None
+
+
+def test_plain_block_files_read_as_before() -> None:
+    assert to_py(yaml_reader.read("a:\n  b: one\n  c:\n    - x\n")) == {
+        "a": {"b": "one", "c": ["x"]}
+    }
+
+
+def test_aliases_that_expand_without_bound_are_refused() -> None:
+    lines = ['a0: &a0 ["x", "x"]']
+    for i in range(1, 40):
+        lines.append(f"a{i}: &a{i} [*a{i - 1}, *a{i - 1}]")
+    with pytest.raises(ParseError):
+        yaml_reader.read("\n".join(lines) + "\n")
+
+
+def test_deeply_nested_flow_is_an_error_not_a_crash() -> None:
+    with pytest.raises(ParseError):
+        yaml_reader.read("a: " + "[" * 20000 + "]" * 20000 + "\n")
+
+
+# --- the reader's details ---------------------------------------------------
+
+
+def parse_error(text: str) -> ParseError:
+    with pytest.raises(ParseError) as caught:
+        yaml_reader.read(text)
+    return caught.value
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a: &copy; 2024\n",
+        "copyright: &copy; 2024 Acme\n",
+        "a: &nbsp;\n",
+        "a: &nbsp; text\n",
+        "a: & more\n",
+        "a: &\n",
+        "a: [&copy; x]\n",
+    ],
+)
+def test_an_anchor_needs_a_plain_name(text: str) -> None:
+    error = parse_error(text)
+    assert (error.line, error.rule) == (1, "file-parse")
+    with pytest.raises(yaml.YAMLError):
+        pyyaml(text)
+
+
+def test_a_real_anchor_still_reads() -> None:
+    check("a: &x value\nb: *x\n", {"a": "value", "b": "value"})
+    check("a: [&y 1, *y]\n", {"a": ["1", "1"]})
+
+
+@pytest.mark.parametrize(
+    "text, line",
+    [
+        ("delimiter: ,\n", 1),
+        ("a: ]\n", 1),
+        ("a: }x\n", 1),
+        ("- ,\n", 1),
+        ("@x: y\n", 1),
+        ("`x: y\n", 1),
+        ("a: 1\n@x: y\n", 2),
+        ("a: @x\n", 1),
+        ("a: `x\n", 1),
+    ],
+)
+def test_a_reserved_indicator_cannot_start_a_plain_scalar_or_key(
+    text: str, line: int
+) -> None:
+    assert parse_error(text).line == line
+    with pytest.raises(yaml.YAMLError):
+        pyyaml(text)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("a: x,y\n", {"a": "x,y"}),
+        ("a: :x\n", {"a": ":x"}),
+        ("a: -x\n", {"a": "-x"}),
+        ('"@x": y\n', {"@x": "y"}),
+        ('a: "@x"\n', {"a": "@x"}),
+        ("a: '`x'\n", {"a": "`x"}),
+    ],
+)
+def test_text_that_only_looks_reserved_is_text(text: str, expected: Any) -> None:
+    check(text, expected)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("a: |\n  Hello\n  World", {"a": "Hello\nWorld"}),
+        ("a: |\n  Hello\n  World\n", {"a": "Hello\nWorld\n"}),
+        ("a: |-\n  Hello", {"a": "Hello"}),
+        ("a: |+\n  Hello", {"a": "Hello"}),
+        ("a: >\n  Hello\n  World", {"a": "Hello World"}),
+        ("a: |\n  x\n    \n", {"a": "x\n  \n"}),
+        ("a: |\n  x\n  y\n   \nb: 1\n", {"a": "x\ny\n \n", "b": "1"}),
+    ],
+)
+def test_block_scalar_line_breaks_and_whitespace_lines(
+    text: str, expected: Any
+) -> None:
+    check(text, expected)
+
+
+@pytest.mark.parametrize(
+    "text, line",
+    [("a: b\n\t\nc: d\n", 2), ("a: b\n\t# note\nc: d\n", 2)],
+)
+def test_a_blank_or_comment_line_starting_with_a_tab_is_an_error(
+    text: str, line: int
+) -> None:
+    assert parse_error(text).line == line
+    with pytest.raises(yaml.YAMLError):
+        pyyaml(text)
+
+
+def test_a_comment_right_after_a_closing_quote_is_read() -> None:
+    check('a: "x"# note\n', {"a": "x"})
+    check("a: 'x'# note\nb: \"y\" # c\n", {"a": "x", "b": "y"})
+
+
+def _block_cases() -> List[str]:
+    import random
+
+    rng = random.Random(23)
+    headers = ["|", "|-", "|+", ">", ">-", ">+"]
+    pieces = ["Hello", "two words", "x", "", "", "  more", "   ", " "]
+    cases = []
+    for _ in range(600):
+        body = [rng.choice(pieces) for _ in range(rng.randint(1, 5))]
+        if not any(line.strip() for line in body):
+            continue
+        indent = "  "
+        text = "a: " + rng.choice(headers) + "\n"
+        text += "\n".join(indent + line if line else "" for line in body)
+        text += rng.choice(["", "\n", "\n\n", "\nb: 1\n", "\n\nb: 1\n"])
+        cases.append(text)
+    return cases
+
+
+def test_generated_block_scalars_agree_with_pyyaml() -> None:
+    checked = 0
+    for text in _block_cases():
+        try:
+            expected = pyyaml(text)
+        except yaml.YAMLError:
+            continue
+        assert to_py(yaml_reader.read(text)) == expected, text
+        checked += 1
+    assert checked > 300
+
+
+def test_a_scalar_keeps_the_tag_it_was_written_with() -> None:
+    root = read_root("a: !!str 12\nb: !custom x\nc: y\nd: [!tag z]\ne: &k !!int 5\n")
+    assert isinstance(root, Map)
+    tags = {e.key: e.value.tag for e in root.entries if isinstance(e.value, Scalar)}
+    assert tags == {"a": "!!str", "b": "!custom", "c": "", "e": "!!int"}
+    flow = root.entries[3].value
+    assert isinstance(flow, Seq) and flow.items[0].tag == "!tag"  # type: ignore[union-attr]

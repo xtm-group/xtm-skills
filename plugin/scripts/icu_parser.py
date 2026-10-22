@@ -1,24 +1,12 @@
 """ICU MessageFormat parser: arguments, plural, select, nesting and quoting.
 
-`parse(text)` reads one message and returns a `Message`: the nodes of the text
-(`Text`, `Pound` and `Argument`), and the syntax errors found. Every offset is
-a character offset into `text`; `line_at` and each error's `line` and `col`
-count from 1.
-
-Supported syntax:
-
-- simple arguments `{name}` and `{0}`;
-- typed arguments `{x, number|date|time|spellout|ordinal|duration[, style]}`,
-  whose style is raw text that is not checked;
-- `{x, plural|selectordinal, [offset:n] (=n|keyword) {...} ...}` and
-  `{x, select, keyword {...} ...}`;
-- `#` inside the branches of a plural or selectordinal;
-- apostrophe quoting: `''` is a literal apostrophe, and an apostrophe before
-  `{` or `}` (or `#` in a plural branch) quotes up to the next apostrophe;
-- nesting, up to `MAX_NESTING` plural, selectordinal or select arguments
-  inside each other; a deeper one is a syntax error and is skipped.
-
-Plural categories are not checked here: any keyword is a valid selector.
+`parse(text)` returns a `Message`: the nodes (`Text`, `Pound`, `Argument`) and
+the syntax errors, with character offsets into `text`. Typed arguments keep
+their style as raw text. Plural, selectordinal and select arguments nest up to
+`MAX_NESTING` levels (a deeper one is an error and skipped). A `'` quotes a `{`,
+`}` (or `#` in a plural branch) up to the next `'`; `''` is one apostrophe.
+Plural categories are not judged here, but a selector may not repeat and a
+`select` needs `other`.
 Standard library only; no network access.
 """
 
@@ -26,7 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Iterator, List, Optional, Tuple, Union
+from typing import Iterator, List, Optional, Set, Tuple, Union
 
 RULE = "icu-parse"
 
@@ -37,6 +25,7 @@ NO_BRANCHES = "no-branches"
 BRANCH_WITHOUT_BRACES = "branch-without-braces"
 BAD_OFFSET = "bad-offset"
 BAD_SELECTOR = "bad-selector"
+BAD_ARGUMENT_NAME = "bad-argument-name"
 NESTED_TOO_DEEP = "nested-too-deep"
 
 MAX_NESTING = 50
@@ -47,12 +36,12 @@ BRANCH_TYPES = PLURAL_TYPES + ("select",)
 
 _OFFSET = re.compile(r"\d{1,9}")
 _EXACT = re.compile(r"=-?\d+(\.\d+)?")
+# whitespace or ASCII punctuation other than `_` ends a name in ICU4J and formatjs
+_BAD_NAME = re.compile(r"[\s!-/:-@\[-^`{-~]")
 
 
 @dataclass
 class Text:
-    """Literal text, with quoting removed in `value`."""
-
     start: int
     end: int
     value: str
@@ -60,16 +49,13 @@ class Text:
 
 @dataclass
 class Pound:
-    """A `#` directly inside a plural or selectordinal branch."""
-
     start: int
     end: int
 
 
 @dataclass
 class Branch:
-    """One `selector {body}`. `start` is the selector's offset; the body is
-    `text[body_start:body_end]`, between the braces."""
+    """One `selector {body}`; the body is `text[body_start:body_end]`, between the braces."""
 
     selector: str
     start: int
@@ -79,18 +65,14 @@ class Branch:
 
     @property
     def explicit(self) -> bool:
-        """True for an exact value such as `=0`."""
         return self.selector.startswith("=")
 
 
 @dataclass
 class Argument:
-    """An argument. `start` is its `{` and `end` is just past its `}`.
-
-    `type` is empty for a simple argument. `style` is the raw text after the
-    type of a typed argument (number, date, time, spellout, ordinal or
-    duration). `offset` is the plural offset (0 when
-    absent).
+    """An argument; `start` is its `{`, `end` just past its `}`. `type` is empty for a
+    simple argument; `style` is the raw text of a typed one; `offset` is the plural
+    offset (0 when absent).
     """
 
     name: str
@@ -102,24 +84,16 @@ class Argument:
     offset: int = 0
     branches: List[Branch] = field(default_factory=list)
 
-    @property
-    def positional(self) -> bool:
-        return self.name.isdigit()
-
 
 Node = Union[Text, Pound, Argument]
 
 
 @dataclass
 class IcuError:
-    """A syntax error. `kind` names the problem, `offset` where it is."""
-
     rule: str
     kind: str
     message: str
     offset: int
-    line: int
-    col: int
     type: str = "syntax"
 
 
@@ -129,18 +103,15 @@ class Message:
     errors: List[IcuError] = field(default_factory=list)
 
 
-def line_at(text: str, offset: int) -> int:
-    """The 1-based line of `offset`; only `\\n` ends a line (`\\r\\n` counts once)."""
-    return text.count("\n", 0, max(offset, 0)) + 1
+def is_index(name: str) -> bool:
+    return name.isascii() and name.isdigit() and len(name) <= 9
 
 
 def parse(text: str) -> Message:
-    """Parse one message; errors never raise."""
     return _Parser(text).run()
 
 
 def arguments(message: Message) -> Iterator[Argument]:
-    """Every argument of the message, nested ones included, in text order."""
     return _walk(message.nodes)
 
 
@@ -175,24 +146,13 @@ class _Parser:
         except _Abort:
             pass
         except RecursionError:
-            # Only when the caller's stack is already deep: MAX_NESTING
-            # keeps a message well under the limit.
+            # only when the caller's stack is already deep: MAX_NESTING keeps a message under the limit
             self._error(NESTED_TOO_DEEP, "the message is nested too deeply", 0)
         self.errors.sort(key=lambda e: e.offset)
         return Message(nodes, self.errors)
 
     def _error(self, kind: str, message: str, offset: int) -> None:
-        last_break = self.text.rfind("\n", 0, offset)
-        self.errors.append(
-            IcuError(
-                RULE,
-                kind,
-                message,
-                offset,
-                line_at(self.text, offset),
-                offset - last_break,
-            )
-        )
+        self.errors.append(IcuError(RULE, kind, message, offset))
 
     def _abort(self, message: str, offset: int) -> _Abort:
         self._error(UNBALANCED_BRACE, message, offset)
@@ -209,13 +169,12 @@ class _Parser:
             q += 1
         return self.text[p:q], q
 
-    # --- message text -----------------------------------------------------
-
     def _message(
         self, i: int, in_plural: bool, open_at: Optional[int]
     ) -> Tuple[List[Node], int]:
-        """Read text from `i`. In a branch (`open_at` is its `{`) stop at the
-        closing `}` and return its index; at the top level read to the end."""
+        """Read text from `i`: in a branch (`open_at` is its `{`) up to the closing `}`,
+        whose index is returned; at the top level to the end.
+        """
         text, n = self.text, self.n
         nodes: List[Node] = []
         buf: List[str] = []
@@ -277,11 +236,8 @@ class _Parser:
         flush(i)
         return nodes, i
 
-    # --- arguments --------------------------------------------------------
-
     def _skip_to_close(self, p: int, open_at: int) -> int:
-        """From `p` inside an open brace, the index of the matching `}`; quoted
-        braces do not count."""
+        """The index of the `}` closing the open brace; quoted braces do not count."""
         text, n = self.text, self.n
         depth = 1
         while p < n:
@@ -310,9 +266,28 @@ class _Parser:
             p += 1
         raise self._abort("'{' is never closed", open_at)
 
+    def _skip_style(self, p: int, open_at: int) -> int:
+        """The `}` closing a number, date or time style. Every apostrophe opens or closes
+        quoted text, and quoted braces do not count.
+        """
+        text, n = self.text, self.n
+        depth = 1
+        quoted = False
+        while p < n:
+            c = text[p]
+            if c == "'":
+                quoted = not quoted
+            elif not quoted and c == "{":
+                depth += 1
+            elif not quoted and c == "}":
+                depth -= 1
+                if depth == 0:
+                    return p
+            p += 1
+        raise self._abort("'{' is never closed", open_at)
+
     def _argument(self, i: int) -> Tuple[Optional[Argument], int]:
-        """Parse the argument whose `{` is at `i`; return it (None when it
-        cannot be read) and the index to continue from."""
+        """Parse the argument whose `{` is at `i`: it (None if unreadable) and where to go on."""
         text, n = self.text, self.n
         k = i + 1
         while k < n and text[k] not in ",{}":
@@ -327,6 +302,10 @@ class _Parser:
         name_start = i + 1 + (len(raw_name) - len(raw_name.lstrip()))
         if not name:
             self._error(MISSING_ARGUMENT_NAME, "the argument has no name", i)
+        elif _BAD_NAME.search(name):
+            self._error(
+                BAD_ARGUMENT_NAME, "%r is not a valid argument name" % name, name_start
+            )
         arg = Argument(name, i, k + 1, name_start)
         if text[k] == "}":
             return (arg if name else None), k + 1
@@ -351,7 +330,7 @@ class _Parser:
             if text[e] == "}":
                 arg.end = e + 1
                 return arg, e + 1
-            close = self._skip_to_close(e + 1, i)
+            close = self._skip_style(e + 1, i)
             arg.style = text[e + 1 : close].strip()
             arg.end = close + 1
             return arg, close + 1
@@ -374,11 +353,11 @@ class _Parser:
         return arg, end
 
     def _branches(self, arg: Argument, p: int, open_at: int) -> int:
-        """Read the branches of a plural, selectordinal or select from `p`;
-        return the index just past the argument's `}`."""
+        """Read the branches of a plural, selectordinal or select; return the index past its `}`."""
         text, n = self.text, self.n
         plural = arg.type in PLURAL_TYPES
         seen = False
+        selectors: Set[str] = set()
         offset_ok = plural
         while True:
             p = self._skip_space(p)
@@ -389,6 +368,8 @@ class _Parser:
                     self._error(
                         NO_BRANCHES, "the %s has no branches" % arg.type, open_at
                     )
+                elif arg.type == "select" and "other" not in selectors:
+                    self._error(BAD_SELECTOR, "the select has no 'other'", open_at)
                 return p + 1
             if text[p] == "{":
                 self._error(BAD_SELECTOR, "the branch has no selector", p)
@@ -401,6 +382,9 @@ class _Parser:
                 continue
             offset_ok = False
             seen = True
+            if word in selectors:
+                self._error(BAD_SELECTOR, "%r appears twice" % word, p)
+            selectors.add(word)
             if word and plural and word.startswith("="):
                 if not _EXACT.fullmatch(word):
                     self._error(
@@ -420,7 +404,6 @@ class _Parser:
             p = close + 1
 
     def _offset(self, arg: Argument, word: str, p: int, q: int) -> int:
-        """Read `offset:n` (the word is at `p`..`q`); return where to go on."""
         value = word[len("offset:") :]
         nxt = q
         if not value:

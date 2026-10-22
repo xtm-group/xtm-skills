@@ -1,8 +1,9 @@
 """Text reading and path guarding for shipped scripts.
 
 `read_text` decodes a file, honouring a declared PO or XML encoding, and keeps
-line numbers the same for `\\n` and `\\r\\n` endings. `guard_path` resolves a
-repo-relative path, reads no file, and refuses paths that leave the repo.
+line numbers the same for `\\n` and `\\r\\n` endings. `read_and_parse` decodes and
+parses in one step. `guard_path` resolves a repo-relative path, reads no file,
+and refuses paths that leave the repo.
 Standard library only; no network access.
 """
 
@@ -12,9 +13,21 @@ import codecs
 import os
 import re
 from pathlib import Path, PurePath
-from typing import Any, List, Optional, Tuple, Union
+from typing import Any, Callable, List, Optional, Tuple, Union
 
-_BOM = codecs.BOM_UTF8
+from locale_entries import Entry, ParseError
+
+# UTF-32 first: its little-endian mark starts with the UTF-16 one
+_BOMS = (
+    (codecs.BOM_UTF8, "utf-8-sig"),
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+# a lone surrogate is not a character: UTF-7 and the escape codecs can make one
+_SURROGATE = re.compile("[\ud800-\udfff]")
+_PO_JOIN = re.compile(rb'"[ \t]*\r?\n[ \t]*"')
 _MOUNT_POINT_TAG = 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT: an NTFS junction
 _PO_HEADER_START = re.compile(rb'^msgid[ \t]+""[ \t]*\r?\n', re.MULTILINE)
 _PO_CHARSET = re.compile(
@@ -59,7 +72,8 @@ def _declared_name(data: bytes, declared: Optional[str]) -> Optional[str]:
             return None
         rest = data[start.end() :]
         blank = _BLANK_LINE.search(rest)
-        match = _PO_CHARSET.search(rest[: blank.start()] if blank else rest)
+        block = rest[: blank.start()] if blank else rest
+        match = _PO_CHARSET.search(_PO_JOIN.sub(b"", block))
     elif declared == "xml":
         match = _XML_ENCODING.search(data[:_XML_DECL_BYTES])
     else:
@@ -81,31 +95,52 @@ def _usable_encoding(name: Optional[str]) -> str:
     return info.name
 
 
+def declared_encoding(text: str, declared: str) -> str:
+    """The codec named by the PO header or XML declaration inside decoded `text`."""
+    data = text.encode("utf-8", "replace")
+    return _usable_encoding(_declared_name(data, declared))
+
+
 def read_text(
     path: Union[str, "os.PathLike[str]"], declared: Optional[str] = None
 ) -> Tuple[str, str]:
     """Return `(text, encoding)` for the file at `path`.
 
-    A UTF-8 byte-order mark is dropped (encoding `utf-8-sig`) and wins over any
+    A UTF-8, UTF-32 or UTF-16 byte-order mark is dropped and wins over any
     declaration. Without one, `declared="po"` uses the `charset=` of the PO
-    header entry (`msgid ""`) and `declared="xml"` the XML declaration
-    `encoding=`; a missing, `CHARSET` or unknown name reads as UTF-8. Line endings are kept as they are, so a line
-    number is the same for `\\n` and `\\r\\n` files. A decoding error raises
-    `TextDecodeError` with the file name and line.
+    header and `declared="xml"` the XML `encoding=`; a missing, `CHARSET` or
+    unknown name reads as UTF-8. Line endings are kept. A decoding error, or a
+    lone surrogate in the text, raises `TextDecodeError` with the file and line.
     """
     file_path = Path(path)
     data = file_path.read_bytes()
-    if data.startswith(_BOM):
-        encoding = "utf-8-sig"
-    else:
-        encoding = _usable_encoding(_declared_name(data, declared))
+    marked = next((name for bom, name in _BOMS if data.startswith(bom)), None)
+    encoding = marked or _usable_encoding(_declared_name(data, declared))
     try:
-        return data.decode(encoding), encoding
+        text = data.decode(encoding)
     except UnicodeDecodeError as exc:
         line = data.count(b"\n", 0, exc.start) + 1
         raise TextDecodeError(file_path.name, line, encoding) from None
     except (LookupError, UnicodeError):
         raise TextDecodeError(file_path.name, 1, encoding) from None
+    surrogate = _SURROGATE.search(text)
+    if surrogate is not None:
+        line = text.count("\n", 0, surrogate.start()) + 1
+        raise TextDecodeError(file_path.name, line, encoding)
+    return text, encoding
+
+
+def read_and_parse(
+    path: Union[str, "os.PathLike[str]"],
+    parse_text: Callable[[str], List[Entry]],
+    declared: Optional[str] = None,
+) -> List[Entry]:
+    """Decode the file at `path` and parse it; a decoding error is a `ParseError`."""
+    try:
+        text, _ = read_text(path, declared)
+    except TextDecodeError as exc:
+        raise ParseError(f"the file is not valid {exc.encoding}", exc.line) from None
+    return parse_text(text)
 
 
 def _is_git(part: str) -> bool:
@@ -206,6 +241,8 @@ def guard_path(
     """
     root = Path(os.path.realpath(repo))
     text = str(candidate)
+    if "\x00" in text:
+        raise PathRefused("outside-repo", "path holds a NUL character")
     if written and "\\" in text and "/" not in text:
         text = text.replace("\\", "/")
     if os.path.isabs(text):

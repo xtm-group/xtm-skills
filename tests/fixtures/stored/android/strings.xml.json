@@ -1,0 +1,88 @@
+[
+  [
+    "app_name",
+    "Demo shop"
+  ],
+  [
+    "hello",
+    "Hello <b>world</b>"
+  ],
+  [
+    "quote",
+    "Don\\'t stop"
+  ],
+  [
+    "cdata",
+    "<![CDATA[Some <b>text</b>]]>"
+  ],
+  [
+    "count",
+    "Total <xliff:g id=\"n\" example=\"3\">%1$d</xliff:g> items"
+  ],
+  [
+    "items",
+    {
+      "one": "%d item",
+      "other": "%d items"
+    }
+  ],
+  [
+    "colors[0]",
+    "Red"
+  ],
+  [
+    "colors[1]",
+    "Blue"
+  ],
+  [
+    "gaps[0]",
+    "First"
+  ],
+  [
+    "gaps[2]",
+    "Third"
+  ],
+  [
+    "default\u0004title",
+    "Home"
+  ],
+  [
+    "tablet\u0004title",
+    "Tablet home"
+  ],
+  [
+    "kept",
+    "Kept"
+  ],
+  [
+    "a",
+    "As a string"
+  ],
+  [
+    "plurals\u0004a",
+    {
+      "one": "%d a",
+      "other": "%d as"
+    }
+  ],
+  [
+    "b",
+    {
+      "other": "%d b"
+    }
+  ],
+  [
+    "string\u0004b",
+    "B as a string"
+  ],
+  [
+    "tablet\u0004c",
+    "C tablet"
+  ],
+  [
+    "tabletplurals\u0004c",
+    {
+      "other": "%d c"
+    }
+  ]
+]

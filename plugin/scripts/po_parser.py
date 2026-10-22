@@ -1,9 +1,8 @@
 """Parser for gettext catalogs (`.po` and `.pot`).
 
-Reads entries with `msgctxt`, `msgid`, `msgid_plural`, `msgstr` and
-`msgstr[n]`, continuation lines, flags, the header entry and obsolete entries.
-Every raw `msgstr` keeps its line and character span. The first problem in the
-file is returned as a parse error with its line.
+`parse_text` returns the entries Transifex stores (the header and obsolete
+entries are not entries) or raises `ParseError` at the first problem;
+`parse_catalog` also returns the header.
 Standard library only; no network access.
 """
 
@@ -14,15 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
-from locale_model import (
-    PLURAL,
-    STRING,
-    FileError,
-    ParsedFile,
-    Unit,
-    Value,
-)
-from textfile import TextDecodeError, read_text
+from locale_entries import Entry, LineIndex, ParseError
+from textfile import declared_encoding, read_and_parse
 
 FORMAT = "PO"
 
@@ -43,14 +35,6 @@ _SIMPLE_ESCAPES = {
 }
 _OCTAL = "01234567"
 _HEX = "0123456789abcdefABCDEF"
-
-
-class _Stop(Exception):
-    def __init__(self, message: str, line: int, col: Optional[int] = None) -> None:
-        super().__init__(message)
-        self.message = message
-        self.line = line
-        self.col = col
 
 
 @dataclass
@@ -76,60 +60,73 @@ class _Entry:
     forms: List[Tuple[int, _Str]] = field(default_factory=list)
 
 
-def _unquote(content: str, line: int, col: int) -> Tuple[str, int]:
-    """Decode a quoted string at the start of `content`; return it and its length."""
+def _unquote(
+    content: str, line: int, col: int, encoding: str = "utf-8"
+) -> Tuple[str, int]:
+    """Decode a quoted string at the start of `content`; return it and its length.
+
+    Octal and `\\x` escapes are bytes; a run of them is decoded in `encoding`.
+    """
     if not content.startswith('"'):
-        raise _Stop("a string must start with a quote", line, col)
+        raise ParseError("a string must start with a quote", line, col)
     out: List[str] = []
+    pending = bytearray()
+
+    def flush() -> None:
+        if pending:
+            try:
+                out.append(pending.decode(encoding))
+            except UnicodeDecodeError:
+                raise ParseError(
+                    f"the escapes are not valid {encoding}", line, col
+                ) from None
+            pending.clear()
+
     i = 1
     while True:
         if i >= len(content):
-            raise _Stop("the string is not closed", line, col)
+            raise ParseError("the string is not closed", line, col)
         char = content[i]
         if char == '"':
+            flush()
             return "".join(out), i + 1
         if char != "\\":
+            flush()
             out.append(char)
             i += 1
             continue
         i += 1
         if i >= len(content):
-            raise _Stop("the string is not closed", line, col)
+            raise ParseError("the string is not closed", line, col)
         esc = content[i]
-        if esc in _SIMPLE_ESCAPES:
-            out.append(_SIMPLE_ESCAPES[esc])
-            i += 1
-        elif esc in _OCTAL:
+        if esc in _OCTAL:
             j = i
             while j < len(content) and j < i + 3 and content[j] in _OCTAL:
                 j += 1
-            out.append(chr(int(content[i:j], 8)))
+            pending.append(int(content[i:j], 8) & 0xFF)
             i = j
         elif esc == "x":
             j = i + 1
             while j < len(content) and content[j] in _HEX:
                 j += 1
             if j == i + 1:
-                raise _Stop("the escape \\x has no digits", line, col + i - 1)
-            try:
-                out.append(chr(int(content[i + 1 : j], 16)))
-            except (ValueError, OverflowError):
-                raise _Stop(
-                    "the escape \\x is out of range", line, col + i - 1
-                ) from None
+                raise ParseError("the escape \\x has no digits", line, col + i - 1)
+            pending.append(int(content[i + 1 : j], 16) & 0xFF)
             i = j
+        elif esc in _SIMPLE_ESCAPES:
+            flush()
+            out.append(_SIMPLE_ESCAPES[esc])
+            i += 1
         else:
-            raise _Stop(f"unknown escape \\{esc}", line, col + i - 1)
+            raise ParseError(f"unknown escape \\{esc}", line, col + i - 1)
 
 
 class _Reader:
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, encoding: str) -> None:
         self.text = text
+        self.encoding = encoding
         self.lines = text.split("\n")
-        offsets = [0]
-        for line in self.lines:
-            offsets.append(offsets[-1] + len(line) + 1)
-        self.offsets = offsets
+        self.starts = LineIndex(text).starts
         self.entries: List[_Entry] = []
         self.current: Optional[_Entry] = None
         self.last: Optional[str] = None  # last keyword of the current entry
@@ -140,10 +137,10 @@ class _Reader:
     def _string(self, content: str, index: int, indent: int) -> _Str:
         line_no = index + 1
         col = indent + 1
-        text, length = _unquote(content, line_no, col)
+        text, length = _unquote(content, line_no, col, self.encoding)
         if content[length:].strip():
-            raise _Stop("unexpected text after the string", line_no, col + length)
-        base = self.offsets[index] + indent
+            raise ParseError("unexpected text after the string", line_no, col + length)
+        base = self.starts[index] + indent
         return _Str(text, base, base + length, line_no, col, line_no)
 
     def _finish(self) -> None:
@@ -151,11 +148,11 @@ class _Reader:
         if entry is None:
             return
         if entry.msgid is None:
-            raise _Stop("the entry has no msgid", entry.line)
+            raise ParseError("the entry has no msgid", entry.line)
         if entry.plural is None and entry.msgstr is None:
-            raise _Stop("the entry has no msgstr", entry.line)
+            raise ParseError("the entry has no msgstr", entry.line)
         if entry.plural is not None and not entry.forms:
-            raise _Stop("the plural entry has no msgstr[n]", entry.line)
+            raise ParseError("the plural entry has no msgstr[n]", entry.line)
         self.entries.append(entry)
         self.current = None
         self.last = None
@@ -178,11 +175,11 @@ class _Reader:
             self.current = entry
         if word == "msgctxt":
             if entry.ctxt is not None or entry.msgid is not None:
-                raise _Stop("msgctxt is out of order", line)
+                raise ParseError("msgctxt is out of order", line)
             entry.ctxt = string
         elif word == "msgid":
             if entry.msgid is not None or entry.plural is not None:
-                raise _Stop("msgid is out of order", line)
+                raise ParseError("msgid is out of order", line)
             entry.msgid = string
         elif word == "msgid_plural":
             if (
@@ -191,7 +188,7 @@ class _Reader:
                 or entry.msgstr is not None
                 or entry.forms
             ):
-                raise _Stop("msgid_plural is out of order", line)
+                raise ParseError("msgid_plural is out of order", line)
             entry.plural = string
         elif index is None:
             if (
@@ -199,13 +196,13 @@ class _Reader:
                 or entry.plural is not None
                 or entry.msgstr is not None
             ):
-                raise _Stop("msgstr is out of order", line)
+                raise ParseError("msgstr is out of order", line)
             entry.msgstr = string
         else:
             if entry.msgid is None or entry.plural is None or entry.msgstr is not None:
-                raise _Stop("msgstr[n] needs a msgid_plural before it", line)
-            if any(n == index for n, _ in entry.forms):
-                raise _Stop(f"msgstr[{index}] appears twice", line)
+                raise ParseError("msgstr[n] needs a msgid_plural before it", line)
+            if index != len(entry.forms):
+                raise ParseError("plural form has wrong index", line)
             entry.forms.append((index, string))
         self.last = word
         self.last_str = string
@@ -213,7 +210,7 @@ class _Reader:
 
     def _continue(self, content: str, index: int, indent: int) -> None:
         if self.last_str is None or self.current is None:
-            raise _Stop("a string has no keyword before it", index + 1)
+            raise ParseError("a string has no keyword before it", index + 1)
         part = self._string(content, index, indent)
         prior = self.last_str
         merged = _Str(
@@ -245,8 +242,6 @@ class _Reader:
             stripped = content.lstrip(" \t")
             indent = len(content) - len(stripped)
             if not stripped.strip():
-                self._finish()
-                self.flags = ()
                 continue
             if stripped.startswith("#"):
                 if stripped.startswith("#~"):
@@ -266,10 +261,14 @@ class _Reader:
                 continue
             match = _KEYWORD.match(stripped)
             if match is None:
-                raise _Stop("this line is not part of a PO entry", line_no, indent + 1)
+                raise ParseError(
+                    "this line is not part of a PO entry", line_no, indent + 1
+                )
             word, number = match.group(1), match.group(2)
             if number is not None and word != "msgstr":
-                raise _Stop("this line is not part of a PO entry", line_no, indent + 1)
+                raise ParseError(
+                    "this line is not part of a PO entry", line_no, indent + 1
+                )
             rest = stripped[match.end() :]
             lead = len(rest) - len(rest.lstrip(" \t"))
             string = self._string(
@@ -291,92 +290,79 @@ def _header(text: str) -> Dict[str, str]:
     return header
 
 
-def _value(string: _Str, text: str, form: Optional[str]) -> Value:
-    return Value(
-        text=string.text,
-        raw=text[string.start : string.end],
-        line=string.line,
-        col=string.col,
-        end_line=string.end_line,
-        span=(string.start, string.end),
-        form=form,
-        style="double",
-    )
-
-
-def parse_text(text: str, encoding: str = "utf-8") -> ParsedFile:
-    """Parse decoded `text` as a PO or POT catalog."""
-    parsed = ParsedFile(FORMAT, encoding=encoding)
-    try:
-        entries = _Reader(text).run()
-    except _Stop as stop:
-        return ParsedFile(
-            FORMAT,
-            errors=[FileError(stop.message, stop.line, stop.col)],
-            encoding=encoding,
-        )
+def _catalog(
+    text: str,
+) -> Tuple[List[_Entry], Dict[str, str], Optional[_Entry]]:
+    """The entries after the header, the header fields and the header entry."""
+    entries = _Reader(text, declared_encoding(text, "po")).run()
     seen = set()
     for entry in entries:
         assert entry.msgid is not None
         ident = (entry.ctxt.text if entry.ctxt is not None else None, entry.msgid.text)
         if ident in seen:
             first = entry.ctxt if entry.ctxt is not None else entry.msgid
-            return ParsedFile(
-                FORMAT,
-                errors=[FileError("the entry appears twice", first.line, first.col)],
-                encoding=encoding,
+            raise ParseError(
+                "the entry appears twice", first.line, first.col, rule="duplicate-key"
             )
         seen.add(ident)
+    header: Dict[str, str] = {}
+    head: Optional[_Entry] = None
+    rest = []
     for entry in entries:
         assert entry.msgid is not None
         if entry.ctxt is None and entry.msgid.text == "" and entry.msgstr is not None:
-            parsed.header = _header(entry.msgstr.text)
-            language = parsed.header.get("Language", "")
-            parsed.language = language or None
-            continue
-        key = entry.msgid.text
-        if entry.ctxt is not None:
-            key = f"{entry.ctxt.text}\x04{key}"
+            header = _header(entry.msgstr.text)
+            head = entry
+        else:
+            rest.append(entry)
+    return rest, header, head
+
+
+def _key(entry: _Entry) -> str:
+    assert entry.msgid is not None
+    if entry.ctxt is None:
+        return entry.msgid.text
+    return f"{entry.ctxt.text}\x04{entry.msgid.text}"
+
+
+def parse_catalog(text: str) -> Tuple[List[Entry], Dict[str, str]]:
+    """Parse decoded `text` as a PO or POT catalog: its entries and header."""
+    entries, header, _ = _catalog(text)
+    found = []
+    for entry in entries:
+        assert entry.msgid is not None
+        plurals: Dict[str, str] = {}
+        text_value = ""
         if entry.plural is not None:
-            values = [_value(s, text, str(n)) for n, s in entry.forms]
-            kind = PLURAL
+            plurals = {str(n): s.text for n, s in entry.forms}
         else:
             assert entry.msgstr is not None
-            values = [_value(entry.msgstr, text, None)]
-            kind = STRING
-        parsed.units.append(
-            Unit(
-                key,
-                kind,
-                values,
-                entry.msgid.line,
-                source_text=entry.msgid.text,
-                source_plural=entry.plural.text if entry.plural is not None else None,
+            text_value = entry.msgstr.text
+        first = entry.ctxt if entry.ctxt is not None else entry.msgid
+        found.append(
+            Entry(
+                key=_key(entry),
+                text=text_value,
+                plurals=plurals,
+                line=first.line,
+                context=entry.ctxt.text if entry.ctxt is not None else None,
                 flags=entry.flags,
+                source=entry.msgid.text,
+                source_plural=entry.plural.text if entry.plural is not None else None,
             )
         )
-    return parsed
+    return found, header
 
 
-def parse(path: Union[str, "Path"]) -> ParsedFile:
-    """Read and parse the file at `path`. A decoding error is a parse failure."""
-    try:
-        text, encoding = read_text(path, declared="po")
-    except TextDecodeError as exc:
-        return ParsedFile(
-            FORMAT,
-            errors=[FileError(f"the file is not valid {exc.encoding}", exc.line)],
-            encoding=exc.encoding,
-        )
-    return parse_text(text, encoding)
+def parse_text(text: str) -> List[Entry]:
+    return parse_catalog(text)[0]
 
 
-def nplurals(parsed: ParsedFile) -> Optional[int]:
-    """The `nplurals` of the header's `Plural-Forms`, or None when not a number."""
-    match = _NPLURALS.search(parsed.header.get("Plural-Forms", ""))
+def parse(path: Union[str, "Path"]) -> List[Entry]:
+    return read_and_parse(path, parse_text, declared="po")
+
+
+def header_nplurals(header: Dict[str, str]) -> Optional[int]:
+    """The `nplurals` of a header's `Plural-Forms`, or None when not a number."""
+    match = _NPLURALS.search(header.get("Plural-Forms", ""))
     return int(match.group(1)) if match else None
-
-
-def is_untranslated(unit: Unit) -> bool:
-    """A fuzzy entry, or one whose `msgstr` texts are all empty, has no translation."""
-    return "fuzzy" in unit.flags or all(value.text == "" for value in unit.values)

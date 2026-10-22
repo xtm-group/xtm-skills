@@ -1,34 +1,22 @@
-"""Plural checks for the locale files, per format, against a language's set.
+"""Plural checks, per format, against the categories Transifex lists for a language.
 
-A plural must hold exactly the plural categories Transifex lists for the file's
-language (`plural_rules`, not CLDR). Five rules, each reported as a `plural`
-finding:
-
-1. `plural-category-unknown`: a name that is not one of the six categories.
-2. `plural-other-missing`: no `other`.
-3. `plural-category-missing`: a category of the language's set is missing.
-4. `plural-category-extra`: a category outside the language's set.
-5. `po-plural-count`: the number of `msgstr[n]` differs from the header's
-   `nplurals`.
-
-Rules 3 and 4 apply only to a plural Transifex stores as one: a whole ICU value
-that is one `plural` without `=N` selectors, i18next suffix groups, and Android
-and YAML plurals. A nested ICU plural, or one with `=N` selectors, gets rules 1
-and 2 only; so does a `selectordinal` or an i18next ordinal group, since the
-table holds cardinal sets. A plural gives at most one finding: `rule` is the
-first rule that applies, `rules` lists all of them, and `detail` names every
-problem. Standard library only; no network access.
+Rules, each a `plural` finding: `plural-category-unknown`, `plural-other-missing`,
+`plural-category-missing` and `plural-category-extra` (against the language's
+set), and `po-plural-count` (the `msgstr[n]` count differs from `nplurals`). The
+category rules apply only to a plural Transifex stores as one (a whole ICU
+`plural` without `=N`, i18next suffix groups, Android and YAML plurals); other
+plurals, `selectordinal` and ordinal groups get the first two only. One plural
+gives one finding: `rule` is the first that applies, `rules` all of them.
+Standard library only; no network access.
 """
 
 from __future__ import annotations
 
-import re
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Sequence, Set, Tuple
 
 import icu_parser
 import plural_rules
-import po_parser
-from locale_model import CATEGORIES, PLURAL, STRING, Finding, ParsedFile, Unit, Value
+from locale_entries import CATEGORIES, Entry, Finding, Group, suffix_groups
 
 UNKNOWN = "plural-category-unknown"
 OTHER_MISSING = "plural-other-missing"
@@ -37,41 +25,41 @@ EXTRA = "plural-category-extra"
 PO_COUNT = "po-plural-count"
 
 _EXCERPT = 80
-_SUFFIX = "|".join(CATEGORIES)
-_ORDINAL_KEY = re.compile(r"^(.+)_ordinal_(%s)$" % _SUFFIX)
-_CARDINAL_KEY = re.compile(r"^(.+)_(%s)$" % _SUFFIX)
 
 
 def check(
-    parsed: ParsedFile,
+    entries: Sequence[Entry],
     file: str,
     language: Optional[str],
     *,
     icu: bool = False,
     i18next: bool = False,
-    source: Optional[ParsedFile] = None,
+    source: Optional[Sequence[Entry]] = None,
+    source_language: Optional[str] = None,
+    fmt: str = "",
+    nplurals: Optional[int] = None,
 ) -> List[Finding]:
-    """The plural findings of one parsed file, in file order.
+    """The plural findings of one file's entries, in file order.
 
-    `language` is the file's Transifex language code (None when unknown).
-    `icu` turns on the ICU checks of string values and `i18next` the suffix
-    groups of keys; the caller decides both from the file's syntax. `source` is
-    the paired source file's parse, used only to decide which i18next keys form
-    a plural; without it the file's own keys decide.
+    `language` is the file's code (None when unknown). `icu` and `i18next` turn on
+    the ICU and suffix-group checks. `source` and `source_language` (the file's
+    own when None) decide which i18next keys form a plural. `fmt` is `PO` for a PO
+    file, whose header count is `nplurals`.
     """
     found: List[Finding] = []
     cats = plural_rules.categories(language) if language else None
     if i18next:
-        found.extend(_check_suffix_groups(parsed.units, file, language, cats, source))
-    for unit in parsed.units:
-        if unit.kind == PLURAL:
-            if parsed.format == po_parser.FORMAT:
-                found.extend(_check_po(parsed, unit, file))
+        found.extend(
+            _check_suffix_groups(entries, file, language, cats, source, source_language)
+        )
+    for entry in entries:
+        if entry.plurals:
+            if fmt == "PO":
+                found.extend(_check_po(entry, file, nplurals))
             else:
-                found.extend(_check_named_plural(unit, file, language, cats))
-        elif icu and unit.kind == STRING:
-            for value in unit.values:
-                found.extend(_check_icu_value(unit, value, file, language, cats))
+                found.extend(_check_named_plural(entry, file, language, cats))
+        elif icu:
+            found.extend(_check_icu_entry(entry, file, language, cats))
     return found
 
 
@@ -82,7 +70,6 @@ def _problems(
     exact: bool,
     check_unknown: bool = True,
 ) -> Tuple[List[str], str]:
-    """The rules that apply to a plural's names, and the detail naming them."""
     rules: List[str] = []
     parts: List[str] = []
     unknown = [n for n in names if n not in CATEGORIES] if check_unknown else []
@@ -122,14 +109,7 @@ def _quote(names: List[str], one: str, many: str) -> str:
 
 
 def _finding(
-    file: str,
-    key: str,
-    line: int,
-    rules: List[str],
-    detail: str,
-    excerpt: str,
-    span: Optional[Tuple[int, int]],
-    col: Optional[int] = None,
+    file: str, key: str, line: int, rules: List[str], detail: str, excerpt: str
 ) -> Finding:
     return Finding(
         file=file,
@@ -138,142 +118,98 @@ def _finding(
         rule=rules[0],
         key=key,
         detail=detail,
-        col=col,
         excerpt=excerpt[:_EXCERPT],
-        span=span,
         rules=rules,
     )
 
 
-def _cover(values: List[Value]) -> Optional[Tuple[int, int]]:
-    if not values:
-        return None
-    return (min(v.span[0] for v in values), max(v.span[1] for v in values))
-
-
 def _check_named_plural(
-    unit: Unit, file: str, language: Optional[str], cats: Optional[Tuple[str, ...]]
+    entry: Entry, file: str, language: Optional[str], cats: Optional[Tuple[str, ...]]
 ) -> List[Finding]:
-    names = [v.form for v in unit.values if v.form is not None]
+    names = list(entry.plurals)
     rules, detail = _problems(names, language, cats, exact=True)
     if not rules:
         return []
-    return [
-        _finding(
-            file,
-            unit.key,
-            unit.line,
-            rules,
-            detail,
-            ", ".join(names),
-            _cover(unit.values),
-        )
-    ]
+    return [_finding(file, entry.key, entry.line, rules, detail, ", ".join(names))]
 
 
-def _check_po(parsed: ParsedFile, unit: Unit, file: str) -> List[Finding]:
+def _check_po(entry: Entry, file: str, nplurals: Optional[int]) -> List[Finding]:
     if file.lower().endswith(".pot"):
         return []
-    count = po_parser.nplurals(parsed)
-    if count is None or po_parser.is_untranslated(unit):
+    if nplurals is None or entry.untranslated:
         return []
-    forms = len(unit.values)
-    if forms == count:
+    forms = len(entry.plurals)
+    if forms == nplurals:
         return []
-    detail = f"the entry has {forms} msgstr forms; the header's nplurals is {count}"
-    return [
-        _finding(
-            file,
-            unit.key,
-            unit.line,
-            [PO_COUNT],
-            detail,
-            unit.source_plural or unit.source_text or "",
-            _cover(unit.values),
-        )
-    ]
+    detail = f"the entry has {forms} msgstr forms; the header's nplurals is {nplurals}"
+    excerpt = entry.source or ""
+    return [_finding(file, entry.key, entry.line, [PO_COUNT], detail, excerpt)]
 
 
-_Groups = Dict[str, List[Tuple[str, Unit]]]
+def _is_plural_group(
+    names: List[str], ordinal: bool, cats: Optional[Tuple[str, ...]]
+) -> bool:
+    """A group is a plural when it holds `other` and, for a cardinal one, a
+    category of the language besides it, unless the language has only `other`."""
+    if "other" not in names:
+        return False
+    if ordinal or cats == ("other",):
+        return True
+    others = [name for name in names if name != "other"]
+    if cats is None:
+        return bool(others)
+    return any(name in cats for name in others)
 
 
-def _suffix_members(units: List[Unit]) -> Tuple[_Groups, _Groups]:
-    """The keys of `units` that end in a plural suffix, by base."""
-    cardinal: _Groups = {}
-    ordinal: _Groups = {}
-    for unit in units:
-        if unit.kind != STRING:
-            continue
-        match = _ORDINAL_KEY.match(unit.key)
-        if match:
-            ordinal.setdefault(match.group(1), []).append((match.group(2), unit))
-            continue
-        match = _CARDINAL_KEY.match(unit.key)
-        if match:
-            cardinal.setdefault(match.group(1), []).append((match.group(2), unit))
-    return cardinal, ordinal
-
-
-def _with_other(groups: _Groups) -> _Groups:
-    return {b: m for b, m in groups.items() if any(n == "other" for n, _ in m)}
+def _plural_groups(
+    entries: Sequence[Entry], cats: Optional[Tuple[str, ...]]
+) -> Set[Group]:
+    return {
+        group
+        for group, members in suffix_groups(entries, need_other=True).items()
+        if _is_plural_group([name for name, _ in members], group[1], cats)
+    }
 
 
 def _check_suffix_groups(
-    units: List[Unit],
+    entries: Sequence[Entry],
     file: str,
     language: Optional[str],
     cats: Optional[Tuple[str, ...]],
-    source: Optional[ParsedFile] = None,
+    source: Optional[Sequence[Entry]],
+    source_language: Optional[str],
 ) -> List[Finding]:
-    """i18next v4 groups: `base_one` ... `base_other` and `base_ordinal_<cat>`.
-
-    Keys sharing a base are a plural only where the source file holds
-    `<base>_other` (ordinals: `<base>_ordinal_other`). A file with no source
-    takes that from its own keys.
-    """
-    cardinal, ordinal = _suffix_members(units)
     if source is None:
-        cardinal, ordinal = _with_other(cardinal), _with_other(ordinal)
+        decided = _plural_groups(entries, cats)
     else:
-        src_cardinal, src_ordinal = _suffix_members(source.units)
-        src_cardinal, src_ordinal = _with_other(src_cardinal), _with_other(src_ordinal)
-        cardinal = {b: m for b, m in cardinal.items() if b in src_cardinal}
-        ordinal = {b: m for b, m in ordinal.items() if b in src_ordinal}
+        src_cats = plural_rules.categories(source_language) if source_language else cats
+        decided = _plural_groups(source, src_cats)
     found: List[Finding] = []
-    for groups, exact in ((cardinal, True), (ordinal, False)):
-        for base, members in groups.items():
-            names = [name for name, _ in members]
-            rules, detail = _problems(
-                names, language, cats, exact=exact, check_unknown=False
-            )
-            if not rules:
-                continue
-            first = members[0][1]
-            values = [v for _, unit in members for v in unit.values]
-            key = base if exact else f"{base}_ordinal"
-            found.append(
-                _finding(
-                    file,
-                    key,
-                    first.line,
-                    rules,
-                    detail,
-                    ", ".join(names),
-                    _cover(values),
-                )
-            )
+    for group, members in suffix_groups(entries, need_other=False).items():
+        if group not in decided:
+            continue
+        base, ordinal = group
+        names = [name for name, _ in members]
+        rules, detail = _problems(
+            names, language, cats, exact=not ordinal, check_unknown=False
+        )
+        if not rules:
+            continue
+        key = f"{base}_ordinal" if ordinal else base
+        found.append(
+            _finding(file, key, members[0][1].line, rules, detail, ", ".join(names))
+        )
     found.sort(key=lambda f: f.line)
     return found
 
 
-def _check_icu_value(
-    unit: Unit,
-    value: Value,
+def _check_icu_entry(
+    entry: Entry,
     file: str,
     language: Optional[str],
     cats: Optional[Tuple[str, ...]],
 ) -> List[Finding]:
-    message = icu_parser.parse(value.text)
+    message = icu_parser.parse(entry.text)
     if message.errors:
         return []
     whole = None
@@ -289,23 +225,6 @@ def _check_icu_value(
         rules, detail = _problems(names, language, cats, exact=exact)
         if not rules:
             continue
-        # A decoded newline is not always a file line (a JSON `\\n` escape), so
-        # the line moves down only inside a value that spans several file lines.
-        line = value.line
-        if value.end_line > value.line:
-            inside = icu_parser.line_at(value.text, arg.start) - 1
-            line = min(value.line + inside, value.end_line)
-        col = value.col if line == value.line else None
-        found.append(
-            _finding(
-                file,
-                unit.key,
-                line,
-                rules,
-                detail,
-                value.text[arg.start : arg.end],
-                value.span,
-                col,
-            )
-        )
+        excerpt = entry.text[arg.start : arg.end]
+        found.append(_finding(file, entry.key, entry.line, rules, detail, excerpt))
     return found
