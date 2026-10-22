@@ -1,13 +1,14 @@
 """The file listing of a repo: what is in scope, what is generated, what is skipped.
 
 `list_files` lists the repo's files with one `git ls-files` call (tracked files
-plus untracked files git does not ignore). When `git` is missing, the folder is
-not a repo, or the call fails or runs past its timeout, it walks the folder
-instead; the walk reads no `.gitignore` and never enters a fixed list of
-dependency and build folders. Either way the same scope rules apply: excluded
-folders are dropped, generated paths go to `generated_excluded` with a reason,
-and `.env` files, files over 2 MB, symlinks and files the OS refuses to read go to
-`skipped`. A `.env` file is never opened.
+plus untracked files git does not ignore). When the folder has no `.git` entry of
+its own, `git` is missing, or the call fails or runs past its timeout, it walks
+the folder instead; the walk reads no `.gitignore` and does not enter excluded
+folders or the generated folders in `WALK_SKIP`. Either way the same scope rules
+apply: excluded folders are dropped, generated paths go to `generated_excluded`
+with a reason, and `.env*` files, files over 2 MB, symlinks, files the OS refuses
+to read and names that are not UTF-8 go to `skipped`. A `.env*` file is never
+opened.
 
 This is the only assessment module that starts a subprocess. Standard library
 only; no network access.
@@ -37,8 +38,11 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 MARKER_MAX_BYTES = 256 * 1024
 MARKER_LINES = 5
 
-# Folders the fallback walk never enters. Every name is in EXCLUDED_FOLDERS or
-# BUILD_DIR_NAMES below, which stay the one source of truth for scope.
+# Folders the fallback walk does not enter, besides every EXCLUDED_FOLDERS name;
+# a `build` folder is entered unless it sits directly under the repo root or an
+# app folder. Each one that is not excluded gets one folder entry in
+# `generated_excluded`. Every name is in EXCLUDED_FOLDERS or BUILD_DIR_NAMES
+# below, which stay the one source of truth for scope.
 WALK_SKIP = (
     ".git",
     "node_modules",
@@ -266,7 +270,14 @@ def _find_git(
 
 
 def _git_listing(root: str, timeout: Union[int, float]) -> Optional[List[str]]:
-    """The paths `git ls-files` names, or None when the walk must take over."""
+    """The paths `git ls-files` names, or None when the walk must take over.
+
+    Git runs only when `root` has a `.git` entry of its own (a folder, or a file
+    as in a worktree or submodule): in a subfolder of a repo, or a folder a parent
+    repo ignores, git would list a part of another repo or nothing.
+    """
+    if not os.path.exists(os.path.join(root, ".git")):
+        return None
     git = _find_git(root)
     if git is None:
         return None
@@ -283,7 +294,9 @@ def _git_listing(root: str, timeout: Union[int, float]) -> Optional[List[str]]:
         return None
     if done.returncode != 0:
         return None
-    names = done.stdout.decode("utf-8", "replace").split("\0")
+    # Bytes that are not UTF-8 stay as surrogates, as in the walk, so the scope
+    # rules see the same names.
+    names = done.stdout.decode("utf-8", "surrogateescape").split("\0")
     return [name for name in names if name]
 
 
@@ -292,20 +305,37 @@ def _relative(root: str, path: str) -> str:
     return "" if rel == "." else rel.replace(os.sep, "/")
 
 
+def _utf8(path: str) -> bool:
+    """False for a path holding surrogates: a name whose bytes are not UTF-8."""
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _shown(path: str) -> str:
+    """`path` with each surrogate replaced by U+FFFD, safe to write as UTF-8."""
+    return "".join("\ufffd" if "\ud800" <= char <= "\udfff" else char for char in path)
+
+
 def _walk(root: str) -> Tuple[List[str], List[Entry], List[Entry]]:
     """Walk `root`: file paths, generated folder entries, skipped entries."""
     names: List[str] = []
     folders: List[Entry] = []
     skipped: List[Entry] = []
-    excluded = set(EXCLUDED_FOLDERS) & set(WALK_SKIP)
+    excluded = set(EXCLUDED_FOLDERS)
+
+    def add(bucket: List[Entry], path: str, reason: str) -> None:
+        if not _utf8(path):
+            bucket, path, reason = skipped, _shown(path), "unsafe-path"
+        bucket.append({"path": path + "/", "reason": reason, "folder": True})
 
     def unreadable(error: OSError) -> None:
         if error.filename:
             rel = _relative(root, os.fsdecode(error.filename))
             if rel:
-                skipped.append(
-                    {"path": rel + "/", "reason": "unreadable", "folder": True}
-                )
+                add(skipped, rel, "unreadable")
 
     for here, dirnames, filenames in os.walk(root, onerror=unreadable):
         rel_here = _relative(root, here)
@@ -318,21 +348,15 @@ def _walk(root: str) -> Tuple[List[str], List[Entry], List[Entry]]:
         keep: List[str] = []
         for name in sorted(dirnames):
             child = f"{rel_here}/{name}" if rel_here else name
+            if name in excluded:
+                continue  # dropped silently, as git mode drops its paths
             if os.path.islink(os.path.join(here, name)):
-                skipped.append({"path": child, "reason": "symlink"})
-            elif name in excluded:
-                continue
-            elif name == "build":
-                if is_app:
-                    folders.append(
-                        {"path": child + "/", "reason": "build-dir", "folder": True}
-                    )
+                if _utf8(child):
+                    skipped.append({"path": child, "reason": "symlink"})
                 else:
-                    keep.append(name)
-            elif name in WALK_SKIP:
-                folders.append(
-                    {"path": child + "/", "reason": "build-dir", "folder": True}
-                )
+                    skipped.append({"path": _shown(child), "reason": "unsafe-path"})
+            elif name in WALK_SKIP and (name != "build" or is_app):
+                add(folders, child, "build-dir")
             else:
                 keep.append(name)
         dirnames[:] = keep
@@ -344,8 +368,9 @@ def _walk(root: str) -> Tuple[List[str], List[Entry], List[Entry]]:
 # scope rules
 
 
-def _is_env_file(name: str) -> bool:
-    return name == ".env" or name.startswith(".env.")
+def is_env_file(path: str) -> bool:
+    """True for a path whose file name starts with `.env`: never opened."""
+    return path.rsplit("/", 1)[-1].startswith(".env")
 
 
 def _generated_folder(dirs: List[str], roots: Set[str]) -> bool:
@@ -449,7 +474,9 @@ def _scope(root: str, names: Iterable[str]) -> Dict[str, List[Entry]]:
         dirs, base = parts[:-1], parts[-1]
         if any(part in EXCLUDED_FOLDERS for part in dirs):
             continue
-        if _is_env_file(base):
+        if not _utf8(rel):
+            skipped.append({"path": _shown(rel), "reason": "unsafe-path"})
+        elif is_env_file(base):
             skipped.append({"path": rel, "reason": "env-file"})
         elif _generated_folder(dirs, roots):
             generate(rel, "build-dir")
@@ -505,7 +532,9 @@ def list_files(
     and, in walk mode only, one `{"path": "build/", "reason", "folder": true}`
     entry for each skipped generated folder. `skipped` holds `{"path",
     "reason"}` entries (`env-file`, `too-large`, `unreadable`, `symlink`,
-    `unsafe-path`), and a `folder` entry for a folder the walk could not read.
+    `unsafe-path`), and a `folder` entry for a folder the walk could not read
+    or a generated folder whose name is not UTF-8. A path that is not UTF-8 is
+    `unsafe-path`, shown with U+FFFD in place of its bad bytes.
     """
     root = os.fspath(repo)
     names = _git_listing(root, git_timeout)

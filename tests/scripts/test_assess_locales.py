@@ -6,6 +6,7 @@ import ast
 import importlib
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -835,6 +836,23 @@ def spy_parsers(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[str, Tuple[Any, .
     ],
 )
 def test_parse_file_sends_each_format_to_its_parser(
+    monkeypatch: pytest.MonkeyPatch, fmt: str, parser: str, extra: Tuple[Any, ...]
+) -> None:
+    calls = spy_parsers(monkeypatch)
+    result: Any = assess_locales.parse_file("some/file", fmt)
+    assert result == parser
+    assert calls == [(parser, ("some/file",) + extra)]
+
+
+@pytest.mark.parametrize(
+    ("fmt", "parser", "extra"),
+    [
+        ("keyvaluejson", "json_parser", ("KEYVALUEJSON",)),
+        ("Yaml_Generic", "yaml_parser", ("YAML_GENERIC",)),
+        ("po", "po_parser", ()),
+    ],
+)
+def test_parse_file_reads_a_format_written_in_any_case(
     monkeypatch: pytest.MonkeyPatch, fmt: str, parser: str, extra: Tuple[Any, ...]
 ) -> None:
     calls = spy_parsers(monkeypatch)
@@ -2404,6 +2422,36 @@ def test_without_a_type_an_undetectable_source_gives_no_format(
     assert only_group(result)["format"] is None
 
 
+@pytest.mark.parametrize("declared", [None, "KEYVALUEJSON"])
+@pytest.mark.parametrize("where", ["claimed", "excluded"])
+def test_a_source_that_is_not_a_member_leaves_the_format_to_the_first_member(
+    tmp_path: Path, where: str, declared: Optional[str]
+) -> None:
+    source = "l/en.json" if where == "claimed" else "dist/en.json"
+    groups = [tx_group(section="r:one", file_filter="l/<lang>.json")]
+    if where == "excluded":
+        groups = []
+    typed = {} if declared is None else {"type": declared}
+    groups.append(
+        tx_group(
+            section="r:two", file_filter="m/<lang>.po", source_file=source, **typed
+        )
+    )
+    result = build(
+        tmp_path,
+        ["l/en.json", "dist/en.json", "m/fr.po"],
+        groups,
+        contents={"m/fr.po": PO_TEXT},
+        generated=[{"path": "dist/", "reason": "build-dir", "folder": True}],
+    )
+    group = result["root"]["locale_groups"][-1]
+    assert group["source_files"] == []
+    assert group["missing"] == []
+    # the source is on disk but not a member, so the first member decides
+    assert group["format"] == (declared or "PO")
+    assert group["unparsed"] is (declared is not None)
+
+
 # -- GitApp paths keep a backslash ---------------------------------------------
 
 
@@ -2566,6 +2614,118 @@ def test_a_gitapp_filter_type_other_than_file_matches_only_through_lang(
     assert member_rows(result) == [("l/fr.json", "fr", "translation")]
 
 
+# -- many declared groups --------------------------------------------------------
+
+LANGS = ["fr", "de", "es", "it", "ja"]
+
+
+def addon_repo(
+    sections: int, others: int
+) -> Tuple[List[str], List[Dict[str, Any]], List[str]]:
+    """A repo of `sections` addons, each declared by its own section.
+
+    Each addon has a `.pot`, one `.po` per language in `LANGS` and `others`
+    files no section declares. Returns the files, the sections and the files
+    no section's pattern can reach.
+    """
+    files: List[str] = []
+    configs: List[Dict[str, Any]] = []
+    outside: List[str] = []
+    for n in range(sections):
+        folder = f"addons/a{n}"
+        configs.append(
+            tx_group(
+                section=f"o:org:p:proj:r:a{n}",
+                file_filter=f"{folder}/i18n/<lang>.po",
+                source_file=f"{folder}/i18n/a{n}.pot",
+                type="PO",
+            )
+        )
+        files.append(f"{folder}/i18n/a{n}.pot")
+        files += [f"{folder}/i18n/{code}.po" for code in LANGS]
+        extra = [f"{folder}/models/m{k}.py" for k in range(others)]
+        files += extra
+        outside += extra
+    return files, configs, outside
+
+
+def test_each_path_is_checked_once_and_unreachable_paths_never(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files, configs, outside = addon_repo(40, 5)
+    checked: Dict[str, int] = {}
+    real = assess_files.is_env_file
+
+    def spy(path: str) -> bool:
+        checked[path] = checked.get(path, 0) + 1
+        return real(path)
+
+    monkeypatch.setattr(assess_files, "is_env_file", spy)
+    result = assess_locales.build_groups(
+        tmp_path, [app_entry()], files, {"configs": configs}, [], []
+    )
+    groups = result["root"]["locale_groups"]
+    assert len(groups) == 40
+    assert all(group["targets"] == sorted(LANGS) for group in groups)
+    assert len(result["root"]["locale_files"]) == 40 * (len(LANGS) + 1)
+    # every member is checked, none twice, and a file outside every pattern's
+    # fixed start is never looked at
+    assert set(checked) == set(files) - set(outside)
+    assert max(checked.values()) == 1
+
+
+def test_many_groups_over_many_files_and_folder_entries_are_fast(
+    tmp_path: Path,
+) -> None:
+    files, configs, _ = addon_repo(400, 40)
+    generated = [
+        {"path": f"addons/a{n}/static/lib/", "reason": "build-dir", "folder": True}
+        for n in range(50)
+    ]
+    started = time.monotonic()
+    result = assess_locales.build_groups(
+        tmp_path, [app_entry()], files, {"configs": configs}, [], generated
+    )
+    seconds = time.monotonic() - started
+    assert len(result["root"]["locale_groups"]) == 400
+    assert len(result["root"]["locale_files"]) == 400 * (len(LANGS) + 1)
+    # one pass over every file per section took about half a minute on this
+    # input; one pass over each section's own files takes well under a second
+    assert seconds < 5
+
+
+def test_a_folder_entry_matches_at_any_depth_below_it_and_nowhere_else(
+    tmp_path: Path,
+) -> None:
+    result = build(
+        tmp_path,
+        ["l/fr.json"],
+        [
+            tx_group(
+                file_filter="l/<lang>.json",
+                overrides={
+                    "de": "lib/deep/er/x.json",
+                    "es": "libs/x.json",
+                    "it": "a/lib/x.json",
+                    "nl": "x/y/z/x.json",
+                    "pt": "x/yz/x.json",
+                    "ja": "x/x.json",
+                },
+            )
+        ],
+        generated=[
+            {"path": "lib/", "reason": "build-dir", "folder": True},
+            {"path": "x/y", "reason": "build-dir", "folder": True},
+        ],
+    )
+    assert only_group(result)["missing"] == [
+        "libs/x.json",
+        "a/lib/x.json",
+        "x/yz/x.json",
+        "x/x.json",
+    ]
+
+
 # -- an env file is never read --------------------------------------------------
 
 
@@ -2576,7 +2736,8 @@ def test_no_declared_env_path_is_read_by_any_reader(
 
     import textfile
 
-    names = ["cfg/.env", "l/.env.json", "l/fr.json", ".env.json"]
+    # every name starting with `.env` counts, not only `.env` and `.env.*`
+    names = ["cfg/.env", "cfg/.envrc", "l/.env.json", "l/fr.json", ".env.json"]
     write_files(tmp_path, {name: JSON_TEXT for name in names})
     seen: List[str] = []
 
@@ -2613,7 +2774,7 @@ def test_no_declared_env_path_is_read_by_any_reader(
         tx_group(
             file_filter="l/<lang>.json",
             source_file=".env.json",
-            overrides={"de": "cfg/.env", "es": "l/.env.json"},
+            overrides={"de": "cfg/.env", "es": "l/.env.json", "it": "cfg/.envrc"},
         ),
         git_group(
             translation_files_expression="l/<lang>.json",

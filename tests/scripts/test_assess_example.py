@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -852,3 +854,175 @@ def test_calls_that_are_not_class_list_calls_can_still_give_an_example(
     assert result is not None
     assert result["text"] == "Read more here"
     assert result["line"] == 1
+
+
+# -- comments, docstrings and directives -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '# Use "the new flow" for this',
+        '    # Use "the new flow" for this',
+        '// Keep "the old behaviour" here',
+        '/* Keep "the old behaviour" here */',
+        ' * Keep "the old behaviour" here',
+        '"""Return the user name."""',
+        "'''Return the user name.'''",
+        '    """Return the user name."""',
+        'x = 1; """Return the user name."""',
+        'function f() { "use strict"; }',
+        "const g = () => { 'use client'; };",
+        'x = 1; "use server";',
+    ],
+    ids=[
+        "hash",
+        "indented-hash",
+        "slashes",
+        "block-comment",
+        "block-comment-star",
+        "docstring",
+        "single-quote-docstring",
+        "indented-docstring",
+        "docstring-after-code",
+        "inline-use-strict",
+        "inline-use-client",
+        "inline-use-server",
+    ],
+)
+def test_comments_docstrings_and_directives_are_skipped(
+    tmp_path: Path, line: str
+) -> None:
+    text = f"{line}\nlabel = 'Save your changes'\n"
+    result = code_example(tmp_path, "src/x.py", text)
+    assert result is not None
+    assert result["text"] == "Save your changes"
+    assert result["line"] == 2
+
+
+@pytest.mark.parametrize("quote", ['"""', "'''"])
+def test_a_multi_line_docstring_is_skipped(tmp_path: Path, quote: str) -> None:
+    text = (
+        f"{quote}\n"
+        'Shows "the main page" here.\n'
+        "Read 'the user guide' too.\n"
+        f"{quote}\n"
+        "label = 'Save your changes'\n"
+    )
+    result = code_example(tmp_path, "app/views.py", text)
+    assert result is not None
+    assert result["text"] == "Save your changes"
+    assert result["line"] == 5
+
+
+def test_a_docstring_that_opens_and_closes_on_other_lines_is_skipped(
+    tmp_path: Path,
+) -> None:
+    text = (
+        'def f():\n    """Return the name.\n\n    See "the user guide" too."""\n'
+        '    return "Save your changes"\n'
+    )
+    result = code_example(tmp_path, "app/views.py", text)
+    assert result is not None
+    assert result["text"] == "Save your changes"
+    assert result["line"] == 5
+
+
+def test_a_string_after_a_docstring_on_the_same_line_is_found(tmp_path: Path) -> None:
+    text = 'def f(): """Return the name."""; return "Save your changes"\n'
+    result = code_example(tmp_path, "app/views.py", text)
+    assert result is not None
+    assert result["text"] == "Save your changes"
+    assert result["line"] == 1
+
+
+def test_the_default_django_manage_file_skips_its_docstrings(tmp_path: Path) -> None:
+    text = (
+        "#!/usr/bin/env python\n"
+        '"""Django\'s command-line utility for administrative tasks."""\n'
+        "import os\n\n\n"
+        "def main():\n"
+        '    """Run administrative tasks."""\n'
+        "    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'mysite.settings')\n"
+    )
+    assert code_example(tmp_path, "manage.py", text) is None
+
+
+def test_a_use_phrase_that_is_not_a_directive_is_found(tmp_path: Path) -> None:
+    result = code_example(tmp_path, "src/x.js", 'const t = "use the new flow";\n')
+    assert result is not None
+    assert result["text"] == "use the new flow"
+
+
+# -- long lines --------------------------------------------------------------------
+
+
+class SearchSpy:
+    """Wraps a compiled pattern and records how many characters each search reads."""
+
+    def __init__(self, pattern: "re.Pattern[str]") -> None:
+        self.pattern = pattern
+        self.longest = 0
+        self.calls = 0
+
+    def search(
+        self, string: str, pos: int = 0, endpos: int = sys.maxsize
+    ) -> "Optional[re.Match[str]]":
+        self.calls += 1
+        self.longest = max(self.longest, min(endpos, len(string)) - pos)
+        return self.pattern.search(string, pos, endpos)
+
+
+CONTEXT_PATTERNS = ["_CLASS_ATTRIBUTE", "_WORD_ATTRIBUTE", "_CLASS_LIST_CALL"]
+
+
+def spy_on_context(monkeypatch: pytest.MonkeyPatch) -> List[SearchSpy]:
+    spies = [SearchSpy(getattr(assess_example, name)) for name in CONTEXT_PATTERNS]
+    for name, spy in zip(CONTEXT_PATTERNS, spies):
+        monkeypatch.setattr(assess_example, name, spy)
+    return spies
+
+
+def test_a_long_one_line_file_reads_a_bounded_context_per_literal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # About 200 KB on one line, like a minified data file: each literal looks
+    # back a bounded number of characters, not the whole line before it.
+    line = 'var e={"a_b":"x-y",' * 10000 + 'label:"Save your changes"};\n'
+    spies = spy_on_context(monkeypatch)
+    result = code_example(tmp_path, "src/emojis.js", line)
+    assert result is not None
+    assert result["text"] == "Save your changes"
+    assert all(spy.calls > 20000 for spy in spies)
+    assert max(spy.longest for spy in spies) <= 256
+
+
+def test_the_attribute_before_a_literal_still_counts_at_the_end_of_a_long_line(
+    tmp_path: Path,
+) -> None:
+    line = (
+        '"x-y",' * 30000 + '<a href="Read more here">x</a>; t = "Save your changes";\n'
+    )
+    result = code_example(tmp_path, "src/x.js", line)
+    assert result is not None
+    assert result["text"] == "Save your changes"
+
+
+def test_a_class_list_call_with_long_earlier_arguments_is_still_skipped(
+    tmp_path: Path,
+) -> None:
+    earlier = ", ".join(f'"is-state-{n}"' for n in range(12))
+    text = (
+        f'el.classList.add({earlier}, "Read more here");\nconst z = "Zzz later on";\n'
+    )
+    result = code_example(tmp_path, "src/x.js", text)
+    assert result is not None
+    assert result["line"] == 2
+
+
+def test_every_triple_quoted_part_of_a_long_line_is_blanked() -> None:
+    line = '"""a""" ' * 25000 + '"Save your changes"'
+    masked, quote = assess_example._mask_triple_quoted(line, None)
+    assert quote is None
+    assert len(masked) == len(line)
+    assert masked.strip() == '"Save your changes"'

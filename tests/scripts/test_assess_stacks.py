@@ -451,6 +451,86 @@ def test_gradle_settings_with_several_includes_is_a_workspace(tmp_path: Path) ->
     assert "monorepo" in result["flags"]
 
 
+@pytest.mark.parametrize(
+    ("settings", "root"),
+    [
+        (
+            "settings.gradle",
+            "plugins {\n    id 'com.android.application' version '8.2.0' apply false\n"
+            "    id 'com.android.library' version '8.2.0' apply false\n}\n",
+        ),
+        (
+            "settings.gradle.kts",
+            'plugins {\n    id("com.android.application") version "8.2.0" apply false\n}\n',
+        ),
+        (
+            "settings.gradle.kts",
+            'plugins {\n    id("com.android.application").version("8.2.0").apply(false)\n}\n',
+        ),
+    ],
+    ids=["groovy", "kotlin", "kotlin-call"],
+)
+def test_android_plugin_declared_with_apply_false_is_not_an_app(
+    tmp_path: Path, settings: str, root: str
+) -> None:
+    build = "build.gradle.kts" if settings.endswith(".kts") else "build.gradle"
+    files: Dict[str, Content] = {
+        settings: "include ':app'\n"
+        if build == "build.gradle"
+        else 'include(":app")\n',
+        build: root,
+        "app/" + build: ANDROID_GRADLE,
+        "app/src/main/AndroidManifest.xml": MANIFEST,
+        "app/src/main/res/values/strings.xml": "<resources/>",
+    }
+    result, apps = detect(tmp_path, files)
+    assert sorted(apps) == ["app"]
+    assert "monorepo" not in result["flags"]
+
+
+def test_root_android_plugin_applied_next_to_an_apply_false_one_is_an_app(
+    tmp_path: Path,
+) -> None:
+    files: Dict[str, Content] = {
+        "settings.gradle": "include ':app'\n",
+        "build.gradle": "plugins {\n"
+        "    id 'com.android.library' version '8.2.0' apply false\n"
+        "    id 'com.android.application'\n}\n",
+        "app/build.gradle": ANDROID_GRADLE,
+        "app/src/main/AndroidManifest.xml": MANIFEST,
+        "app/src/main/res/values/strings.xml": "<resources/>",
+    }
+    _, apps = detect(tmp_path, files)
+    assert sorted(apps) == ["app", "root"]
+
+
+def test_nested_workspace_patterns_with_a_dot_slash_find_their_members(
+    tmp_path: Path,
+) -> None:
+    files: Dict[str, Content] = {
+        "frontend/package.json": pkg(None, workspaces=["./packages/*", "././libs/*"]),
+        "frontend/packages/web/package.json": pkg({"react": "18"}),
+        "frontend/libs/ui/package.json": pkg({"vue": "3"}),
+    }
+    result, apps = detect(tmp_path, files)
+    assert sorted(apps) == ["ui", "web"]
+    assert apps["web"]["path"] == "frontend/packages/web"
+    assert "monorepo" in result["flags"]
+
+
+def test_nested_pnpm_workspace_with_a_dot_slash_finds_its_members(
+    tmp_path: Path,
+) -> None:
+    files: Dict[str, Content] = {
+        "frontend/package.json": pkg(None),
+        "frontend/pnpm-workspace.yaml": "packages:\n  - './packages/*'\n",
+        "frontend/packages/web/package.json": pkg({"react": "18"}),
+        "frontend/packages/api/package.json": pkg({"express": "4"}),
+    }
+    _, apps = detect(tmp_path, files)
+    assert sorted(apps) == ["api", "web"]
+
+
 def test_workspace_with_no_member_keeps_its_root(tmp_path: Path) -> None:
     files: Dict[str, Content] = {
         "package.json": pkg({"react": "18"}, workspaces=["packages/*"]),
@@ -614,6 +694,29 @@ def test_a_name_that_is_no_language_code_is_not_a_signal(
     tmp_path: Path, locale_file: str
 ) -> None:
     assert nested_with(tmp_path, locale_file) == ["root"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "fr.json",
+        "messages.pt-BR.json",
+        "messages_pt_BR.yml",
+        "fr_XX.json",
+        "zh_Hans.json",
+        "strings_en.po",
+        "es-419.json",
+        "main.json",
+        "my-app.json",
+        "no-test.json",
+    ],
+)
+def test_a_file_name_signal_agrees_with_the_locale_file_language(name: str) -> None:
+    import assess_locales
+
+    assert assess_locales.name_language is assess_stacks.name_language
+    has_language = assess_locales.language_of(name) is not None
+    assert assess_stacks._has_language_name(name) is has_language
 
 
 def test_match_language_is_exact_first_then_unique_and_blind() -> None:

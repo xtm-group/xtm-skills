@@ -154,6 +154,8 @@ _ANDROID_VALUES = re.compile(
 )
 _RAILS_LOCALES = re.compile(r"(?:^|/)config/locales/.+\.ya?ml$")
 _ANDROID_PLUGIN = re.compile(r"com\.android\.(?:application|library)")
+_PLUGIN_END = re.compile(r"[;}\n]|\b(?:id|alias)\b")
+_APPLY_FALSE = re.compile(r"\bapply\s*\(?\s*false\b")
 _REQUIREMENT_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
 _URL_START = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://|(?:git|hg|svn|bzr)\+)")
 _SECTION = re.compile(r"^\[\[?([^\]]+)\]\]?")
@@ -176,6 +178,7 @@ _GEM = re.compile(r"""^\s*gem\s+["']([^"']+)["']""")
 # What may follow a language in a name such as `pt-br`, `zh_Hans` or `es-419`: a region
 # (two letters in any case, or three digits) or a script (capitalised, like `Latn`).
 REGION_OR_SCRIPT = re.compile(r"[A-Za-z]{2}|[0-9]{3}|[A-Z][a-z]{3}")
+_NAME_PARTS = re.compile(r"[-_]")
 
 Deps = Dict[str, Dict[str, str]]
 
@@ -364,6 +367,20 @@ def _pnpm_packages(text: str) -> List[str]:
     return _cap_patterns(patterns)
 
 
+def _applies_android(text: str) -> bool:
+    """Whether a Gradle build file applies an Android plugin.
+
+    A declaration with `apply false` (a root build that only pins the plugin
+    version for its modules) does not count.
+    """
+    for match in _ANDROID_PLUGIN.finditer(text):
+        end = _PLUGIN_END.search(text, match.end())
+        rest = text[match.end() : end.start() if end else len(text)]
+        if not _APPLY_FALSE.search(rest):
+            return True
+    return False
+
+
 def _gradle_includes(text: str) -> List[str]:
     names: List[str] = []
     joined: List[str] = []
@@ -396,12 +413,17 @@ def _cap_patterns(patterns: List[str]) -> List[str]:
     return [p for p in patterns[:MAX_PATTERNS] if len(p) <= MAX_PATTERN_LENGTH]
 
 
-def _glob(pattern: str) -> List[str]:
-    """The path segments of a workspace pattern."""
+def _relative(pattern: str) -> str:
+    """A workspace pattern without surrounding spaces or leading `./`."""
     text = pattern.strip()
     while text.startswith("./"):
         text = text[2:]
-    return text.strip("/").split("/")
+    return text
+
+
+def _glob(pattern: str) -> List[str]:
+    """The path segments of a workspace pattern."""
+    return _relative(pattern).strip("/").split("/")
 
 
 def _segment_match(pattern: str, text: str) -> bool:
@@ -587,7 +609,7 @@ def _scan(repo: Union[str, "os.PathLike[str]"], paths: List[str]) -> Dict[str, _
                 current.signals.add("django-manage")
         elif base in ("build.gradle", "build.gradle.kts"):
             text = _read(repo, path)
-            if text is not None and _ANDROID_PLUGIN.search(text):
+            if text is not None and _applies_android(text):
                 group(folder).signals.add("android")
         elif base in ("settings.gradle", "settings.gradle.kts"):
             text = _read(repo, path)
@@ -636,8 +658,9 @@ def _scan(repo: Union[str, "os.PathLike[str]"], paths: List[str]) -> Dict[str, _
     for folder, patterns in workspaces.items():
         if folder in groups:
             groups[folder].workspace = True
+            relative = [_relative(p) for p in patterns]
             groups[folder].members = [
-                _join(folder, p) for p in patterns if p and not p.startswith("!")
+                _join(folder, p) for p in relative if p and not p.startswith("!")
             ]
     return groups
 
@@ -690,16 +713,33 @@ def match_language(name: str) -> Optional[str]:
     return found[0] if len(found) == 1 else None
 
 
-def _is_language_name(text: str) -> bool:
-    """Whether a name segment is a language code, or a language plus region or script."""
-    if match_language(text) is not None:
-        return True
-    parts = re.split(r"[-_]", text)
-    return (
-        len(parts) > 1
-        and match_language(parts[0]) is not None
-        and all(REGION_OR_SCRIPT.fullmatch(part) for part in parts[1:])
-    )
+def split_language(name: str) -> Optional[str]:
+    """The language of a name split into language plus region or script, or None.
+
+    Only the language part is looked up; the region or script must have the shape
+    of one (`fr-CA`, `sr-Latn`, `es-419`) but is not checked against the list.
+    """
+    parts = _NAME_PARTS.split(name)
+    if len(parts) > 1 and all(REGION_OR_SCRIPT.fullmatch(part) for part in parts[1:]):
+        return match_language(parts[0])
+    return None
+
+
+def name_language(name: str) -> Optional[str]:
+    """The list code a name stands for, whole first, else split; None when none.
+
+    Whole means the name matches a listed code exactly, or with `-` and `_` equal
+    and case ignored when exactly one code fits. The result is always a listed code.
+    """
+    return match_language(name) or split_language(name)
+
+
+def stem_segments(stem: str, delimiters: str, whole: bool = True) -> List[str]:
+    """A file stem and its `.<lang>` / `_<lang>` suffixes, longest first."""
+    starts = [i + 1 for i, char in enumerate(stem) if char in delimiters]
+    if whole:
+        starts.insert(0, 0)
+    return [stem[start:] for start in starts if stem[start:]]
 
 
 def _has_language_name(base: str) -> bool:
@@ -707,8 +747,7 @@ def _has_language_name(base: str) -> bool:
     stem, ext = os.path.splitext(base)
     if ext.lower() not in LOCALE_EXTENSIONS:
         return False
-    starts = [0] + [i + 1 for i, char in enumerate(stem) if char in "._"]
-    return any(_is_language_name(stem[start:]) for start in starts if stem[start:])
+    return any(name_language(segment) for segment in stem_segments(stem, "._"))
 
 
 def _is_signal_file(rel: str) -> bool:

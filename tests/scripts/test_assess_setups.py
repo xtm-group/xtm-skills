@@ -1083,6 +1083,14 @@ def test_a_vite_app_with_its_token_in_env_is_unknown_and_env_is_never_opened(
     assert secret not in json.dumps(result)
 
 
+def test_a_config_whose_name_starts_with_env_is_never_read(tmp_path: Path) -> None:
+    write_files(tmp_path, {".env-prod.yml": GITAPP, ".envrc.yml": GITAPP})
+    for rel in (".env-prod.yml", ".envrc.yml"):
+        assert assess_setups._read_checked(tmp_path, rel) == (None, "unsafe-path")
+    found = assess_setups.find_setups(tmp_path, [".env-prod.yml", ".envrc.yml"], [], {})
+    assert found["setups"] == []
+
+
 # -- Native: Django, Android, iOS ---------------------------------------------
 
 
@@ -1291,6 +1299,81 @@ def test_another_transifex_android_package_is_not_a_native_setup(
         "dependencies { implementation 'com.transifex.other:lib:1.0' }\n"
     )
     assert run(tmp_path, {"app/build.gradle": gradle})["setups"] == []
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        'txnative = { module = "com.transifex.txnative:txnative", version = "1.0" }',
+        'txnative = { group = "com.transifex.txnative", name = "txnative" }',
+    ],
+    ids=["module", "group"],
+)
+def test_the_android_library_in_the_root_version_catalog_is_a_setup_of_the_apps(
+    tmp_path: Path, entry: str
+) -> None:
+    android = "plugins { id 'com.android.application' }\n"
+    tree = {
+        "settings.gradle": "include ':app', ':wear'\n",
+        "build.gradle": "buildscript {}\n",
+        "gradle/libs.versions.toml": f"[libraries]\n{entry}\n",
+        "app/build.gradle": android + "dependencies { implementation libs.txnative }\n",
+        "wear/build.gradle": android,
+    }
+    found = of_kind(run(tmp_path, tree), "native")
+    assert [(s["app"], s["file"], s["reason"]) for s in found] == [
+        ("app", "gradle/libs.versions.toml", "android"),
+        ("wear", "gradle/libs.versions.toml", "android"),
+    ]
+
+
+def test_the_version_catalog_of_a_gradle_build_reaches_only_its_android_apps(
+    tmp_path: Path,
+) -> None:
+    catalog = '[libraries]\ntx = "com.transifex.txnative:txnative:1.0"\n'
+    tree = {
+        "web/package.json": pkg({"react": "18"}),
+        "web/src/main.jsx": "x",
+        "mobile/settings.gradle": "include ':app'\n",
+        "mobile/gradle/libs.versions.toml": catalog,
+        "mobile/app/build.gradle": "plugins { id 'com.android.application' }\n",
+        "other/gradle/libs.versions.toml": catalog,
+        "other/app/build.gradle": "plugins { id 'com.android.application' }\n",
+    }
+    found = of_kind(run(tmp_path, tree), "native")
+    assert sorted((s["app"], s["file"]) for s in found) == [
+        ("app", "mobile/gradle/libs.versions.toml"),
+        ("app-2", "other/gradle/libs.versions.toml"),
+    ]
+
+
+def test_a_version_catalog_with_no_android_app_under_it_goes_to_its_owner(
+    tmp_path: Path,
+) -> None:
+    tree = {
+        "package.json": pkg({"react-native": "0.74"}),
+        "android/settings.gradle": "include ':app'\n",
+        "android/gradle/libs.versions.toml": (
+            '[libraries]\n# old = "x"\ntx = "com.transifex.txnative:txnative:1"\n'
+        ),
+        "android/app/build.gradle": "plugins { id 'com.android.application' }\n",
+    }
+    found = of_kind(run(tmp_path, tree), "native")
+    assert [(s["app"], s["file"]) for s in found] == [
+        ("root", "android/gradle/libs.versions.toml")
+    ]
+
+
+def test_a_version_catalog_elsewhere_or_commented_is_not_a_setup(
+    tmp_path: Path,
+) -> None:
+    android = "plugins { id 'com.android.application' }\n"
+    tree = {
+        "app/build.gradle": android,
+        "libs.versions.toml": 'tx = "com.transifex.txnative:txnative:1"\n',
+        "gradle/libs.versions.toml": '# tx = "com.transifex.txnative:txnative:1"\n',
+    }
+    assert of_kind(run(tmp_path, tree), "native") == []
 
 
 def test_the_android_library_in_another_file_name_is_not_read(tmp_path: Path) -> None:
@@ -1644,6 +1727,72 @@ def test_colon_delimiter_is_accepted(tmp_path: Path) -> None:
     assert found[0]["type"] == "KEYVALUEJSON"
     assert found[0]["lang_map"] == {"pt_PT": "pt-pt"}
     assert found[0]["config_error"] is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "l/<lang>.json ; note",
+        "l/<lang>.json;note",
+        "l/<lang>.json # note",
+        "l/<lang>.json#note",
+        '"l/<lang>.json"',
+        "'l/<lang>.json'",
+        '"l/<lang>.json" ; note',
+    ],
+)
+def test_an_inline_comment_ends_a_value_and_one_pair_of_quotes_is_removed(
+    tmp_path: Path, value: str
+) -> None:
+    config = f"[o:a:p:b:r:c]\nfile_filter = {value}\nsource_file = {value}\n"
+    found = sections(declared(tmp_path, {".tx/config": config}))
+    assert found[0]["file_filter"] == "l/<lang>.json"
+    assert found[0]["source_file"] == "l/<lang>.json"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("\"l/en.json'", "\"l/en.json'"),
+        ('"l/en.json', '"l/en.json'),
+        ("'a'b'", "'a'b'"),
+        ('""', ""),
+        ('"a#b"', '"a'),
+    ],
+    ids=["mismatched", "one-quote", "three-quotes", "empty", "comment-first"],
+)
+def test_quotes_are_removed_only_as_one_matching_pair(
+    tmp_path: Path, value: str, expected: str
+) -> None:
+    config = f"[o:a:p:b:r:c]\nsource_file = {value}\n"
+    found = sections(declared(tmp_path, {".tx/config": config}))
+    assert found[0]["source_file"] == expected
+
+
+def test_comments_and_quotes_are_cleaned_in_every_option(tmp_path: Path) -> None:
+    config = (
+        "[main]\n"
+        'lang_map = "pt_BR: pt-br"\n'
+        "\n"
+        "[o:a:p:b:r:c]\n"
+        "file_filter = x/<lang>.json\n"
+        "lang_map = de: de-x # was: de: de, fr: fr\n"
+        "source_lang = 'en' ; the source\n"
+        "type = KEYVALUEJSON;\n"
+        'trans.fr = "x/fr-FR.json"\n'
+        'trans.it = ""\n'
+        "bare\n"
+    )
+    tree = {".tx/config": config}
+    write_files(tmp_path, tree)
+    found = assess_setups.find_setups(tmp_path, [".tx/config"], [], {})
+    assert found["setups"][0]["settings"] == {}
+    (section,) = sections(assess_setups.declared_sources(tmp_path, found["setups"]))
+    assert section["lang_map"] == {"pt_BR": "pt-br", "de": "de-x"}
+    assert section["source_lang"] == "en"
+    assert section["type"] == "KEYVALUEJSON"
+    assert section["overrides"] == {"fr": "x/fr-FR.json"}
+    assert section["config_error"] is None
 
 
 def test_lang_map_section_overrides_main(tmp_path: Path) -> None:
@@ -2266,3 +2415,62 @@ def test_a_code_in_main_and_in_a_section_follows_the_section_rule(
     (section,) = sections(assess_setups.declared_sources(tmp_path, found["setups"]))
     assert section["lang_map"] == {"pt_BR": "section"}
     assert section["config_error"] is None
+
+
+# -- example and test configs -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [*assess_files.TEST_FOLDERS, "examples", "example", "samples", "sample", "docs"],
+)
+def test_a_config_in_an_example_or_test_folder_is_not_a_setup(
+    tmp_path: Path, folder: str
+) -> None:
+    tree = {
+        f"{folder}/.tx/config": TX_NEW,
+        f"src/{folder}/deep/transifex.yml": GITAPP,
+    }
+    write_files(tmp_path, tree)
+    found = assess_setups.find_setups(tmp_path, sorted(tree), [], {})
+    assert found["setups"] == []
+    assert found["flags"] == []
+
+
+def test_example_configs_are_ignored_and_real_ones_still_count(
+    tmp_path: Path,
+) -> None:
+    tree = {
+        "examples/exampleconf/.tx/config": TX_NEW,
+        "tests/fixtures/.tx/config": TX_NEW,
+        "docs/transifex.yml": GITAPP,
+        ".tx/config": TX_NEW,
+        "apps/web/.tx/config": TX_NEW,
+        "apps/example-app/transifex.yml": GITAPP,
+        "sample.yml": GITAPP,
+    }
+    write_files(tmp_path, tree)
+    found = assess_setups.find_setups(tmp_path, sorted(tree), [], {})
+    assert [s["file"] for s in found["setups"]] == [
+        ".tx/config",
+        "apps/web/.tx/config",
+        "apps/example-app/transifex.yml",
+        "sample.yml",
+    ]
+    declared = assess_setups.declared_sources(tmp_path, found["setups"])
+    assert [c["file"] for c in declared["configs"]] == [
+        ".tx/config",
+        "apps/web/.tx/config",
+        "apps/example-app/transifex.yml",
+        "sample.yml",
+    ]
+
+
+def test_declared_sources_skips_an_example_config_it_is_given(tmp_path: Path) -> None:
+    tree = {"examples/.tx/config": TX_NEW, "docs/transifex.yml": GITAPP}
+    write_files(tmp_path, tree)
+    setups = [
+        {"kind": "file-based", "file": "examples/.tx/config"},
+        {"kind": "gitapp", "file": "docs/transifex.yml"},
+    ]
+    assert assess_setups.declared_sources(tmp_path, setups) == {"configs": []}

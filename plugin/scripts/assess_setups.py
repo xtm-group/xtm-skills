@@ -2,8 +2,9 @@
 
 `find_setups` reads, from the in-scope files of a repo, every `.tx/config`, every
 GitApp config (found by content, under any name) and every Native SDK in use, and
-lists the project each names. It also lists the configs of other localization
-platforms. It reads files as text, through `textfile`, and changes nothing.
+lists the project each names. Configs in test, example, sample and docs folders
+are skipped. It also lists the configs of other localization platforms. It reads
+files as text, through `textfile`, and changes nothing.
 
 The GitApp content check lives here and nowhere else: `is_gitapp_config` for a
 parsed YAML root and `is_gitapp_text` for a text the YAML reader cannot read.
@@ -40,6 +41,8 @@ NATIVE_DJANGO_APP = "transifex.native.django"
 NATIVE_ANDROID_LIBRARY = "com.transifex.txnative"
 NATIVE_IOS_LIBRARIES = ("transifex-swift", "TransifexNative")
 GRADLE_FILES = ("build.gradle", "build.gradle.kts")
+# The version catalog of a Gradle build, in the `gradle/` folder of its root.
+VERSION_CATALOG = "gradle/libs.versions.toml"
 IOS_FILES = ("Package.swift", "Package.resolved", "Podfile", "Podfile.lock")
 TOKEN_FILES = ("transifex-token.js", "transifex-token.ts")
 OTHER_PLATFORMS = {
@@ -47,6 +50,9 @@ OTHER_PLATFORMS = {
     "crowdin.yaml": "crowdin",
     ".phrase.yml": "phrase",
 }
+# Folders whose `.tx/config` and GitApp configs are examples, not the repo's setup:
+# these and the test folders of `assess_files`.
+EXAMPLE_FOLDERS = ("examples", "example", "samples", "sample", "docs")
 
 _GITAPP_FILTERS = re.compile(r"^\s*(filters):\s*$", re.MULTILINE)
 _NEW_STYLE = re.compile(r"o:([^:]+):p:([^:]+):r:(.+)")
@@ -54,6 +60,7 @@ _LEGACY = re.compile(r"([^.]+)\.(.+)")
 _SECTION_LINE = re.compile(r"\[(.+)\]")
 _TOKEN_LITERAL = re.compile(r"TRANSIFEX_TOKEN\s*(?::\s*\w+\s*)?=\s*([\"'`])(.?)")
 _COMMENT_PREFIXES = ("#", "//")
+_INLINE_COMMENT = re.compile(r"[#;]")
 
 
 # -- the GitApp content check -------------------------------------------------
@@ -119,23 +126,17 @@ def is_gitapp_text(text: str) -> bool:
 # -- reading ------------------------------------------------------------------
 
 
-def _never_read(rel: str) -> bool:
-    """`.env` and `.env.*` files are never opened."""
-    base = rel.rsplit("/", 1)[-1]
-    return base == ".env" or base.startswith(".env.")
-
-
 def _read_checked(
     repo: Union[str, "os.PathLike[str]"], rel: str
 ) -> Tuple[Optional[str], Optional[str]]:
     """The text of the repo file `rel` and why it could not be read.
 
     Returns `(text, None)` or `(None, error)`, where `error` is `too-large` (past
-    `assess_files.MAX_FILE_BYTES`), `undecodable` (not text),
-    `unreadable` (an OS error such as a refused permission), or `unsafe-path` (a path the guard refuses, a link out of the repo, a `.env`
-    file).
+    `assess_files.MAX_FILE_BYTES`), `undecodable` (not text), `unreadable` (an OS
+    error such as a refused permission), or `unsafe-path` (a path the guard
+    refuses, a link out of the repo, a file whose name starts with `.env`).
     """
-    if _never_read(rel):
+    if assess_files.is_env_file(rel):
         return None, "unsafe-path"
     try:
         path = textfile.guard_path(repo, rel, written=False)
@@ -160,6 +161,20 @@ def _read(repo: Union[str, "os.PathLike[str]"], rel: str) -> Optional[str]:
 
 def _base(rel: str) -> str:
     return rel.rsplit("/", 1)[-1]
+
+
+def _is_example(rel: str) -> bool:
+    """Whether a config sits under a test, example, sample or docs folder."""
+    folders = rel.split("/")[:-1]
+    return any(
+        name in assess_files.TEST_FOLDERS or name in EXAMPLE_FOLDERS for name in folders
+    )
+
+
+def _is_tx_config(rel: str) -> bool:
+    """Whether `rel` is a `.tx/config` outside every example folder."""
+    named = rel == ".tx/config" or rel.endswith("/.tx/config")
+    return named and not _is_example(rel)
 
 
 def _has_signal(text: str, needles: Iterable[str]) -> bool:
@@ -212,13 +227,43 @@ def _tx_parser() -> configparser.RawConfigParser:
     return parser
 
 
+def _clean_value(value: Optional[str]) -> Optional[str]:
+    """A `.tx/config` value as the Transifex CLI's INI reader reads it.
+
+    An inline comment starts at the first `#` or `;`, with or without a space
+    before it; the rest is trimmed and loses one pair of matching `"` or `'`
+    quotes, when that quote appears nowhere else. That reader also takes values in
+    backticks or triple quotes as written and joins lines that end in a backslash;
+    those are not mirrored here.
+    """
+    if value is None:
+        return None
+    value = _INLINE_COMMENT.split(value, 1)[0].strip()
+    if (
+        len(value) >= 2
+        and value[0] in "\"'"
+        and value[-1] == value[0]
+        and value.count(value[0]) == 2
+    ):
+        value = value[1:-1]
+    return value
+
+
 def _parse_tx_config(text: str) -> Optional[configparser.RawConfigParser]:
-    """The parsed `.tx/config` text, or None when `configparser` cannot read it."""
+    """The parsed `.tx/config` text, or None when `configparser` cannot read it.
+
+    Every value is cleaned by `_clean_value`.
+    """
     parser = _tx_parser()
     try:
         parser.read_string(text)
     except configparser.Error:
         return None
+    for key, value in parser.defaults().items():
+        parser.set(parser.default_section, key, _clean_value(value))
+    for name in parser.sections():
+        for key, value in parser.items(name):
+            parser.set(name, key, _clean_value(value))
     return parser
 
 
@@ -311,7 +356,7 @@ def _tx_config_setups(
 ) -> List[Dict[str, Any]]:
     found: List[Dict[str, Any]] = []
     for rel in paths:
-        if rel != ".tx/config" and not rel.endswith("/.tx/config"):
+        if not _is_tx_config(rel):
             continue
         projects, line, error = _read_tx_config(repo, rel)
         settings = {"config_error": error} if error is not None else None
@@ -421,6 +466,8 @@ def _gitapp_setups(
     found: List[Dict[str, Any]] = []
     for rel in paths:
         if os.path.splitext(rel)[1].lower() not in (".yml", ".yaml"):
+            continue
+        if _is_example(rel):
             continue
         text = _read(repo, rel)
         if text is None:
@@ -575,14 +622,16 @@ def declared_sources(
     holds no complete list; filters beside it are not used.
 
     Values are never resolved to a language list. A `.tx/config` that cannot be
-    read or parsed, and a GitApp config the YAML reader cannot read, declare
-    nothing; other kinds of setup are skipped.
+    read or parsed, a GitApp config the YAML reader cannot read and a config in
+    an example or test folder declare nothing; other kinds of setup are skipped.
     """
     configs: List[Dict[str, Any]] = []
     for setup in setups:
         file = setup["file"]
+        if _is_example(file):
+            continue
         if setup["kind"] == "file-based":
-            if file != ".tx/config" and not file.endswith("/.tx/config"):
+            if not _is_tx_config(file):
                 continue
             text, _error = _read_checked(repo, file)
             parser = _parse_tx_config(text) if text is not None else None
@@ -648,11 +697,41 @@ def _is_settings_file(rel: str) -> bool:
     )
 
 
+def _catalogs(
+    paths: List[str], apps: List[Dict[str, Any]], owner: Dict[str, str]
+) -> Dict[str, List[str]]:
+    """The Gradle version catalogs each app reads: `{app id: catalog paths}`.
+
+    A catalog serves the Gradle build of the folder that holds its `gradle/`
+    folder, so it goes to every Android app in that folder; with none there, to the
+    app that holds the catalog file, as a `build.gradle` would.
+    """
+    found: Dict[str, List[str]] = {}
+    for rel in paths:
+        if rel != VERSION_CATALOG and not rel.endswith("/" + VERSION_CATALOG):
+            continue
+        build = rel[: -len(VERSION_CATALOG)].rstrip("/")
+        readers = [
+            app["id"]
+            for app in apps
+            if "android" in app.get("stacks", [])
+            and (
+                not build or app["path"] == build or app["path"].startswith(build + "/")
+            )
+        ]
+        if not readers and rel in owner:
+            readers = [owner[rel]]
+        for app_id in readers:
+            found.setdefault(app_id, []).append(rel)
+    return found
+
+
 def _native_setups(
     repo: Union[str, "os.PathLike[str]"],
     app: Dict[str, Any],
     files: List[str],
     dependencies: Dict[str, str],
+    catalogs: List[str],
 ) -> List[Dict[str, Any]]:
     app_id = app["id"]
     found: List[Dict[str, Any]] = []
@@ -693,7 +772,7 @@ def _native_setups(
             )
         )
 
-    gradle = [rel for rel in files if _base(rel) in GRADLE_FILES]
+    gradle = [rel for rel in files if _base(rel) in GRADLE_FILES] + catalogs
     android = _first_with_signal(repo, gradle, (NATIVE_ANDROID_LIBRARY,))
     if android is not None:
         found.append(
@@ -732,10 +811,13 @@ def find_setups(
     fit, and adds `settings.sdk` (`javascript` or `django`, the names of the fit
     check; Android and iOS setups have none). A JavaScript one adds
     `settings.public_token` (`present`, `absent` or `unknown`, never the value).
-    A `.tx/config` that cannot be read or parsed is still a file-based setup with
-    no projects and `settings.config_error` (`parse-error`, `too-large`,
-    `undecodable`, `unreadable` or `unsafe-path`), so nothing writes over it. `other_platforms` holds `{"platform",
-    "file"}`. `flags` may hold `both-tx-config-and-gitapp`,
+    An Android one may name the Gradle version catalog of the build the app is in,
+    which the app need not hold. A `.tx/config` or GitApp config in a test,
+    example, sample or docs folder is not a setup. A `.tx/config` that cannot be
+    read or parsed is still a file-based setup with no projects and
+    `settings.config_error` (`parse-error`, `too-large`, `undecodable`,
+    `unreadable` or `unsafe-path`), so nothing writes over it. `other_platforms`
+    holds `{"platform", "file"}`. `flags` may hold `both-tx-config-and-gitapp`,
     `unsupported-existing-setup` and `other-platform-config`. `pr_branch_names`
     are the `pr_branch_name` settings of the GitApp configs, for
     `assess_gitinfo.read_git`.
@@ -747,10 +829,17 @@ def find_setups(
 
     file_based = _tx_config_setups(repo, paths, owner)
     gitapp = _gitapp_setups(repo, paths, owner)
+    catalogs = _catalogs(paths, app_list, owner)
     native: List[Dict[str, Any]] = []
     for app in app_list:
         native.extend(
-            _native_setups(repo, app, owned[app["id"]], dependencies.get(app["id"], {}))
+            _native_setups(
+                repo,
+                app,
+                owned[app["id"]],
+                dependencies.get(app["id"], {}),
+                catalogs.get(app["id"], []),
+            )
         )
 
     other = [

@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Mapping
 import assess_files
 import pytest
 import textfile
-from assess_helpers import Content, git_available, init_repo, write_files
+from assess_helpers import Content, git_available, init_repo, run_git, write_files
 
 GIT_ARGS = [
     "-c",
@@ -25,6 +25,15 @@ GIT_ARGS = [
     "--exclude-standard",
 ]
 MB = 1024 * 1024
+
+
+@pytest.fixture(autouse=True)
+def empty_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give git an empty home, so a global ignore file cannot change a listing."""
+    home = tmp_path / "home"
+    home.mkdir()
+    for name in ("HOME", "XDG_CONFIG_HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
 
 
 @pytest.fixture(params=["git", "walk"])
@@ -254,6 +263,7 @@ def test_walk_when_the_call_exits_non_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = write_files(tmp_path / "repo", TREE)
+    (root / ".git").mkdir()
     calls: List[Any] = []
 
     def failing(*args: Any, **kwargs: Any) -> Any:
@@ -271,6 +281,7 @@ def test_walk_when_the_call_times_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = write_files(tmp_path / "repo", TREE)
+    (root / ".git").mkdir()
     calls: List[Any] = []
 
     def slow(*args: Any, **kwargs: Any) -> Any:
@@ -292,6 +303,48 @@ def test_the_walk_applies_no_gitignore_rule(tmp_path: Path) -> None:
     out = assess_files.list_files(root)
     assert out["mode"] == "walk"
     assert "local-data/a.json" in out["files"]
+
+
+def test_a_folder_without_git_inside_a_repo_that_ignores_it_is_walked(
+    tmp_path: Path,
+) -> None:
+    if not git_available():
+        pytest.skip("git is not installed")
+    parent = init_repo(tmp_path / "parent", {".gitignore": "child/\n", "a.js": "a\n"})
+    child = write_files(parent / "child", {"src/app.js": "a\n"})
+    out = assess_files.list_files(child)
+    assert out["mode"] == "walk"
+    assert out["files"] == ["src/app.js"]
+
+
+def test_a_subfolder_of_a_repo_is_walked(tmp_path: Path) -> None:
+    if not git_available():
+        pytest.skip("git is not installed")
+    root = init_repo(
+        tmp_path / "repo",
+        {
+            "sub/app.js": "a\n",
+            "sub/.gitignore": "local/\n",
+            "sub/local/a.json": "{}\n",
+        },
+    )
+    out = assess_files.list_files(root / "sub")
+    assert out["mode"] == "walk"
+    assert out["files"] == [".gitignore", "app.js", "local/a.json"]
+
+
+def test_a_worktree_whose_git_entry_is_a_file_is_listed_through_git(
+    tmp_path: Path,
+) -> None:
+    if not git_available():
+        pytest.skip("git is not installed")
+    root = init_repo(tmp_path / "repo", {"a.js": "a\n"}, commit=True)
+    tree = tmp_path / "tree"
+    run_git(root, "worktree", "add", "-q", str(tree))
+    assert (tree / ".git").is_file()
+    out = assess_files.list_files(tree)
+    assert out["mode"] == "git"
+    assert out["files"] == ["a.js"]
 
 
 # the walk-skip folders
@@ -356,6 +409,59 @@ def test_a_skipped_generated_folder_is_one_entry_and_an_excluded_one_is_dropped(
     assert all(item["reason"] == "build-dir" for item in folders.values())
     assert len(out["generated_excluded"]) == len(folders)
     assert out["skipped"] == []
+
+
+def test_the_walk_never_enters_an_excluded_folder(
+    tmp_path: Path, scanned: List[str]
+) -> None:
+    tree: Dict[str, Content] = {"src/app.js": "a\n"}
+    for name in assess_files.EXCLUDED_FOLDERS:
+        tree[f"{name}/x/a.json"] = '{"a": "b"}\n'
+        tree[f"src/{name}/a.json"] = '{"a": "b"}\n'
+    root = write_files(tmp_path / "plain", tree)
+    out = assess_files.list_files(root)
+    assert out["mode"] == "walk"
+    assert out["files"] == ["src/app.js"]
+    assert scanned
+    for folder in scanned:
+        parts = _relative(root, folder)
+        assert not set(parts) & set(assess_files.EXCLUDED_FOLDERS), parts
+
+
+def test_links_and_unreadable_folders_under_an_excluded_folder_are_dropped(
+    tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = write_files(
+        tmp_path / "r",
+        {
+            "src/app.js": "a\n",
+            ".idea/real/a.xml": "<a/>\n",
+            ".idea/locked/b.xml": "<b/>\n",
+            "coverage/real/a.json": "{}\n",
+            "coverage/locked/b.json": "{}\n",
+        },
+    )
+    try:
+        for name in (".idea", "coverage"):
+            os.symlink("real", root / name / "linked", target_is_directory=True)
+            os.symlink("real/a.json", root / name / "alias.json")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks cannot be created here")
+    if mode == "git":
+        init_repo(root)
+    real_scandir = os.scandir
+
+    def scandir(path: Any = ".") -> Any:
+        if os.path.basename(os.fspath(path)) == "locked":
+            raise PermissionError(13, "denied", os.fspath(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    out = assess_files.list_files(root)
+    assert out["mode"] == mode
+    assert out["files"] == ["src/app.js"]
+    assert out["skipped"] == []
+    assert out["generated_excluded"] == []
 
 
 def test_a_build_folder_at_the_root_is_one_folder_entry_in_the_walk_and_files_in_git(
@@ -559,31 +665,50 @@ def test_android_resources_are_not_a_build_folder(tmp_path: Path, mode: str) -> 
     assert out["generated_excluded"] == []
 
 
-def test_env_files_are_listed_and_never_opened(
+ENV_FILES = (
+    ".env",
+    ".env.local",
+    "config/.env.production",
+    ".envrc",
+    ".env-local",
+    ".env_production",
+    ".environment.json",
+)
+
+
+def test_env_files_are_skipped_and_never_opened(
     tmp_path: Path, mode: str, opened: List[str]
 ) -> None:
-    root = _prepare(
-        tmp_path / "r",
-        {
-            ".env": "A=1\n",
-            ".env.local": "A=1\n",
-            "config/.env.production": "A=1\n",
-            ".envrc": "export A=1\n",
-            "src/app.js": "a\n",
-        },
-        mode,
-    )
+    tree: Dict[str, Content] = {name: "A=1\n" for name in ENV_FILES}
+    tree["src/app.js"] = "a\n"
+    root = _prepare(tmp_path / "r", tree, mode)
     opened.clear()
     out = assess_files.list_files(root)
-    assert _entries(out, "skipped").keys() == {
-        ".env",
-        ".env.local",
-        "config/.env.production",
-    }
-    assert {item["reason"] for item in out["skipped"]} == {"env-file"}
-    assert ".envrc" in out["files"]
+    assert out["files"] == ["src/app.js"]
+    assert out["skipped"] == [
+        {"path": name, "reason": "env-file"} for name in sorted(ENV_FILES)
+    ]
     opened_names = [os.path.basename(name) for name in opened]
-    assert not [n for n in opened_names if n == ".env" or n.startswith(".env.")]
+    # the spy must see the in-scope file read, or the next check proves nothing
+    assert "app.js" in opened_names
+    assert not [name for name in opened_names if name.startswith(".env")]
+
+
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        (".env", True),
+        ("a/.envrc", True),
+        (".environment.json", True),
+        ("env.js", False),
+        (".en", False),
+        ("src/.env/app.js", False),
+    ],
+)
+def test_an_env_file_is_one_whose_name_starts_with_dot_env(
+    path: str, expected: bool
+) -> None:
+    assert assess_files.is_env_file(path) is expected
 
 
 def test_a_file_over_2_mb_is_too_large_and_not_read(
@@ -660,6 +785,75 @@ def test_a_file_with_a_byte_order_mark_and_crlf_endings_is_listed(
         mode,
     )
     assert out["files"] == ["a.json", "b.py"]
+
+
+def test_a_name_that_is_not_utf8_is_an_unsafe_path_in_the_walk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Linux hands such names back with surrogate escapes; a fake walk does the same.
+    root = write_files(tmp_path / "plain", {"a.json": "{}\n", "caf\u00e9.json": "{}\n"})
+    base = str(root)
+    bad = "caf\udce9"
+
+    def walk(top: Any, *args: Any, **kwargs: Any) -> Any:
+        assert os.fspath(top) == base
+        yield base, [bad, "build"], ["a.json", "b\udcff.json", "caf\u00e9.json"]
+        yield os.path.join(base, bad), ["dist"], ["c.json"]
+
+    monkeypatch.setattr(os, "walk", walk)
+    out = assess_files.list_files(root)
+    assert out["mode"] == "walk"
+    assert out["files"] == ["a.json", "caf\u00e9.json"]
+    assert out["generated_excluded"] == [
+        {"path": "build/", "reason": "build-dir", "folder": True}
+    ]
+    assert out["skipped"] == [
+        {"path": "b\ufffd.json", "reason": "unsafe-path"},
+        {"path": "caf\ufffd/c.json", "reason": "unsafe-path"},
+        {"path": "caf\ufffd/dist/", "reason": "unsafe-path", "folder": True},
+    ]
+
+
+def test_a_name_that_is_not_utf8_is_an_unsafe_path_in_git_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = write_files(tmp_path / "repo", {"a.json": "{}\n", "caf\u00e9.json": "{}\n"})
+    (root / ".git").mkdir()
+    monkeypatch.setattr(assess_files, "_find_git", lambda *a, **k: "/usr/bin/git")
+    listing = "a.json\0b\xff.json\0caf\xe9/c.json\0".encode("latin-1")
+    listing += "caf\u00e9.json\0".encode("utf-8")
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        return subprocess.CompletedProcess(args[0], 0, listing, b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    out = assess_files.list_files(root)
+    assert out["mode"] == "git"
+    assert out["files"] == ["a.json", "caf\u00e9.json"]
+    assert out["skipped"] == [
+        {"path": "b\ufffd.json", "reason": "unsafe-path"},
+        {"path": "caf\ufffd/c.json", "reason": "unsafe-path"},
+    ]
+
+
+def test_a_file_name_that_is_not_utf8_on_disk_is_an_unsafe_path(
+    tmp_path: Path, mode: str
+) -> None:
+    root = write_files(tmp_path / "r", {"a.json": "{}\n"})
+    name = b"caf\xe9.json"
+    try:
+        with open(os.path.join(os.fsencode(root), name), "wb") as handle:
+            handle.write(b"{}\n")
+    except (OSError, ValueError):
+        pytest.skip("this file system refuses names that are not UTF-8")
+    if name not in os.listdir(os.fsencode(root)):
+        pytest.skip("this file system rewrites names that are not UTF-8")
+    if mode == "git":
+        init_repo(root)
+    out = assess_files.list_files(root)
+    assert out["mode"] == mode
+    assert out["files"] == ["a.json"]
+    assert out["skipped"] == [{"path": "caf\ufffd.json", "reason": "unsafe-path"}]
 
 
 def test_a_symlink_is_skipped_and_never_followed(tmp_path: Path, mode: str) -> None:
@@ -893,6 +1087,7 @@ def test_a_git_planted_in_the_repo_or_the_cwd_never_runs(
     marker = tmp_path / "ran"
     body = f"#!/bin/sh\ntouch '{marker}'\nexit 0\n"
     repo = write_files(tmp_path / "repo", TREE)
+    (repo / ".git").mkdir()
     cwd = tmp_path / "cwd"
     for folder in (repo, cwd):
         _program(folder, "git", body)
@@ -978,6 +1173,7 @@ def test_the_walk_takes_over_when_no_entry_can_be_resolved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = write_files(tmp_path / "repo", TREE)
+    (root / ".git").mkdir()
     first = tmp_path / "one"
     second = tmp_path / "two"
     _program(first, "git")
@@ -1003,6 +1199,7 @@ def test_the_walk_takes_over_when_the_repo_root_cannot_be_resolved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = write_files(tmp_path / "repo", TREE)
+    (root / ".git").mkdir()
     _program(tmp_path / "bin", "git")
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     monkeypatch.setattr(assess_files, "_git_names", lambda *a, **k: ["git"])
@@ -1022,6 +1219,7 @@ def test_an_unknown_current_folder_does_not_break_the_listing(
 ) -> None:
     root = tmp_path / "repo"
     write_files(root, TREE)
+    (root / ".git").mkdir()
     nowhere = tmp_path / "empty-bin"
     nowhere.mkdir()
     monkeypatch.setenv("PATH", str(nowhere))

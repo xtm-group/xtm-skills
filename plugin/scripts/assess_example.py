@@ -4,7 +4,8 @@ The string comes from a source locale file first. Without one it comes from the
 code: a JSX or HTML text node, or a quoted literal. Either way it is a short
 phrase a person would read: two to eight words, starting with a letter, at most
 80 characters, with no placeholder and no tag. In code, URLs, paths, class
-lists, imports, log calls and directives are skipped.
+lists, imports, log calls, directives, comment lines and triple-quoted strings
+(docstrings) are skipped.
 
 Files are read as data and never executed. Standard library only; no network
 access; nothing is written.
@@ -76,6 +77,16 @@ _SKIPPED_LINE = re.compile(
     """
 )
 _ESCAPED_QUOTE = re.compile(r"""\\(["'])""")
+# A line whose stripped text starts with one of these is a comment.
+_COMMENT_STARTS = ("#", "//", "/*", "*")
+_TRIPLE_QUOTE = re.compile(r'"""|\'\'\'')
+# A literal with this text is a directive wherever it sits on the line.
+_DIRECTIVE = re.compile(r"use (?:strict|client|server)")
+# How far before a literal the attribute and class list patterns look. An
+# attribute name with its `=` or `:` takes under 20 characters and a class list
+# call with a few earlier arguments well under this; reading the whole line
+# instead makes a long one-line file (minified code) quadratic.
+_CONTEXT_CHARS = 256
 
 
 def _fits(text: str) -> bool:
@@ -160,18 +171,46 @@ def _is_link_or_path(text: str) -> bool:
     )
 
 
+def _mask_triple_quoted(line: str, quote: Optional[str]) -> Tuple[str, Optional[str]]:
+    """Blank out the triple-quoted parts of a line.
+
+    `quote` is the triple quote still open from an earlier line, if any. Returns
+    the line with those parts as spaces, so positions stay, and the triple quote
+    left open at its end.
+    """
+    spans: List[Tuple[int, int]] = []
+    start = 0
+    for match in _TRIPLE_QUOTE.finditer(line):
+        if quote is None:
+            quote, start = match.group(), match.start()
+        elif match.group() == quote:
+            spans.append((start, match.end()))
+            quote = None
+    if quote is not None:
+        spans.append((start, len(line)))
+    parts: List[str] = []
+    kept = 0
+    for begin, end in spans:
+        parts += [line[kept:begin], " " * (end - begin)]
+        kept = end
+    parts.append(line[kept:])
+    return "".join(parts), quote
+
+
 def _literal_candidates(line: str) -> List[Tuple[int, str]]:
     found: List[Tuple[int, str]] = []
     for match in _LITERAL.finditer(line):
-        before = line[: match.start()]
+        context = max(0, match.start() - _CONTEXT_CHARS)
         if (
-            _CLASS_ATTRIBUTE.search(before)
-            or _WORD_ATTRIBUTE.search(before)
-            or _CLASS_LIST_CALL.search(before)
+            _CLASS_ATTRIBUTE.search(line, context, match.start())
+            or _WORD_ATTRIBUTE.search(line, context, match.start())
+            or _CLASS_LIST_CALL.search(line, context, match.start())
         ):
             continue
         text = _ESCAPED_QUOTE.sub(r"\1", match.group(2))
         if "\\" in text:  # an escape sequence, not prose
+            continue
+        if _DIRECTIVE.fullmatch(text):
             continue
         found.append((match.start(), text))
     return found
@@ -189,8 +228,10 @@ def _text_node_candidates(line: str) -> List[Tuple[int, str]]:
 
 def _from_code_text(name: str, text: str) -> Optional[Dict[str, Any]]:
     markup = os.path.splitext(name)[1].lower() in _MARKUP_SUFFIXES
+    quote: Optional[str] = None
     for number, line in enumerate(text.splitlines(), 1):
-        if _SKIPPED_LINE.search(line):
+        line, quote = _mask_triple_quoted(line, quote)
+        if line.lstrip().startswith(_COMMENT_STARTS) or _SKIPPED_LINE.search(line):
             continue
         candidates = _literal_candidates(line)
         if markup:

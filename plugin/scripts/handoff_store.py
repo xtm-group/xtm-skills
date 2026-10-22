@@ -1,9 +1,10 @@
 """The handoff file: where the assessment of a repo is stored, read and paged.
 
-The file lives outside the repo, in the system temp folder, one folder per
-resolved repo root. `write` replaces it atomically and keeps the developer's
-stored `choices` across a refresh; `read` gives the stored assessment back;
-`page` cuts one section into pages of at most 50 items and 4096 bytes.
+The file lives outside the repo, in a per-user folder of the system temp
+folder, one folder per resolved repo root. `write` replaces it atomically and
+keeps the developer's stored `choices` across a refresh; `read` gives the
+stored assessment back; `page` cuts one section into pages of at most 50 items
+and 4096 bytes.
 Paths, counts and the example only: no other content, no credential.
 Standard library only; no network access.
 """
@@ -111,16 +112,25 @@ def _private_folder(folder: str) -> None:
     _check_folder(folder)
 
 
+def _base_name() -> str:
+    """`transifex-skills-<euid>` on POSIX, where the temp folder is shared by
+    all users; `transifex-skills` on Windows, where it is per user."""
+    if sys.platform == "win32":
+        return "transifex-skills"
+    return f"transifex-skills-{os.geteuid()}"
+
+
 def location(repo: str, handoff_dir: Optional[str] = None) -> str:
     """The handoff file path for `repo`.
 
-    `<system temp>/transifex-skills/<id>/assessment.json`, where `<id>` is the
-    first 16 hex digits of the SHA-256 of the resolved repo root. `handoff_dir`
-    replaces the `<system temp>/transifex-skills` part (used by tests).
+    `<system temp>/<base>/<id>/assessment.json`, where `<base>` is
+    `transifex-skills-<euid>` on POSIX and `transifex-skills` on Windows, and
+    `<id>` is the first 16 hex digits of the SHA-256 of the resolved repo root.
+    `handoff_dir` replaces the `<system temp>/<base>` part (used by tests).
     """
     root = os.path.realpath(repo)
     digest = hashlib.sha256(os.fsencode(root)).hexdigest()[:_ID_DIGITS]
-    base = handoff_dir or os.path.join(tempfile.gettempdir(), "transifex-skills")
+    base = handoff_dir or os.path.join(tempfile.gettempdir(), _base_name())
     return os.path.join(base, digest, FILE_NAME)
 
 

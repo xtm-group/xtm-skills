@@ -12,6 +12,7 @@ Standard library only; no network access, nothing is executed.
 
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import re
@@ -49,9 +50,6 @@ PROPERTIES = "PROPERTIES"
 # A file larger than this is not read to tell its format.
 MAX_FILE_BYTES = assess_files.MAX_FILE_BYTES
 
-# What may follow a language in a name such as `pt-br`, `zh_Hans` or `es-419` is
-# `assess_stacks.REGION_OR_SCRIPT`, the rule its own language check uses.
-_NAME_PARTS = re.compile(r"[-_]")
 _ANDROID_REGION = re.compile(r"r([A-Za-z]{2}|[0-9]{3})")
 
 _CHROME_PATH = re.compile(r"(?:^|/)_locales/([^/]+)/messages\.json$")
@@ -88,27 +86,8 @@ _YAML_TOOLING = (
 # -- language codes -----------------------------------------------------------
 
 
-def _split_language(name: str) -> Optional[str]:
-    """The language of a name split into language plus region or script, or None.
-
-    Only the language part is looked up; the region or script must have the shape
-    of one (`fr-CA`, `sr-Latn`, `es-419`) but is not checked against the list.
-    """
-    parts = _NAME_PARTS.split(name)
-    if len(parts) > 1 and all(
-        assess_stacks.REGION_OR_SCRIPT.fullmatch(part) for part in parts[1:]
-    ):
-        return assess_stacks.match_language(parts[0])
-    return None
-
-
-def name_language(name: str) -> Optional[str]:
-    """The list code a name stands for, whole first, else split; None when none.
-
-    Whole means the name matches a listed code exactly, or with `-` and `_` equal
-    and case ignored when exactly one code fits. The result is always a listed code.
-    """
-    return assess_stacks.match_language(name) or _split_language(name)
+# The language rule is shared with stack detection, so both read file names alike.
+name_language = assess_stacks.name_language
 
 
 def _segment_language(segments: Iterable[str]) -> Optional[str]:
@@ -122,18 +101,10 @@ def _segment_language(segments: Iterable[str]) -> Optional[str]:
         if code is not None:
             return code
     for segment in found:
-        code = _split_language(segment)
+        code = assess_stacks.split_language(segment)
         if code is not None:
             return code
     return None
-
-
-def _stem_segments(stem: str, delimiters: str, whole: bool = True) -> List[str]:
-    """A file stem and its `.<lang>` / `_<lang>` suffixes, longest first."""
-    starts = [i + 1 for i, char in enumerate(stem) if char in delimiters]
-    if whole:
-        starts.insert(0, 0)
-    return [stem[start:] for start in starts if stem[start:]]
 
 
 def _android_language(qualifier: str) -> Optional[str]:
@@ -163,7 +134,7 @@ def language_of(rel: str) -> Optional[str]:
     """
     parts = rel.split("/")
     stem = os.path.splitext(parts[-1])[0]
-    code = _segment_language(_stem_segments(stem, "._"))
+    code = _segment_language(assess_stacks.stem_segments(stem, "._"))
     if code is not None:
         return code
     for folder in reversed(parts[:-1]):
@@ -308,7 +279,7 @@ def detect_format(repo: Union[str, "os.PathLike[str]"], rel: str) -> Optional[st
     if ext == ".properties":
         # `*_<lang>.properties`: a language after an underscore
         original = os.path.splitext(rel.rsplit("/", 1)[-1])[0]
-        segments = _stem_segments(original, "_", whole=False)
+        segments = assess_stacks.stem_segments(original, "_", whole=False)
         return PROPERTIES if _segment_language(segments) is not None else None
     if ext == ".xml":
         if not _ANDROID_PATH.search(rel):
@@ -342,8 +313,9 @@ def parse_file(path: str, fmt: str) -> Optional[locale_model.ParsedFile]:
     as source files (strings marked `translatable="false"` are kept). The parsers'
     own errors come back in the result; an unreadable file raises `OSError` and a
     malformed one can raise `ValueError` or `RecursionError`, which the caller
-    handles.
+    handles. `fmt` is read in any case, as a declared `type` may be written.
     """
+    fmt = fmt.upper()
     if fmt in (KEYVALUEJSON, STRUCTURED_JSON):
         return json_parser.parse(path, fmt)
     if fmt in (YML, YAML_GENERIC):
@@ -510,22 +482,49 @@ def _excluded_by(entries: Iterable[Dict[str, Any]]) -> Callable[[str], bool]:
     An entry matches its own path; a folder entry also matches what is under it.
     """
     exact: Set[str] = set()
-    folders: List[str] = []
+    folders: Set[str] = set()
     for entry in entries:
         path = entry["path"]
         if entry.get("folder") or path.endswith("/"):
-            folders.append(path.rstrip("/") + "/")
+            folders.add(path.rstrip("/") + "/")
         else:
             exact.add(path)
 
     def excluded(path: str) -> bool:
-        return path in exact or any(path.startswith(folder) for folder in folders)
+        if path in exact:
+            return True
+        # each folder above the path, as `a/`, `a/b/`, ...
+        cut = path.find("/")
+        while cut != -1:
+            if path[: cut + 1] in folders:
+                return True
+            cut = path.find("/", cut + 1)
+        return False
 
     return excluded
 
 
-def _is_env(path: str) -> bool:
-    return path.rsplit("/", 1)[-1].startswith(".env")
+def _candidates(names: List[str], spec: _Spec) -> List[str]:
+    """The sorted `names` a spec's filter can match: those with its fixed start.
+
+    The fixed start is the filter up to its first `<lang>`; a single-file filter
+    can only match itself.
+    """
+    if spec.single is not None:
+        return [spec.single] if _contains(names, spec.single) else []
+    if spec.regex is None or spec.pattern is None:
+        return []
+    prefix = spec.pattern.split(_LANG, 1)[0]
+    start = bisect.bisect_left(names, prefix)
+    end = start
+    while end < len(names) and names[end].startswith(prefix):
+        end += 1
+    return names[start:end]
+
+
+def _contains(names: List[str], path: str) -> bool:
+    index = bisect.bisect_left(names, path)
+    return index < len(names) and names[index] == path
 
 
 def _agrees(declared: str, detected: Optional[str]) -> bool:
@@ -616,7 +615,7 @@ def _build_group(
             members[path] = (_lookup(local, spec.lang_map) or local, _ROLE_TRANSLATION)
     claimed.update(members)
 
-    for path in names:
+    for path in _candidates(names, spec):
         if path in claimed or state(path) != "member":
             continue
         if spec.single is not None and path == spec.single:
@@ -717,10 +716,18 @@ def build_groups(
     present = set(names)
     left_out = _excluded_by(list(skipped) + list(generated))
 
+    states: Dict[str, str] = {}
+
     def state(path: str) -> str:
-        if _is_env(path) or left_out(path):
-            return "excluded"
-        return "member" if path in present else "missing"
+        """`excluded`, `member` or `missing`; worked out once per path."""
+        found = states.get(path)
+        if found is None:
+            if assess_files.is_env_file(path) or left_out(path):
+                found = "excluded"
+            else:
+                found = "member" if path in present else "missing"
+            states[path] = found
+        return found
 
     result: Dict[str, Dict[str, Any]] = {
         str(app["id"]): {

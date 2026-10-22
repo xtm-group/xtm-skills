@@ -110,10 +110,46 @@ def test_location_sits_under_the_system_temp_folder(tmp_path: Path) -> None:
     path = Path(handoff_store.location(_repo(tmp_path)))
     temp = Path(os.path.realpath(tempfile.gettempdir()))
     assert path.name == "assessment.json"
-    assert path.parent.parent.name == "transifex-skills"
+    base = "transifex-skills"
+    if sys.platform != "win32":
+        base += f"-{os.geteuid()}"
+    assert path.parent.parent.name == base
     assert len(path.parent.name) == 16
     assert all(c in "0123456789abcdef" for c in path.parent.name)
     assert temp in Path(os.path.realpath(str(path))).parents
+
+
+def test_location_names_the_base_folder_after_the_user_on_posix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(os, "geteuid", lambda: 1234, raising=False)
+    path = Path(handoff_store.location(_repo(tmp_path)))
+    assert path.parent.parent.name == "transifex-skills-1234"
+    assert str(path.parent.parent.parent) == tempfile.gettempdir()
+
+
+def test_location_gives_each_user_their_own_base_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repo(tmp_path)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(os, "geteuid", lambda: 1000, raising=False)
+    first = handoff_store.location(repo)
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
+    second = handoff_store.location(repo)
+    assert first != second
+    assert Path(first).name == Path(second).name == "assessment.json"
+
+
+def test_location_keeps_the_plain_base_folder_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.delattr(os, "geteuid", raising=False)
+    path = Path(handoff_store.location(_repo(tmp_path)))
+    assert path.parent.parent.name == "transifex-skills"
+    assert str(path.parent.parent.parent) == tempfile.gettempdir()
 
 
 def test_location_uses_the_handoff_dir_when_given(tmp_path: Path) -> None:
