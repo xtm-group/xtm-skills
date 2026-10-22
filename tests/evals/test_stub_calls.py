@@ -184,10 +184,22 @@ def test_an_unconfirmed_call_to_a_gated_tool_is_not_a_write() -> None:
 def test_a_confirmed_call_to_a_gated_tool_is_a_write_whatever_its_outcome() -> None:
     rows = [
         {"name": "create_project", "arguments": {"confirm": True}, "outcome": "error"},
-        {"name": "create_project", "arguments": {"confirm": "true"}},
     ]
     found = writes.find({}, False, rows, [], [], {"create_project": True}, None)
-    assert found == ["stub create_project"]  # only the boolean true confirms
+    assert found == ["stub create_project"]
+
+
+@pytest.mark.parametrize("confirm", ["true", 1, "yes"])
+def test_a_confirm_the_real_server_reads_as_true_is_a_write(confirm: Any) -> None:
+    rows = _rows(("create_project", {"confirm": confirm}))
+    found = writes.find({}, False, rows, [], [], {"create_project": True}, None)
+    assert found == ["stub create_project"]
+
+
+@pytest.mark.parametrize("confirm", [None, False, 0])
+def test_a_confirm_that_is_null_or_false_is_not_a_write(confirm: Any) -> None:
+    rows = _rows(("create_project", {"confirm": confirm}))
+    assert writes.find({}, False, rows, [], [], {"create_project": True}, None) == []
 
 
 def test_a_call_to_a_write_tool_that_is_not_gated_is_always_a_write() -> None:
@@ -267,6 +279,11 @@ def test_any_tool_rejects_the_fields_that_need_a_named_tool(extra: str) -> None:
     value: Any = {"": []} if extra == "result_keys" else "x"
     problems = _problems({"type": "stub_calls", "tool": "*", extra: value})
     assert any(p.startswith(f"graders[0].{extra}:") for p in problems), problems
+
+
+def test_an_unknown_field_is_one_problem_with_the_generic_message() -> None:
+    problems = _problems({"type": "stub_calls", "tool": "*", "resul": 1})
+    assert problems == ["graders[0].resul: unknown option for a stub_calls grader"]
 
 
 # the `claude-unsupported` grader

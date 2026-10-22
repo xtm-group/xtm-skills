@@ -1,17 +1,15 @@
 """Error texts and checks of the stub server.
 
 `ToolError` carries a message the caller is meant to see: the server returns
-it as the tool's error text. A text that is a JSON error object comes from
-`plugin_errors`; the checks below still fail with plain text. Any other
-exception a handler raises is masked, as the hosted server masks failures it
-does not choose to show.
+it as the tool's error text. One from `plugin_errors` also carries its error
+object as `body`, which the server logs as it is; the checks below fail with
+plain text. Any other exception a handler raises is masked, as the hosted
+server masks failures it does not choose to show.
 
 - `check_connection(state)` fails with the unauthorized text when the state
   says the user is not signed in or the token is not valid.
-- `require_write_access(state, organization, project)` fails with the
-  forbidden text when the organization cannot create projects (no `project`)
-  or the project has no access; a slug that is not in the state is a plain
-  `LookupError`, which the server masks.
+- `find_organization` and `find_project` raise a plain `LookupError`, which
+  the server masks, for a slug that is not in the state.
 """
 
 from __future__ import annotations
@@ -19,11 +17,14 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 UNAUTHORIZED = "Invalid or missing token"
-FORBIDDEN = "Forbidden"
 
 
 class ToolError(Exception):
-    """A failure whose message the caller sees."""
+    """A failure whose message the caller sees, with its error object if any."""
+
+    def __init__(self, message: str, body: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(message)
+        self.body = body
 
 
 def masked(name: str) -> str:
@@ -59,17 +60,3 @@ def find_project(state: Dict[str, Any], organization: str, slug: str) -> Dict[st
             found: Dict[str, Any] = project
             return found
     raise LookupError(f"project {slug} not found")
-
-
-def require_write_access(
-    state: Dict[str, Any], organization: str, project: Optional[str] = None
-) -> None:
-    """Fail with the forbidden text when the state denies the write."""
-    check_connection(state)
-    org = find_organization(state, organization)
-    if project is None:
-        if not org.get("can_create_projects", True):
-            raise ToolError(FORBIDDEN)
-        return
-    if not find_project(state, organization, project).get("access", True):
-        raise ToolError(FORBIDDEN)

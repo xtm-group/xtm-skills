@@ -17,6 +17,7 @@ import json
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
+from evals import stubstate
 from evals.graders.base import GraderResult, Run, fail, load_jsonl, ok
 
 __all__ = ["ANY_TOOL", "check", "parse_result_path", "subset"]
@@ -29,7 +30,6 @@ FIELDS = (*ANY_TOOL_FIELDS, "error_contains", "result", "result_keys")
 
 Segment = Union[str, int, None]  # a field name, an index, or None for `[*]`
 
-_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_\-]*")
 _INDEX = re.compile(r"\[(0|[1-9]\d*|\*)\]")
 
 
@@ -54,15 +54,18 @@ def subset(wanted: Any, actual: Any) -> bool:
 def parse_result_path(path: str) -> List[Segment]:
     """Split a `result_keys` path into segments; `ValueError` says what is wrong.
 
-    Not shared with the stub-state query parser: `[*]` and the empty path are valid
-    here and not there, and its selectors are not.
+    Field names follow the stub-state query grammar (`stubstate.NAME_RE`), but the
+    parser is not shared: the empty path, a leading `[n]` and `[*]` are valid here
+    and not there, and its `[slug=x]` selectors and `[01]` indexes are not valid
+    here. One parser would need a flag for each of those five rules, and each
+    caller would read past the other's.
     """
     segments: List[Segment] = []
     position = 0
     need_name = bool(path) and not path.startswith("[")
     while position < len(path):
         if need_name:
-            name = _NAME.match(path, position)
+            name = stubstate.NAME_RE.match(path, position)
             if not name:
                 raise ValueError(f"expected a field name at position {position}")
             segments.append(name.group(0))

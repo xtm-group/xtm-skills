@@ -76,6 +76,7 @@ def error_object(
 
 
 def tool_error(category: str, operation: str, **kwargs: Any) -> errors.ToolError:
-    """A `ToolError` whose text is the error object as compact JSON."""
+    """A `ToolError` whose text is the error object as compact JSON, and whose
+    `body` is the object itself."""
     body = {"error": error_object(category, operation, **kwargs)}
-    return errors.ToolError(json.dumps(body, separators=(",", ":")))
+    return errors.ToolError(json.dumps(body, separators=(",", ":")), body=body)

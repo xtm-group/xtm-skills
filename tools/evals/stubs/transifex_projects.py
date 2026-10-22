@@ -1,8 +1,7 @@
 """Project tools of the stub Transifex server.
 
 `install(registry)` registers `create_project`, modelled on the project tool
-planned for the Transifex server. A tool the registry already mirrors from
-`tools.json` only gets its handler and flags.
+planned for the Transifex server.
 
 `create_project` is a gated write. Called without `confirm` it checks its
 arguments against the stub state and returns `confirmation_required` with a
@@ -19,7 +18,7 @@ import unicodedata
 from typing import Any, Dict, List, Optional, Sequence
 
 from evals.stubs import errors, gate, plugin_errors
-from evals.stubs.registry import Context, Handler, Registry
+from evals.stubs.registry import Context, Registry
 
 CREATE_OPERATION = "create_project"
 APP_URL = "https://app.transifex.com"
@@ -239,18 +238,17 @@ def _check_inputs(
 
 
 def _organization(state: Dict[str, Any], slug: str) -> Dict[str, Any]:
-    for organization in state.get("organizations", []):
-        if organization.get("slug") == slug:
-            found: Dict[str, Any] = organization
-            return found
-    raise plugin_errors.tool_error(
-        "not_found",
-        CREATE_OPERATION,
-        field="organization",
-        value=slug,
-        message=f"Organization {slug} was not found, or the caller cannot see it.",
-        next_step="Check the organization slug with the user.",
-    )
+    try:
+        return errors.find_organization(state, slug)
+    except LookupError:
+        raise plugin_errors.tool_error(
+            "not_found",
+            CREATE_OPERATION,
+            field="organization",
+            value=slug,
+            message=f"Organization {slug} was not found, or the caller cannot see it.",
+            next_step="Check the organization slug with the user.",
+        ) from None
 
 
 def _check_languages(state: Dict[str, Any], source: str, targets: List[str]) -> None:
@@ -393,40 +391,13 @@ def create_project(ctx: Context, args: Dict[str, Any]) -> Any:
     }
 
 
-def _install_tool(
-    registry: Registry,
-    name: str,
-    schema: Dict[str, Any],
-    description: str,
-    handler: Handler,
-    write: bool = False,
-    gated: bool = False,
-) -> None:
-    """Register a tool, or finish one the registry already mirrors."""
-    mirrored = registry.get(name)
-    if mirrored is None:
-        registry.register(
-            name,
-            schema,
-            description=description,
-            write=write,
-            gated=gated,
-            handler=handler,
-        )
-        return
-    mirrored.write = write
-    mirrored.gated = gated
-    registry.set_handler(name, handler)
-
-
 def install(registry: Registry) -> None:
     """Register the project tools with their handlers."""
-    _install_tool(
-        registry,
+    registry.register(
         CREATE_OPERATION,
         CREATE_PROJECT_SCHEMA,
-        CREATE_PROJECT_DESCRIPTION,
-        create_project,
+        description=CREATE_PROJECT_DESCRIPTION,
         write=True,
         gated=True,
+        handler=create_project,
     )

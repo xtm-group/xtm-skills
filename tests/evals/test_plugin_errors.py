@@ -111,6 +111,7 @@ def test_the_tool_error_text_is_compact_json_under_one_error_key() -> None:
     text = str(error)
     assert text == json.dumps(json.loads(text), separators=(",", ":"))
     body = json.loads(text)
+    assert error.body == body
     assert list(body) == ["error"]
     assert body["error"]["category"] == "not_found"
     assert body["error"]["field"] == "project"

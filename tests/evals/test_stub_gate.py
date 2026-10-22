@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import pytest
@@ -59,6 +60,11 @@ def test_mint_appends_one_entry_and_returns_its_id_and_a_fixed_expiry() -> None:
         "created": None,
     }
     assert len(state["confirmations"]) == 2
+
+
+def test_the_fixed_expiry_is_in_the_future() -> None:
+    expires = datetime.strptime(gate.EXPIRES_AT, "%Y-%m-%dT%H:%M:%SZ")
+    assert expires.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
 
 
 def test_mint_changes_nothing_but_the_confirmations() -> None:
