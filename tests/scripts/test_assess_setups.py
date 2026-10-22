@@ -635,9 +635,7 @@ def test_the_content_check_is_the_one_public_rule() -> None:
 
 
 def reader_root(text: str) -> Any:
-    doc = yaml_reader.read(text)
-    assert isinstance(doc, yaml_reader.Doc)
-    return doc.root
+    return yaml_reader.read(text)
 
 
 def test_a_complete_filters_list_is_a_gitapp_config_at_the_root_and_under_git() -> None:

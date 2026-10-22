@@ -19,9 +19,9 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 import assess_files
 import assess_locales
-import locale_model
-import locale_tokens
+import placeholders
 import textfile
+from locale_entries import ParseError
 
 MAX_CODE_FILES = 200
 MAX_CODE_BYTES = 256 * 1024
@@ -76,8 +76,9 @@ _BLOCK_COMMENT = re.compile(r"/\*|\*/|<!--|-->")
 # lowercase token and more than half of them hold one of these marks.
 _CLASS_WORD = re.compile(r"^[a-z0-9:/_-]+$")
 _CLASS_MARK = re.compile(r"[-_:/]")
-# An array item key: `list..0..` (JSON, YAML) or `name[0]` (Android).
+# An array item key: `list..0..` (JSON), `list.[0]` (YAML) or `name[0]` (Android).
 _ARRAY_KEY = re.compile(r"\.\.\d+\.\.")
+_YAML_ARRAY_KEY = re.compile(r"(?:^|\.)\[\d+\]")
 _ANDROID_ARRAY_KEY = re.compile(r"\[\d+\]$")
 _SKIPPED_LINE = re.compile(
     r"""(?x)
@@ -115,7 +116,7 @@ def _fits(text: str) -> bool:
         return False
     if not MIN_WORDS <= len(text.split()) <= MAX_WORDS:
         return False
-    found = locale_tokens.extract(text, "generic")
+    found = placeholders.extract(text, "generic")
     return not found.tokens and not found.errors
 
 
@@ -126,6 +127,8 @@ def _is_array_item(key: str, fmt: str) -> bool:
     """True for an entry that is one item of an array, not a plain string."""
     if _ARRAY_KEY.search(key):
         return True
+    if fmt in (assess_locales.YML, assess_locales.YAML_GENERIC):
+        return bool(_YAML_ARRAY_KEY.search(key))
     return fmt == assess_locales.ANDROID and bool(_ANDROID_ARRAY_KEY.search(key))
 
 
@@ -137,20 +140,14 @@ def _from_locale_file(repo: PathLike, name: str, fmt: str) -> Optional[Dict[str,
         if assess_files.is_generated_text(textfile.read_text(path)[0]):
             return None
         parsed = assess_locales.parse_file(str(path), fmt)
-    except (OSError, ValueError, RecursionError, textfile.PathRefused):
+    except (OSError, ValueError, RecursionError, ParseError, textfile.PathRefused):
         return None
-    # A parser can return units and errors together (a duplicate name after earlier units).
-    if parsed is None or parsed.errors or parsed.not_checked is not None:
+    if parsed is None:
         return None
-    for unit in parsed.units:
-        if unit.kind != locale_model.STRING or not unit.values:
+    for entry in parsed:
+        if entry.plurals or _is_array_item(entry.key, fmt):
             continue
-        if _is_array_item(unit.key, fmt):
-            continue
-        if unit.source_text is not None:
-            text, line = unit.source_text, unit.line
-        else:
-            text, line = unit.values[0].text, unit.values[0].line
+        text, line = (entry.text if entry.source is None else entry.source), entry.line
         if _fits(text):
             return {
                 "text": text.strip(),

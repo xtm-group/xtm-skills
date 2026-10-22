@@ -24,12 +24,12 @@ import assess_files
 import assess_setups
 import assess_stacks
 import json_parser
-import locale_model
 import po_parser
 import textfile
 import xliff_parser
 import yaml_parser
 import yaml_reader
+from locale_entries import Entry, ParseError
 from yaml_reader import Map, Scalar
 
 KEYVALUEJSON = "KEYVALUEJSON"
@@ -230,12 +230,13 @@ def _yaml_by_lines(text: str) -> Optional[str]:
 def _yaml_format(text: str) -> Optional[str]:
     """`YML` (rooted at one language), `YAML_GENERIC` or None for a YAML text."""
     try:
-        result = yaml_reader.read(text)
+        root = yaml_reader.read(text)
     except RecursionError:
         return None
-    if isinstance(result, (yaml_reader.YamlError, yaml_reader.Unsupported)):
+    except ParseError:
+        # the reader refused the text (invalid, or valid YAML it does not read):
+        # the lines decide
         return _yaml_by_lines(text)
-    root = result.root
     if root is None or isinstance(root, Scalar) or assess_setups.is_gitapp_config(root):
         return None
     if (
@@ -319,14 +320,14 @@ def detect_format(
 # -- parsing ------------------------------------------------------------------
 
 
-def parse_file(path: str, fmt: str) -> Optional[locale_model.ParsedFile]:
+def parse_file(path: str, fmt: str) -> Optional[List[Entry]]:
     """Parse the file at `path` as format `fmt`, or None when no parser reads it.
 
     This is the one dispatch from a format to its parser. `path` is a path the
     caller has already checked with `textfile.guard_path`. Android files are read
-    as source files (strings marked `translatable="false"` are kept). The parsers'
-    own errors come back in the result; an unreadable file raises `OSError` and a
-    malformed one can raise `ValueError` or `RecursionError`, which the caller
+    as source files (strings marked `translatable="false"` are kept). A parser
+    raises `ParseError` for a file that does not parse; an unreadable file raises
+    `OSError` and a deeply nested one can raise `RecursionError`, which the caller
     handles. `fmt` is read in any case, as a declared `type` may be written.
     """
     fmt = fmt.upper()

@@ -25,6 +25,7 @@ import assess_files
 import assess_stacks
 import textfile
 import yaml_reader
+from locale_entries import ParseError
 from yaml_reader import Entry, Map, Scalar, Seq
 
 # Packages that make a JavaScript app a Native app: these names exactly, and any
@@ -451,16 +452,15 @@ def _gitapp_parse(
     comes from the lines.
     """
     try:
-        result = yaml_reader.read(text)
+        root = yaml_reader.read(text)
     except RecursionError:
         return None
-    if isinstance(result, (yaml_reader.YamlError, yaml_reader.Unsupported)):
+    except ParseError:
         # the reader cannot read it: the lines decide, and no setting is read
         found = _GITAPP_FILTERS.search(text)
         if not is_gitapp_text(text) or found is None:
             return None
         return None, None, text.count("\n", 0, found.start(1)) + 1
-    root = result.root
     try:
         entry = _filters_entry(root)
     except RecursionError:

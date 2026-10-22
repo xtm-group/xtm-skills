@@ -1096,11 +1096,17 @@ def test_a_typescript_generic_is_not_read_as_markup(tmp_path: Path) -> None:
     assert code_example(tmp_path, "src/x.ts", source) is None
 
 
-def test_a_string_with_a_lone_surrogate_is_not_the_example(tmp_path: Path) -> None:
+def test_a_json_file_with_a_lone_surrogate_gives_no_example(tmp_path: Path) -> None:
+    # the parser refuses a lone surrogate, so the whole file is unreadable
     files: Dict[str, Content] = {
         "en.json": '{"a": "Welcome back \\ud83d friend", "b": "Another fine string"}'
     }
-    result = example_of(tmp_path, files, [("en.json", "KEYVALUEJSON")])
+    assert example_of(tmp_path, files, [("en.json", "KEYVALUEJSON")]) is None
+
+
+def test_a_code_string_with_a_lone_surrogate_is_not_the_example(tmp_path: Path) -> None:
+    line = 'const a = "Welcome back \\ud83d friend"; const b = "Another fine string";\n'
+    result = code_example(tmp_path, "src/x.js", line)
     assert result is not None
     assert result["text"] == "Another fine string"
 
@@ -1140,3 +1146,22 @@ def test_a_hash_inside_a_string_is_not_a_comment(tmp_path: Path) -> None:
     result = code_example(tmp_path, "src/x.py", 'y = "Press # to continue now"\n')
     assert result is not None
     assert result["text"] == "Press # to continue now"
+
+
+def test_yaml_flow_lists_are_array_items_and_an_alias_is_not_an_entry(
+    tmp_path: Path,
+) -> None:
+    text = (
+        "en:\n  days: [Open the first page, Open the second page]\n"
+        "  base: &b Open settings now\n  again: *b\n"
+    )
+    result = example_of(
+        tmp_path, {"config/locales/en.yml": text}, [("config/locales/en.yml", "YML")]
+    )
+    assert result is not None
+    assert (result["text"], result["line"]) == ("Open settings now", 3)
+
+
+def test_an_invalid_locale_file_gives_no_example_from_it(tmp_path: Path) -> None:
+    files: Dict[str, Content] = {"en.json": '{"a": "Open the first page",}'}
+    assert example_of(tmp_path, files, [("en.json", "KEYVALUEJSON")]) is None

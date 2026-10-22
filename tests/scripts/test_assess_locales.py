@@ -927,7 +927,7 @@ def test_parse_file_reads_android_source_strings(tmp_path: Path) -> None:
     )
     parsed = assess_locales.parse_file(str(tmp_path / "strings.xml"), "ANDROID")
     assert parsed is not None
-    assert [unit.key for unit in parsed.units] == ["a", "b"]
+    assert [entry.key for entry in parsed] == ["a", "b"]
 
 
 def test_parse_file_is_the_single_parser_dispatch(
