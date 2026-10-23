@@ -73,6 +73,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap socat
+          # Ubuntu 24.04 keeps unprivileged user namespaces from setting up their
+          # own network, so every sandboxed command fails on loopback
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # fail here, not in every eval, when the sandbox still can't start
+          bwrap --unshare-all --dev-bind / / true
       - name: Run the evals of the affected specs
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

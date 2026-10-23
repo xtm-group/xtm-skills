@@ -443,6 +443,37 @@ def test_settings_deny_web_tools_and_turn_the_sandbox_on(
     assert ws["env"]["TMPDIR"] in writable
 
 
+@POSIX
+def test_on_linux_the_temporary_folder_is_short_enough_for_sandbox_sockets(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workspace, "IS_LINUX", True)
+    run = tmp_path / ("deep" * 20) / "run"
+    ws = _prepare(root, run)
+    tmpdir = Path(ws["tmpdir"])
+    try:
+        assert tmpdir.is_dir() and run not in tmpdir.parents
+        assert ws["env"]["TMPDIR"] == ws["env"]["CLAUDE_CODE_TMPDIR"] == str(tmpdir)
+        settings = json.loads(Path(ws["settings"]).read_text(encoding="utf-8"))
+        assert str(tmpdir) in settings["sandbox"]["filesystem"]["allowWrite"]
+        # the sandbox's proxy bridge, as Claude Code names it
+        socket = tmpdir / f"claude-socks-{'0' * 16}.sock"
+        assert len(str(socket).encode()) <= 107
+    finally:
+        workspace.release(ws)
+    assert not tmpdir.exists()
+
+
+def test_elsewhere_the_temporary_folder_stays_in_the_run_folder(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workspace, "IS_LINUX", False)
+    ws = _prepare(root, tmp_path / "run")
+    assert ws["tmpdir"] == ws["env"]["TMPDIR"] == str(tmp_path / "run" / "tmp")
+    workspace.release(ws)
+    assert (tmp_path / "run" / "tmp").is_dir()
+
+
 def _hook(ws: Any) -> List[str]:
     settings = json.loads(Path(ws["settings"]).read_text(encoding="utf-8"))
     (entry,) = settings["hooks"]["PreToolUse"]

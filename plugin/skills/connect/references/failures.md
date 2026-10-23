@@ -21,7 +21,7 @@ Use the first row that matches:
 | 403, `category` `permission`, or "Forbidden" | the account lacks access | Permission |
 | 404, `category` `not_found`, or "Resource not found" | the organization or project isn't there, or the account can't see it | Name it, and ask the developer to check the name or their access |
 | 5xx, `category` `server`, `retryable` true, "API Error: 5xx", "Network error", or no response (a timeout, a refused connection, a name not found) | Transifex or the network failed | Unreachable |
-| `Error calling tool '…'` from step A's connection check | Transifex didn't give the reason | Masked connection check |
+| `Error calling tool '…'` | Transifex didn't give the reason | Masked error |
 | anything else, such as `validation` or `conflict` | Transifex refused the request itself | Quote the reason, and don't send the same request again |
 
 ## Authentication
@@ -30,10 +30,19 @@ Use the first row that matches:
 - MCP, after a connection earlier this session: say the MCP connection failed and set `connected` to no. On the token path (`auth_path` is `token`) the token is wrong or expired: ask the developer to replace it where rule 6 says, then follow step B from "After the developer says it's done". Otherwise the sign-in expired: run steps B and A again. Then resume from the last step the developer confirmed.
 - The `tx` CLI or the Native CLI: the token is wrong or expired. Say which CLI failed and ask the developer to replace the token where rule 6 says. When they say it's done, check the failed write as "A write the failure cut" says, then resume from the last step they confirmed.
 
+## Masked error
+
+The hosted server hides the reason of every failed call behind this text, so never quote it as a reason.
+
+- From step A's connection check: Masked connection check.
+- From another call: send a read once more. When it fails again, or the call was a write, make step A's connection check once. Organizations come back: name the call that failed, say Transifex didn't give the reason, and stop that step (for a write, first check it as "A write the failure cut" says). The check fails too: set `connected` to no, then Masked connection check.
+
 ## Masked connection check
 
-- On the developer's `transifex` server: run the presence check (`../../scripts/presence.py --env TX_TOKEN`). Not set: say "`TX_TOKEN` isn't set in this environment. Set it where you start the host, then restart the host." Set: the token is wrong or expired, or Transifex is unreachable; offer to replace the token where rule 6 says, then restart the host, or to retry once. To switch to sign-in, follow step B's "Back to sign-in". Don't send the developer to Authenticate in `/mcp`: that server signs in with the token only.
-- On the plugin's server: the sign-in may have expired, or Transifex is unreachable. Offer to authenticate again in `/mcp` (`plugin:transifex:transifex`, then Authenticate), or to retry once.
+Go by `auth_path`, never by the server's name. When it isn't set: on the plugin's server it is `sign_in`; on the developer's `transifex` server, ask whether that server uses an API token or sign-in in the browser, and set it from the answer.
+
+- `token`: run the presence check (`../../scripts/presence.py --env TX_TOKEN`). Not set: say "`TX_TOKEN` isn't set in this environment. Set it where you start the host, then restart the host." Set: the token is wrong or expired, or Transifex is unreachable; offer to replace the token where rule 6 says, then restart the host, or to retry once. To switch to sign-in, follow step B's "Back to sign-in". Don't send the developer to Authenticate in `/mcp`: a token server signs in with the token only.
+- `sign_in`: the sign-in may have expired, or Transifex is unreachable. Offer to authenticate again in `/mcp` (the server step A called, then Authenticate), or to retry once.
 
 ## Permission
 

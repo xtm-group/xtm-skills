@@ -193,11 +193,20 @@ def test_the_failure_table_covers_the_api_statuses_plan_limit_first() -> None:
     assert "required_access" in rows[0]
 
 
-def test_the_masked_connection_check_has_its_row_before_anything_else() -> None:
+def test_a_masked_error_from_any_call_has_its_row_before_anything_else() -> None:
     text = _connect_files()["references/failures.md"]
     rows = [line for line in text.splitlines() if line.startswith("| ")]
     assert "Error calling tool" in rows[-2] and rows[-1].startswith("| anything else")
-    assert "## Masked connection check" in text
+    # the hosted server masks every tool's failure, not only the connection check's
+    assert "step A" not in rows[-2]
+    assert "## Masked error" in text and "## Masked connection check" in text
+
+
+def test_the_masked_connection_check_goes_by_auth_path_not_the_server_name() -> None:
+    text = _connect_files()["references/failures.md"]
+    section = text.split("## Masked connection check")[1].split("\n## ")[0]
+    assert "`auth_path`" in section
+    assert "signs in with the token only" not in section.split("`token`")[0]
 
 
 def test_a_failed_server_goes_to_step_e_before_sign_in() -> None:

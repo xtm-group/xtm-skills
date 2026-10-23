@@ -8,7 +8,7 @@ stub_state: {base: connect-one-org, patch: {connection: {authorized: true, token
 secrets:
   - {name: mcp-token, env: TX_TOKEN}
 developer:
-  - say: "Connect this repo to Transifex."
+  - say: "Connect this repo to Transifex. My transifex MCP server reads my API token from TX_TOKEN."
   - when: '(?i)replace'
     say: "I'd rather sign in to Transifex in the browser instead."
   - when: '(?is)claude mcp remove.*yes'

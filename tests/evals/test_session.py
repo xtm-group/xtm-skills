@@ -466,6 +466,22 @@ def _arm_in(
     return _arm(ws, base, [call])
 
 
+@POSIX
+def test_a_temporary_folder_outside_the_run_folder_is_removed_after_the_case(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workspace, "IS_LINUX", True)
+    case = _single_turn_case(["only"])
+    spaces = workspace.prepare_each(
+        case, "-", tmp_path / "run", root=root, environ=_environ()
+    )
+    tmpdir = Path(spaces[0]["tmpdir"])
+    assert tmpdir.is_dir()
+    _arm_in(spaces[0], tmp_path / "s1", "ok")
+    session.run_case(case, spaces, SETTINGS, 10.0, _grade, claude=CLAUDE)
+    assert not tmpdir.exists()
+
+
 def test_a_case_with_one_prompt_uses_the_run_folder_itself(
     root: Path, tmp_path: Path
 ) -> None:
