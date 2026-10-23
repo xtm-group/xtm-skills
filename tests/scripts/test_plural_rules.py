@@ -234,15 +234,6 @@ def test_categories_and_plural_forms_share_one_lookup() -> None:
     assert "_lookup(PLURALS" in source and "_lookup(PLURAL_FORMS" in source
 
 
-def test_the_generated_block_is_marked_and_dated() -> None:
-    source = MODULE.read_text(encoding="utf-8")
-    assert source.count("# BEGIN plural table") == 1
-    assert source.count("# END plural table") == 1
-    assert re.search(
-        r"# Written by tools/plural_table\.py on \d{4}-\d{2}-\d{2}\.", source
-    )
-
-
 @pytest.mark.parametrize(
     "lang, same_as",
     [

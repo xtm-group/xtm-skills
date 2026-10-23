@@ -56,7 +56,9 @@ def test_error_result_with_exit_one_is_ok() -> None:
         (b'{"a":1} done', 0, "extra-text"),
         (b"done", 0, "not-json"),
         (b"", 0, "not-json"),
-        (b'{"a":"' + b"x" * 5000 + b'"}', 0, "too-large"),
+        pytest.param(
+            b'{"a":"' + b"x" * 5000 + b'"}', 0, "too-large", id="too-large-output"
+        ),
         (b'{"a":"\xff"}', 0, "not-utf8"),
         (b'{"failed":true}', 1, "error-without-field"),
         (b'{"error":3}', 1, "error-without-field"),

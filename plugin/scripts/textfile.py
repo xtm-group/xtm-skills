@@ -54,7 +54,13 @@ class TextDecodeError(ValueError):
 class PathRefused(ValueError):
     """A path was refused. `code` is one of the codes below."""
 
-    CODES = ("outside-repo", "inside-git", "symlinked-folder", "symlink-outside")
+    CODES = (
+        "outside-repo",
+        "inside-git",
+        "symlinked-folder",
+        "symlink-outside",
+        "env-file",
+    )
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -221,6 +227,11 @@ def _is_junction(path: str) -> bool:
         return False
 
 
+def is_env_file(path: str) -> bool:
+    """True for a path with any part starting with `.env`, in any case: never opened."""
+    return any(part.casefold().startswith(".env") for part in path.split("/"))
+
+
 def guard_path(
     repo: Union[str, "os.PathLike[str]"],
     candidate: Union[str, PurePath],
@@ -231,7 +242,9 @@ def guard_path(
     Raises `PathRefused` for a path outside the repo (`outside-repo`), inside a
     `.git` folder, or a symlink into one (`inside-git`), through a symlinked
     folder (`symlinked-folder`), or a symlink pointing outside the repo
-    (`symlink-outside`). A junction counts as a symlink. A missing path is
+    (`symlink-outside`). With `written=False` (a read) it also refuses a path with
+    a part starting with `.env`, in any case, or a symlink to one (`env-file`).
+    A junction counts as a symlink. A missing path is
     accepted. A symlink as the last part that points inside the repo is
     accepted, and the result is the link path, not its target.
 
@@ -265,6 +278,8 @@ def guard_path(
         raise PathRefused("inside-git", "path is inside a .git folder")
     if any(":" in part for part in parts):
         raise PathRefused("outside-repo", "path part holds a colon")
+    if not written and any(part.casefold().startswith(".env") for part in parts):
+        raise PathRefused("env-file", "path is an .env file")
     current = root
     for index, part in enumerate(parts):
         current = current / part
@@ -284,6 +299,8 @@ def guard_path(
             raise PathRefused("symlink-outside", "symlink points outside the repo")
         if any(_is_git(p) for p in inside):
             raise PathRefused("inside-git", "symlink points into a .git folder")
+        if not written and any(p.casefold().startswith(".env") for p in inside):
+            raise PathRefused("env-file", "symlink points to an .env file")
     # Last check: what the operating system resolves, such as a junction or a
     # short name, must still be under the repo and outside `.git`.
     try:
