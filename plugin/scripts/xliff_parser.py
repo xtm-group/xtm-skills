@@ -1,0 +1,135 @@
+"""Parser for XLIFF 1.2 and 2.0 bilingual files (`XLIFF`).
+
+`parse_text` returns one entry per `trans-unit` (1.2) or `segment` (2.0): `text`
+is the raw `target`, `source` the raw `source`, the target `state` a flag. A
+missing, empty or whitespace-only target is untranslated; `translate="no"` is
+not an entry. The key is the unit `id`, prefixed with the file's `original` when
+there are several. Malformed XML, a DOCTYPE and a repeated key raise `ParseError`.
+Standard library only; no network access.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List, Optional, Set, Tuple, Union
+
+import xml_reader
+from locale_entries import (
+    Entry,
+    ParseError,
+)
+from textfile import read_and_parse
+
+FORMAT = "XLIFF"
+
+
+def _file_name(element: xml_reader.Element) -> str:
+    return element.attrs.get("original") or element.attrs.get("id") or ""
+
+
+@dataclass
+class _Item:
+    key: str
+    unit: xml_reader.Element  # the trans-unit or unit
+    container: xml_reader.Element  # the element holding source and target
+    flags: Tuple[str, ...]
+
+
+def _units(
+    file_element: xml_reader.Element, tag: str
+) -> List[Tuple[xml_reader.Element, str]]:
+    """The units below a file in document order, each with its `translate`
+    (the nearest attribute wins: the unit's, the group's, the file's).
+    """
+    found: List[Tuple[xml_reader.Element, str]] = []
+    pending = [(file_element, "")]
+    while pending:
+        element, inherited = pending.pop()
+        translate = element.attrs.get("translate", inherited)
+        if element is not file_element and element.tag == tag:
+            found.append((element, translate))
+        pending.extend((child, translate) for child in reversed(element.children))
+    return found
+
+
+def _items(
+    document: xml_reader.XmlDocument,
+) -> Tuple[List[_Item], Optional[str]]:
+    root = document.root
+    if root.tag != "xliff":
+        raise ParseError("the root element is not xliff", root.line, root.col)
+    version2 = root.attrs.get("version", "").startswith("2")
+    files = root.find_all("file")
+    prefix_keys = len(files) > 1
+    language = root.attrs.get("trgLang") if version2 else None
+    tag = "unit" if version2 else "trans-unit"
+    items: List[_Item] = []
+    seen: Set[str] = set()  # full keys, so a repeated `original` repeats them too
+    for file_element in files:
+        if language is None:
+            language = file_element.attrs.get("target-language")
+        prefix = _file_name(file_element) + ":" if prefix_keys else ""
+        for unit_element, translate in _units(file_element, tag):
+            unit_id = unit_element.attrs.get("id")
+            if unit_id is None:
+                continue
+            key = prefix + unit_id
+            if key in seen:
+                raise ParseError(
+                    f"the unit id {unit_id!r} appears twice",
+                    unit_element.line,
+                    unit_element.col,
+                    rule="duplicate-key",
+                )
+            seen.add(key)
+            if translate == "no":
+                continue
+            if not version2:
+                items.append(
+                    _Item(key, unit_element, unit_element, _state(unit_element))
+                )
+                continue
+            segments = unit_element.find_all("segment")
+            for index, segment in enumerate(segments):
+                name = key if len(segments) == 1 else f"{key}[{index}]"
+                state = segment.attrs.get("state")
+                items.append(
+                    _Item(name, unit_element, segment, (state,) if state else ())
+                )
+    return items, language
+
+
+def _state(unit: xml_reader.Element) -> Tuple[str, ...]:
+    targets = unit.find_all("target")
+    state = targets[0].attrs.get("state") if targets else None
+    return (state,) if state else ()
+
+
+def parse_catalog(text: str) -> Tuple[List[Entry], Optional[str]]:
+    """Parse decoded `text` as XLIFF 1.2 or 2.0: its entries and target language."""
+    document = xml_reader.parse(text)
+    items, language = _items(document)
+    entries = []
+    for item in items:
+        sources = item.container.find_all("source")
+        targets = item.container.find_all("target")
+        target = document.inner(targets[0]) if targets else ""
+        entries.append(
+            Entry(
+                item.key,
+                target if target.strip() else "",
+                line=item.unit.line,
+                flags=item.flags,
+                source=document.inner(sources[0]) if sources else None,
+            )
+        )
+    return entries, language
+
+
+def parse_text(text: str) -> List[Entry]:
+    return parse_catalog(text)[0]
+
+
+def parse(path: Union[str, "Path"]) -> List[Entry]:
+    return read_and_parse(path, parse_text, declared="xml")

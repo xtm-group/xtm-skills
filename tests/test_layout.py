@@ -6,14 +6,16 @@ Every bad tree is built in `tmp_path` at test time; nothing is committed under
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Set
 
 import pytest
+from checks import layout
 from checks.layout import STDLIB_NAMES, check_layout
 
 REPO = Path(__file__).resolve().parent.parent
@@ -333,3 +335,66 @@ def test_cli_prints_findings_and_exits_one(tmp_path: Path) -> None:
     assert [(f["rule"], f["path"]) for f in value["findings"]] == [
         ("outside-definition", "plugin/README.md")
     ]
+
+
+def _imported(path: Path) -> Set[str]:
+    names: Set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+SHIPPED = sorted(PLUGIN.rglob("*.py"))
+
+
+@pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.name)
+def test_shipped_code_imports_only_the_standard_library(path: Path) -> None:
+    # The dev environment has third-party packages installed, so an import of one
+    # would pass every other check and fail on a user's machine.
+    local = {script.stem for script in SHIPPED}
+    names = _imported(path)
+    assert names <= set(STDLIB_NAMES) | {"__future__"} | local
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "from urllib import request\n",
+        "import urllib.request\n",
+        "import http.client as h\n",
+        "import socket\n",
+        "from ssl import create_default_context\n",
+        "import ftplib\n",
+        "import smtplib\n",
+        "import imaplib\n",
+        "import poplib\n",
+        "import telnetlib\n",
+        "from xmlrpc import client\n",
+    ],
+)
+def test_network_import_needs_an_allowlist_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    root = _good_plugin(tmp_path)
+    _write(root / "scripts" / "fetch_strings.py", code)
+    path = "plugin/scripts/fetch_strings.py"
+    assert _hits(_findings(root), "network-import") == [path]
+    assert layout.NETWORK_ALLOWED == frozenset()
+    monkeypatch.setattr(layout, "NETWORK_ALLOWED", frozenset({"fetch_strings.py"}))
+    assert _hits(_findings(root), "network-import") == []
+
+
+def test_other_imports_and_broken_files_are_not_network_imports(tmp_path: Path) -> None:
+    root = _good_plugin(tmp_path)
+    _write(root / "scripts" / "fine.py", "import json\nfrom . import socket_like\n")
+    _write(root / "scripts" / "broken.py", "def (:\n")
+    assert _hits(_findings(root), "network-import") == []
+
+
+def test_the_rule_looks_at_the_plugin_only(tmp_path: Path) -> None:
+    root = _good_plugin(tmp_path)
+    _write(tmp_path / "tools" / "fetch.py", "import urllib.request\n")
+    assert _hits(_findings(root), "network-import") == []

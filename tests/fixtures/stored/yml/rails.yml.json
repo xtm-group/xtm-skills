@@ -1,0 +1,308 @@
+[
+  [
+    "nesting.app.title",
+    "Demo shop"
+  ],
+  [
+    "nesting.app.menu.home",
+    "Home"
+  ],
+  [
+    "nesting.app.menu.cart.label",
+    "Cart"
+  ],
+  [
+    "nesting.app.menu.cart.empty",
+    "Your cart is empty"
+  ],
+  [
+    "nesting.footer",
+    "All rights reserved"
+  ],
+  [
+    "lists.days.[0]",
+    "Sunday"
+  ],
+  [
+    "lists.days.[1]",
+    "Monday"
+  ],
+  [
+    "lists.steps.[0].title",
+    "First"
+  ],
+  [
+    "lists.steps.[0].body",
+    "Open the app"
+  ],
+  [
+    "lists.steps.[1].title",
+    "Second"
+  ],
+  [
+    "lists.steps.[1].body",
+    "Tap the button"
+  ],
+  [
+    "lists.nested.[0].[0]",
+    "alpha"
+  ],
+  [
+    "lists.nested.[0].[1]",
+    "beta"
+  ],
+  [
+    "quoting.plain",
+    "Hello world"
+  ],
+  [
+    "quoting.single",
+    "It's fine"
+  ],
+  [
+    "quoting.double",
+    "Say \"hi\"\tthere"
+  ],
+  [
+    "quoting.colon",
+    "Note: this has a colon"
+  ],
+  [
+    "quoting.hash",
+    "A # is not a comment here"
+  ],
+  [
+    "quoting.percent",
+    "%{count} items left"
+  ],
+  [
+    "quoting.multi",
+    "first line second line"
+  ],
+  [
+    "quoting.unicode",
+    "café"
+  ],
+  [
+    "block_scalars.literal",
+    "first line\nsecond line\n"
+  ],
+  [
+    "block_scalars.folded",
+    "one two\n"
+  ],
+  [
+    "block_scalars.strip",
+    "no final newline"
+  ],
+  [
+    "block_scalars.keep",
+    "keeps the newlines\n\n"
+  ],
+  [
+    "block_scalars.indented",
+    "  two extra spaces\n"
+  ],
+  [
+    "comments.greeting",
+    "Hello"
+  ],
+  [
+    "comments.farewell",
+    "Goodbye"
+  ],
+  [
+    "dotted_keys.a<TX_DOT>b",
+    "dotted"
+  ],
+  [
+    "dotted_keys.a.b",
+    "nested"
+  ],
+  [
+    "dotted_keys.c<TX_DOT>d<TX_DOT>e",
+    "plain dotted"
+  ],
+  [
+    "empty_values.kept",
+    "value"
+  ],
+  [
+    "flow.days.[0]",
+    "Sun"
+  ],
+  [
+    "flow.days.[1]",
+    "Mon"
+  ],
+  [
+    "flow.days.[2]",
+    "Tue"
+  ],
+  [
+    "flow.mapping.first",
+    "One"
+  ],
+  [
+    "flow.mapping.second",
+    "Two"
+  ],
+  [
+    "flow.nested.[0].[0]",
+    "a"
+  ],
+  [
+    "flow.nested.[0].[1]",
+    "b"
+  ],
+  [
+    "flow.nested.[1].c",
+    "d"
+  ],
+  [
+    "flow.quoted.[0]",
+    "x, y"
+  ],
+  [
+    "flow.quoted.[1]",
+    "z"
+  ],
+  [
+    "anchors.base.title",
+    "Shared title"
+  ],
+  [
+    "anchors.base.body",
+    "Shared body"
+  ],
+  [
+    "anchors.merged.body",
+    "Own body"
+  ],
+  [
+    "anchors.word",
+    "Hello"
+  ],
+  [
+    "tags.forced",
+    "12"
+  ],
+  [
+    "custom\u0004tags.custom",
+    "value"
+  ],
+  [
+    "tags.seq.[0]",
+    "one"
+  ],
+  [
+    "tags.seq.[1]",
+    "two"
+  ],
+  [
+    "tags.quoted_str",
+    "kept"
+  ],
+  [
+    "x.y-z\u0004tags.odd_name",
+    "5"
+  ],
+  [
+    "typed.text_yes",
+    "yes"
+  ],
+  [
+    "typed.text_number",
+    "12"
+  ],
+  [
+    "typed.words",
+    "yes please"
+  ],
+  [
+    "typed_edge.clock",
+    "08:00"
+  ],
+  [
+    "typed_edge.zero_clock",
+    "0:12"
+  ],
+  [
+    "typed_edge.neg_dot",
+    "-.5"
+  ],
+  [
+    "typed_edge.pos_dot",
+    "+.5"
+  ],
+  [
+    "typed_edge.exp_text",
+    "1.5e3"
+  ],
+  [
+    "typed_edge.words",
+    "12 monkeys"
+  ],
+  [
+    "typed_lists.a.[0]",
+    "two"
+  ],
+  [
+    "typed_lists.a.[1]",
+    "three"
+  ],
+  [
+    "typed_lists.b.[0]",
+    "four"
+  ],
+  [
+    "typed_lists.b.[1]",
+    "five"
+  ],
+  [
+    "typed_lists.c.[1]",
+    "six"
+  ],
+  [
+    "typed_lists.d.[0]",
+    "seven"
+  ],
+  [
+    "plurals.items",
+    {
+      "one": "%{count} item",
+      "other": "%{count} items"
+    }
+  ],
+  [
+    "plurals.nested.cart.count",
+    {
+      "one": "One in the cart",
+      "other": "%{count} in the cart"
+    }
+  ],
+  [
+    "plurals.options.one",
+    "A"
+  ],
+  [
+    "plurals.options.two",
+    "B"
+  ],
+  [
+    "plurals.options.three",
+    "C"
+  ],
+  [
+    "plural_typo.items.one",
+    "%{count} item"
+  ],
+  [
+    "plural_typo.items.othr",
+    "%{count} items"
+  ],
+  [
+    "missing_one.other",
+    "%{count} items"
+  ]
+]

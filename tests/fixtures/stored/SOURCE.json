@@ -1,0 +1,17 @@
+{
+  "tool": "tools/record_stored_strings.py",
+  "formats": {
+    "android": {
+      "openformats_commit": "794bdce0e1c248981b6b531f6113079aee716afd",
+      "recorded": "2026-10-22"
+    },
+    "yaml": {
+      "openformats_commit": "794bdce0e1c248981b6b531f6113079aee716afd",
+      "recorded": "2026-10-22"
+    },
+    "yml": {
+      "openformats_commit": "794bdce0e1c248981b6b531f6113079aee716afd",
+      "recorded": "2026-10-22"
+    }
+  }
+}

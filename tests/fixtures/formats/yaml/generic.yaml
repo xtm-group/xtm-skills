@@ -1,0 +1,37 @@
+nesting:
+  app:
+    title: Demo shop
+    menu:
+      home: Home
+      cart: Cart
+  footer: All rights reserved
+plural_like:
+  cart:
+    one: One item
+    other: Many items
+typed:
+  yes_value: yes
+  number: 12
+  float: 1.5
+  date: 2001-12-14
+  null_value: ~
+  text: "yes"
+  words: hello there
+dotted_keys:
+  "a.b": dotted
+  a:
+    b: nested
+anchors_flow:
+  base: &b
+    one: First
+    two: Second
+  copy: *b
+  list: [x, y]
+  map: {k: v}
+block_scalars:
+  literal: |
+    line one
+    line two
+  folded: >
+    joined
+    text

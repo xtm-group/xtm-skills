@@ -1,0 +1,70 @@
+[
+  [
+    "nesting.app.title",
+    "Demo shop"
+  ],
+  [
+    "nesting.app.menu.home",
+    "Home"
+  ],
+  [
+    "nesting.app.menu.cart",
+    "Cart"
+  ],
+  [
+    "nesting.footer",
+    "All rights reserved"
+  ],
+  [
+    "plural_like.cart.one",
+    "One item"
+  ],
+  [
+    "plural_like.cart.other",
+    "Many items"
+  ],
+  [
+    "typed.text",
+    "yes"
+  ],
+  [
+    "typed.words",
+    "hello there"
+  ],
+  [
+    "dotted_keys.a<TX_DOT>b",
+    "dotted"
+  ],
+  [
+    "dotted_keys.a.b",
+    "nested"
+  ],
+  [
+    "anchors_flow.base.one",
+    "First"
+  ],
+  [
+    "anchors_flow.base.two",
+    "Second"
+  ],
+  [
+    "anchors_flow.list.[0]",
+    "x"
+  ],
+  [
+    "anchors_flow.list.[1]",
+    "y"
+  ],
+  [
+    "anchors_flow.map.k",
+    "v"
+  ],
+  [
+    "block_scalars.literal",
+    "line one\nline two\n"
+  ],
+  [
+    "block_scalars.folded",
+    "joined text\n"
+  ]
+]

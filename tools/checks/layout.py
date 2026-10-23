@@ -7,6 +7,7 @@ JSON line, or `{"error": "findings", ...}` and exit 1 when it has findings.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
@@ -380,6 +381,39 @@ STDLIB_NAMES: FrozenSet[str] = frozenset(
 
 _STDLIB_LOWER: FrozenSet[str] = frozenset(n.lower() for n in STDLIB_NAMES)
 
+# Shipped scripts that may open network connections, by file name.
+NETWORK_ALLOWED: FrozenSet[str] = frozenset()
+_NETWORK_MODULES = frozenset(
+    {
+        "urllib",
+        "http",
+        "socket",
+        "ssl",
+        "ftplib",
+        "smtplib",
+        "imaplib",
+        "poplib",
+        "telnetlib",
+        "xmlrpc",
+    }
+)
+
+
+def _network_imports(path: Path) -> Set[str]:
+    """The network modules a script imports (none when it does not parse)."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return set()
+    names: Set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module.split(".")[0])
+    return names & _NETWORK_MODULES
+
+
 _MARKER_SEGMENTS = frozenset(
     {
         "test",
@@ -513,6 +547,10 @@ def check_layout(root: Path) -> Dict[str, List[Dict[str, str]]]:
                 stem = entry.name[:-3]
                 if stem.lower() in _STDLIB_LOWER:
                     add("stdlib-name", rel, f"{stem} is a standard-library module name")
+                network = _network_imports(Path(entry.path))
+                if network and entry.name not in NETWORK_ALLOWED:
+                    used = ", ".join(sorted(network))
+                    add("network-import", rel, f"imports {used} without being allowed")
 
     walk(root, ())
 

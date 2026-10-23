@@ -11,12 +11,14 @@ from pathlib import Path
 import pytest
 import textfile
 from checks.layout import check_layout
+from locale_entries import Entry, ParseError
 from script_result import run
 from textfile import (
     PathRefused,
     TextDecodeError,
     _parts_under,
     guard_path,
+    read_and_parse,
     read_text,
 )
 
@@ -510,3 +512,93 @@ def test_parts_under_accepts_an_extended_prefix_on_the_root() -> None:
     assert _parts_under(root, ROOT_WIN + "\\a.txt", ntpath) == ["a.txt"]
     unc = "\\\\?\\UNC\\host\\share\\repo"
     assert _parts_under(unc, "\\\\host\\share\\repo\\a", ntpath) == ["a"]
+
+
+# byte-order marks, surrogates, wrapped PO header
+
+
+@pytest.mark.parametrize(
+    "bom, codec, encoding",
+    [
+        (b"\xef\xbb\xbf", "utf-8", "utf-8-sig"),
+        (b"\xff\xfe\x00\x00", "utf-32-le", "utf-32"),
+        (b"\x00\x00\xfe\xff", "utf-32-be", "utf-32"),
+        (b"\xff\xfe", "utf-16-le", "utf-16"),
+        (b"\xfe\xff", "utf-16-be", "utf-16"),
+    ],
+)
+def test_read_text_byte_order_marks(
+    tmp_path: Path, bom: bytes, codec: str, encoding: str
+) -> None:
+    body = '<?xml version="1.0" encoding="UTF-16"?>\né\n'.encode(codec)
+    path = _write(tmp_path, bom + body)
+    assert read_text(path, declared="xml") == (
+        '<?xml version="1.0" encoding="UTF-16"?>\né\n',
+        encoding,
+    )
+
+
+def test_read_text_utf32_le_mark_is_not_read_as_utf16(tmp_path: Path) -> None:
+    path = _write(tmp_path, b"\xff\xfe\x00\x00" + "ab".encode("utf-32-le"))
+    assert read_text(path) == ("ab", "utf-32")
+
+
+def test_read_text_refuses_utf7_surrogate_with_its_line(tmp_path: Path) -> None:
+    data = b'<?xml version="1.0" encoding="UTF-7"?>\n<a>+2AA-</a>\n'
+    path = _write(tmp_path, data)
+    with pytest.raises(TextDecodeError) as caught:
+        read_text(path, declared="xml")
+    assert (caught.value.encoding, caught.value.line) == ("utf-7", 2)
+
+
+def test_read_text_po_header_wrapped_across_two_strings(tmp_path: Path) -> None:
+    data = (
+        b'msgid ""\nmsgstr ""\n"Content-Type: text/plain; "\n'
+        b'"charset=ISO-8859-1\\n"\n\nmsgid "a"\nmsgstr "\xe9"\n'
+    )
+    path = _write(tmp_path, data, "a.po")
+    text, encoding = read_text(path, declared="po")
+    assert encoding == "iso8859-1"
+    assert 'msgstr "é"' in text
+
+
+# read_and_parse
+
+
+def _entries(text: str) -> "list[Entry]":
+    return [Entry(key=text.strip(), text=text, line=1)]
+
+
+def test_read_and_parse_returns_the_parsers_entries(tmp_path: Path) -> None:
+    path = _write(tmp_path, b"hello\n")
+    assert read_and_parse(path, _entries) == [Entry(key="hello", text="hello\n")]
+
+
+def test_read_and_parse_turns_a_decoding_error_into_a_parse_error(
+    tmp_path: Path,
+) -> None:
+    path = _write(tmp_path, b"a\nb\n\xff\xfe\n")
+    with pytest.raises(ParseError) as caught:
+        read_and_parse(path, _entries)
+    assert caught.value.message == "the file is not valid utf-8"
+    assert (caught.value.line, caught.value.rule) == (3, "file-parse")
+
+
+def test_read_and_parse_passes_the_declared_kind(tmp_path: Path) -> None:
+    data = b'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=ISO-8859-1\\n"\n\xe9\n'
+    path = _write(tmp_path, data)
+    assert read_and_parse(path, _entries, declared="po")[0].text.endswith("é\n")
+
+
+def test_read_and_parse_lets_a_parser_error_through(tmp_path: Path) -> None:
+    def parse(text: str) -> "list[Entry]":
+        raise ParseError("bad", 2, 5)
+
+    with pytest.raises(ParseError) as caught:
+        read_and_parse(_write(tmp_path, b"x"), parse)
+    assert (caught.value.line, caught.value.col) == (2, 5)
+
+
+def test_a_path_with_a_nul_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(PathRefused):
+        guard_path(tmp_path, "a\x00b.json")

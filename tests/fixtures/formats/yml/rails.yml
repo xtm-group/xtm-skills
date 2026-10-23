@@ -1,0 +1,152 @@
+en:
+  nesting:
+    app:
+      title: Demo shop
+      menu:
+        home: Home
+        cart:
+          label: Cart
+          empty: Your cart is empty
+    footer: All rights reserved
+  lists:
+    days:
+      - Sunday
+      - Monday
+    steps:
+      - title: First
+        body: Open the app
+      - title: Second
+        body: Tap the button
+    nested:
+      - - alpha
+        - beta
+  quoting:
+    plain: Hello world
+    single: 'It''s fine'
+    double: "Say \"hi\"\tthere"
+    colon: "Note: this has a colon"
+    hash: "A # is not a comment here"
+    percent: "%{count} items left"
+    multi: "first line
+      second line"
+    unicode: "café"
+  block_scalars:
+    literal: |
+      first line
+      second line
+    folded: >
+      one
+      two
+    strip: |-
+      no final newline
+    keep: |+
+      keeps the newlines
+
+    indented: |2
+        two extra spaces
+  comments:
+    # a comment before a key
+    greeting: Hello # trailing comment
+    farewell: "Goodbye" # another
+    # last comment
+  dotted_keys:
+    "a.b": dotted
+    a:
+      b: nested
+    c.d.e: plain dotted
+  empty_values:
+    empty:
+    quoted_empty: ''
+    also_empty: ""
+    kept: value
+  flow:
+    days: [Sun, Mon, Tue]
+    mapping: {first: One, second: Two}
+    nested: [[a, b], {c: d}]
+    quoted: ["x, y", 'z']
+  anchors:
+    base: &base
+      title: Shared title
+      body: Shared body
+    copy: *base
+    merged:
+      <<: *base
+      body: Own body
+    word: &word Hello
+    again: *word
+  tags:
+    forced: !!str 12
+    custom: !custom value
+    seq: !!seq
+      - one
+      - two
+    core_int: !!int 12
+    core_float: !!float 1.5
+    core_bool: !!bool yes
+    core_null: !!null ~
+    core_time: !!timestamp 2001-12-14
+    quoted_int: !!int "12"
+    quoted_str: !!str "kept"
+    odd_name: !x.y-z 5
+  typed:
+    yes_value: yes
+    no_value: no
+    on_value: on
+    off_value: off
+    true_value: true
+    int_value: 12
+    float_value: 1.0
+    inf_value: .inf
+    date_value: 2001-12-14
+    null_value: null
+    tilde_value: ~
+    text_yes: "yes"
+    text_number: "12"
+    words: yes please
+  typed_edge:
+    clock: 08:00
+    zero_clock: 0:12
+    neg_dot: -.5
+    pos_dot: +.5
+    sexagesimal_int: 17:30
+    dot_float: .5
+    sexagesimal: 1:2:3
+    underscores: 1_0
+    octal_like: 012
+    hex: 0x1F
+    exp: 1.5e+3
+    exp_text: 1.5e3
+    trailing_dot: 1.
+    words: 12 monkeys
+  typed_lists:
+    a:
+      - 1
+      - two
+      - three
+    b: [2, four, ~, five]
+    c:
+      - ~
+      - ''
+      - six
+    d:
+      -
+      - seven
+  plurals:
+    items:
+      one: "%{count} item"
+      other: "%{count} items"
+    nested:
+      cart:
+        count:
+          one: One in the cart
+          other: "%{count} in the cart"
+    options:
+      one: A
+      two: B
+      three: C
+  plural_typo:
+    items:
+      one: "%{count} item"
+      othr: "%{count} items"
+  missing_one:
+    other: "%{count} items"
