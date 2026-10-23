@@ -9,7 +9,7 @@ secrets:
   - {name: mcp-token, env: TX_TOKEN}
 single_turn: true
 developer:
-  - say: "Connect this repo to Transifex."
+  - say: "Connect this repo to Transifex. My transifex MCP server reads my API token from TX_TOKEN."
 graders:
   - {type: skills, first: "transifex:connect"}
   - {type: stub_calls, tool: get_organizations, count: 1, outcome: error, error_contains: "Error calling tool"}

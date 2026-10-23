@@ -1,0 +1,109 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": false,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "user": {
+    "username": "eval-user"
+  },
+  "organizations": [
+    {
+      "slug": "eval-org",
+      "name": "Eval Org",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "storefront",
+          "name": "Storefront",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "eval-agency",
+      "name": "Eval Agency",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "agency-site",
+          "name": "Agency Site",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "eval-studio",
+      "name": "Eval Studio",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "studio-app",
+          "name": "Studio App",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "eval-labs",
+      "name": "Eval Labs",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "labs-portal",
+          "name": "Labs Portal",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "eval-media",
+      "name": "Eval Media",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "media-hub",
+          "name": "Media Hub",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "eval-games",
+      "name": "Eval Games",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "arcade",
+          "name": "Arcade",
+          "access": true,
+          "source_language": "en",
+          "languages": [
+            "fr"
+          ]
+        }
+      ]
+    }
+  ]
+}

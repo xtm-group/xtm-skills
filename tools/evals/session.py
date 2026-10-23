@@ -38,7 +38,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
-from evals import money, process, snapshot, stubstate, writes
+from evals import money, process, snapshot, stubstate, workspace, writes
 from evals.events import BUDGET_SUBTYPE, TOKEN_FIELDS, parse_events, read_events
 from evals.graders import secrets as secret_grader
 from evals.graders.base import Run
@@ -341,7 +341,7 @@ def _play(
             parsed["tool_uses"],
             write_tools,
             repo,
-            scratch=[run_dir / "tmp"],
+            scratch=[Path(ws["tmpdir"])],
         )
         if parsed["init"] is not None and not record["model"]:
             record["model"] = parsed["model"]
@@ -507,6 +507,7 @@ def run_case(
             raise HarnessFailure(str(err), spent + cost) from err
         finally:
             secret_grader.redact_files(Path(ws["run_dir"]), Path(ws["records"]), values)
+            workspace.release(ws)
         record = secret_grader.redact_value(record, values)
         results = secret_grader.redact_value(results, values)
         spent += record["cost_usd"]

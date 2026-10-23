@@ -7,7 +7,7 @@ Offer both as a numbered list, each in at most two sentences, sign-in first:
 1. "Sign in to Transifex in your browser: in Claude Code run `/mcp`, choose `plugin:transifex:transifex`, then Authenticate. Tell me when it's done."
 2. "Or use an API token in the `TX_TOKEN` environment variable, which the `tx` CLI also reads, so a token already set there is used here too: create one at `https://app.transifex.com/user/settings/api/` and set it in your environment, never in a file in the repo. I'll add a Transifex server that reads it, after you say yes."
 
-Set `auth_path` to `sign_in` or `token` from the answer; nothing else sets it.
+Set `auth_path` to `sign_in` or `token` from the answer. Only the developer sets it: here, or by saying how their own `transifex` server signs in; never a server's name.
 
 When neither can work (sign-in unsupported or failing, and the token path impossible or failed): say that neither works, give the host's manual steps to add an HTTP MCP server at `https://mcp.transifex.ai/mcp`, and give the offline line (step E, Unreachable). Stop.
 

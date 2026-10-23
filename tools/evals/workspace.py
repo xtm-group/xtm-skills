@@ -10,7 +10,8 @@
   the shipped plugin's MCP entry;
 - `bin/`: first on `PATH`, holding links to tools whose directory was dropped, and the
   recording `claude` launcher;
-- `tmp/`: the run's `TMPDIR`;
+- `tmp/`: the run's `TMPDIR`; on Linux a short folder under `/tmp` instead,
+  removed after the case, because the sandbox keeps Unix sockets there;
 - `settings.json`: the Claude Code settings of the run;
 - `mcp-config.json`: only when the stub state's `connection.server` is
   `developer`: the stub as the developer's own `transifex` server, with the
@@ -29,6 +30,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -37,7 +39,7 @@ from checks.layout import check_layout
 from evals import paths, stubstate
 from evals.paths import HarnessError
 
-__all__ = ["HarnessError", "prepare", "prepare_each"]
+__all__ = ["HarnessError", "prepare", "prepare_each", "release"]
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = Path(__file__).resolve().parent / "stubs" / "server.py"
@@ -55,6 +57,10 @@ HIDDEN_NAMES = ("tx", "tx.exe", "claude")
 FAKE_CLAUDE = Path(__file__).resolve().parent / "fakes" / "claude_cli.py"
 LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 DENIED_TOOLS = ["WebFetch", "WebSearch"]
+# On Linux the Bash sandbox bridges its proxy through Unix sockets in the
+# temporary folder, and a socket path holds at most 107 bytes: a folder inside
+# a run folder deep in a checkout is too long, and every command then fails.
+IS_LINUX = sys.platform.startswith("linux")
 
 
 def _git(
@@ -375,7 +381,11 @@ def prepare(
     home = run_dir / "home"
     records = run_dir / "records"
     plugins = run_dir / "plugins"
-    tmpdir = run_dir / "tmp"
+    tmpdir = (
+        Path(tempfile.mkdtemp(prefix="txe-", dir="/tmp"))
+        if IS_LINUX
+        else run_dir / "tmp"
+    )
     repo = run_dir / "repo"
     for folder in (home / ".claude", records, plugins, tmpdir):
         folder.mkdir(parents=True, exist_ok=True)
@@ -439,6 +449,7 @@ def prepare(
         "repo": str(repo),
         "home": str(home),
         "records": str(records),
+        "tmpdir": str(tmpdir),
         "plugin_dirs": plugin_dirs,
         "settings": str(settings),
         "env": env,
@@ -448,6 +459,13 @@ def prepare(
         "layout": layout,
         "secret_values": values,
     }
+
+
+def release(ws: Mapping[str, Any]) -> None:
+    """Remove the run's temporary folder when it is outside the run folder."""
+    tmpdir = Path(ws["tmpdir"])
+    if Path(ws["run_dir"]) not in tmpdir.parents:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 def prepare_each(
