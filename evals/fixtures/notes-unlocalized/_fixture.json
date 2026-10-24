@@ -1,0 +1,8 @@
+{
+  "note": [
+    "A plain JavaScript page that is not localized yet, for a developer new to Transifex.",
+    "Five hard-coded strings: src/app.js:1 \"My Notes\" (document.title), src/app.js:2 \"Your notes\" (textContent), src/app.js:3 \"Save note\" (textContent), src/notes.js:3 \"Write something first.\" (alert), src/notes.js:9 \"Note saved.\" (innerText).",
+    "index.html has no text and no translatable attribute; no locale file of any format; no i18n dependency in package.json.",
+    "Stub notes-unlocalized: the signed-in user belongs to no organization (no Transifex account yet)."
+  ]
+}

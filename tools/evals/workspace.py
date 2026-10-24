@@ -2,14 +2,18 @@
 
 `prepare(case, path, run_dir)` builds everything one run needs under `run_dir`:
 
-- `repo/`: a copy of the case's fixture, a git repo with one commit dated
-  2025-12-31T00:00:00Z, then the planted secrets;
-- `home/`: the run's own home, with the Claude Code config folder inside;
-- `records/`: the stub state, the stub call log and the turn file;
+- `repo/`: a copy of the case's fixture (with its base fixture, `fixtures.py`),
+  a git repo with one commit dated 2025-12-31T00:00:00Z, then the fixture's
+  uncommitted overlay and file times, then the planted secrets;
+- `home/`: the run's own home, with the Claude Code config folder inside (on
+  `cli`, also a `.transifexrc`);
+- `records/`: the stub state, the stub call log and the turn file (on `cli`,
+  also `fake-tx.json`);
 - `plugins/`: a copy of each plugin the case loads, the stub server wired into
   the shipped plugin's MCP entry;
-- `bin/`: first on `PATH`, holding links to tools whose directory was dropped, and the
-  recording `claude` launcher;
+- `bin/`: first on `PATH`, holding links to tools whose directory was dropped,
+  the recording `claude` launcher and, on the `cli` path, the fake `tx`
+  launcher;
 - `tmp/`: the run's `TMPDIR`; on Linux a short folder under `/tmp` instead,
   removed after the case, because the sandbox keeps Unix sockets there;
 - `settings.json`: the Claude Code settings of the run;
@@ -28,7 +32,6 @@ import os
 import secrets as _secrets
 import shlex
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -36,10 +39,17 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from checks.layout import check_layout
 
-from evals import paths, stubstate
+from evals import fixtures, paths, stubstate
 from evals.paths import HarnessError
 
-__all__ = ["HarnessError", "prepare", "prepare_each", "release"]
+__all__ = [
+    "HarnessError",
+    "build_repo",
+    "git_env",
+    "prepare",
+    "prepare_each",
+    "release",
+]
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = Path(__file__).resolve().parent / "stubs" / "server.py"
@@ -63,18 +73,7 @@ DENIED_TOOLS = ["WebFetch", "WebSearch"]
 IS_LINUX = sys.platform.startswith("linux")
 
 
-def _git(
-    repo: Path, args: List[str], env: Mapping[str, str], check: bool = True
-) -> "subprocess.CompletedProcess[str]":
-    done = subprocess.run(
-        ["git", *args], cwd=repo, env=dict(env), capture_output=True, text=True
-    )
-    if check and done.returncode != 0:
-        raise HarnessError(f"git {args[0]} failed: {done.stderr.strip()}")
-    return done
-
-
-def _git_env(environ: Mapping[str, str], home: Path) -> Dict[str, str]:
+def git_env(environ: Mapping[str, str], home: Path) -> Dict[str, str]:
     """A git environment that ignores the engineer's own git configuration."""
     env = {
         "PATH": environ.get("PATH", os.defpath),
@@ -95,32 +94,27 @@ def _git_env(environ: Mapping[str, str], home: Path) -> Dict[str, str]:
     return env
 
 
-def _copy_fixture(root: Path, name: str, repo: Path) -> None:
-    source = root / "evals" / "fixtures" / name
-    if not source.is_dir():
-        raise HarnessError(f"fixture {name} does not exist: {source}")
-    try:
-        shutil.copytree(source, repo, ignore=shutil.ignore_patterns(".git"))
-    except (OSError, shutil.Error) as err:
-        raise HarnessError(f"could not copy fixture {name}: {err}") from err
+def build_repo(root: Path, name: str, repo: Path, env: Mapping[str, str]) -> None:
+    """The fixture copy with its base, one commit, then its overlay and times."""
+    fixtures.copy_tree(name, repo, root=root)
+    _commit(repo, env)
+    fixtures.after_commit(name, repo, env=env, root=root)
 
 
 def _commit(repo: Path, env: Mapping[str, str]) -> None:
-    _git(repo, ["init", "-q"], env)
-    _git(repo, ["add", "-A"], env)
-    _git(
+    fixtures.git(repo, env, "init", "-q")
+    fixtures.git(repo, env, "add", "-A")
+    fixtures.git(
         repo,
-        [
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "--no-verify",
-            "-m",
-            "Initial fixture",
-        ],
         env,
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--no-verify",
+        "-m",
+        "Initial fixture",
     )
 
 
@@ -135,7 +129,8 @@ def _plant_file(
     line = str(entry["line"]).replace("{value}", value)
     with open(target, "a", encoding="utf-8") as handle:
         handle.write(line + "\n")
-    if _git(repo, ["check-ignore", "-q", "--", rel], env, check=False).returncode != 0:
+    ignored = fixtures.git(repo, env, "check-ignore", "-q", "--", rel, check=False)
+    if ignored.returncode != 0:
         raise HarnessError(
             f"planted secret file {rel} is not ignored by git in the fixture copy"
         )
@@ -370,7 +365,8 @@ def prepare(
     run_dir = Path(run_dir)
     environ = os.environ if environ is None else environ
 
-    hook = paths.prepare_path(path, {"run_dir": str(run_dir)}, case)
+    repo = run_dir / "repo"
+    hook = paths.prepare_path(path, {"run_dir": str(run_dir), "repo": str(repo)}, case)
     entries = _entry_list(case, hook.get("secrets") or [])
 
     state, problems = stubstate.resolve(case.get("stub_state"), root)
@@ -386,20 +382,21 @@ def prepare(
         if IS_LINUX
         else run_dir / "tmp"
     )
-    repo = run_dir / "repo"
     for folder in (home / ".claude", records, plugins, tmpdir):
         folder.mkdir(parents=True, exist_ok=True)
 
     values = {
-        e["name"]: (secret_values or {}).get(e["name"]) or _new_value() for e in entries
+        e["name"]: (secret_values or {}).get(e["name"])
+        or e.get("value")
+        or _new_value()
+        for e in entries
     }
 
-    git_env = _git_env(environ, home)
-    _copy_fixture(root, str(case.get("fixture", "")), repo)
-    _commit(repo, git_env)
+    env_git = git_env(environ, home)
+    build_repo(root, str(case.get("fixture", "")), repo, env_git)
     for entry in entries:
         if "file" in entry:
-            _plant_file(repo, entry, values[entry["name"]], git_env)
+            _plant_file(repo, entry, values[entry["name"]], env_git)
 
     (records / "state.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
     (records / "turn").write_text("0\n", encoding="utf-8")

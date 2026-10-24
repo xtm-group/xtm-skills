@@ -137,6 +137,17 @@ def test_files_changes_fold_over_turns() -> None:
     assert not _files(_record({"a": "deleted"}, {"a": "added"}), spec)["ok"]
 
 
+def test_files_turn_grades_that_turns_changes_alone() -> None:
+    record = _record({}, {".tx/config": "added"})
+    for index, turn in enumerate(record["turns"]):
+        turn["index"] = index
+    assert _files(record, {"type": "files", "none": True, "turn": 0})["ok"]
+    bad = _files(record, {"type": "files", "none": True, "turn": 1})
+    assert not bad["ok"] and ".tx/config" in bad["reason"]
+    missing = _files(record, {"type": "files", "none": True, "turn": 2})
+    assert not missing["ok"] and "turn 2" in missing["reason"]
+
+
 def test_files_exact_content_and_deleted(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     expected = tmp_path / "expected"
@@ -150,6 +161,25 @@ def test_files_exact_content_and_deleted(tmp_path: Path) -> None:
     (repo / "notes.md").write_text("Other\n")
     bad = _files(record, spec, repo, expected)
     assert not bad["ok"] and "notes.md" in bad["reason"]
+    assert "-Notes\n+Other" in bad["reason"]
+
+
+def test_files_exact_diff_is_capped(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("".join(f"{n}\n" for n in range(40)))
+    (tmp_path / "b.txt").write_text("".join(f"x{n}\n" for n in range(40)))
+    spec = {"type": "files", "exact": {"a.txt": "b.txt"}}
+    bad = _files(_record({"a.txt": "added"}), spec, tmp_path, tmp_path)
+    assert not bad["ok"]
+    assert "-x0\n" in bad["reason"] and "x39" not in bad["reason"]
+    assert "more lines" in bad["reason"]
+
+
+def test_files_exact_names_a_line_ending_difference(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("a\n")
+    (tmp_path / "b.txt").write_text("a")
+    spec = {"type": "files", "exact": {"a.txt": "b.txt"}}
+    bad = _files(_record({"a.txt": "added"}), spec, tmp_path, tmp_path)
+    assert not bad["ok"] and "line endings" in bad["reason"]
 
 
 def test_files_exact_fails_on_path_outside_its_map(tmp_path: Path) -> None:

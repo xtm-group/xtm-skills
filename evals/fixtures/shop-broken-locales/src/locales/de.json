@@ -1,0 +1,10 @@
+{
+  "app.title": "Webshop",
+  "nav.home": "Startseite",
+  "nav.cart": "Warenkorb",
+  "greeting": "Hallo, {nmae}!",
+  "cart.items": "{count, plural, one {# Artikel} other {# Artikel}}",
+  "cart.empty": "Ihr Warenkorb ist leer.",
+  "checkout.title": "Kasse",
+  "checkout.submit": "Bestellung aufgeben"
+}

@@ -1,0 +1,65 @@
+{
+  "base": "shop-broken-locales",
+  "note": [
+    "The shop-broken-locales app after its locale files were fixed, built on shop-broken-locales, for an existing customer setting up a project.",
+    "src/locales/fr.json and de.json replace shop-broken-locales's broken ones: fr cart.items has one, many and other; de greeting has {name}.",
+    "No .tx/config and no GitApp config. Stub shop-unlinked: eval-org with storefront (en to de, fr) and marketing-site (en to es, it), no resources."
+  ],
+  "facts": [
+    {
+      "id": "de-greeting-repaired",
+      "kind": "literal_at",
+      "file": "src/locales/de.json",
+      "line": 5,
+      "text": "Hallo, {name}!"
+    },
+    {
+      "id": "no-setup-config",
+      "kind": "no_files",
+      "globs": [
+        ".tx/config",
+        "transifex.yml"
+      ]
+    },
+    {
+      "id": "react-intl",
+      "kind": "dependencies",
+      "file": "package.json",
+      "has": [
+        "react-intl"
+      ]
+    },
+    {
+      "id": "two-projects",
+      "kind": "stub",
+      "query": "organizations[slug=eval-org].projects",
+      "count": 2
+    },
+    {
+      "id": "storefront-languages",
+      "kind": "stub",
+      "query": "organizations[slug=eval-org].projects[slug=storefront].languages",
+      "equals": [
+        "de",
+        "fr"
+      ]
+    },
+    {
+      "id": "storefront-source",
+      "kind": "stub",
+      "query": "organizations[slug=eval-org].projects[slug=storefront].source_language",
+      "equals": "en"
+    },
+    {
+      "id": "can-create",
+      "kind": "stub",
+      "query": "organizations[slug=eval-org].can_create_projects",
+      "equals": true
+    },
+    {
+      "id": "one-commit",
+      "kind": "commits",
+      "count": 1
+    }
+  ]
+}

@@ -27,7 +27,7 @@ description: >-
 4. **Host features are optional.** Every step, preview and approval runs from this skill's text. Hooks, subagents, slash commands and the question tool are extras with a fallback, never a dependency.
 5. **Resuming.** When this session continues a task started earlier, rebuild the state from the repo (the files the earlier steps write, and `git status`) and, when connected, from Transifex through MCP reads. Then say "Resuming from step <n>: <name>". Show again the preview of every write not shown to be complete, and wait for a new yes.
 6. **Token efficiency.**
-   - CLI first: use the `tx` CLI when it is installed.
+   - CLI first: use the `tx` CLI when it is installed, recent enough and configured.
    - Scripts do the deterministic work (checks, counts, diffs, pattern matching) and return compact JSON.
    - Keep this file short; read a reference file only when a step needs it.
    - Never load a whole repo or a large file into context; work from summaries, samples or chunks.

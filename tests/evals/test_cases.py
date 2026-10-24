@@ -86,6 +86,8 @@ BAD: List[Tuple[str, str]] = [
     ("grader-file-content", "graders[0].type"),
     ("grader-fake-native", "graders[0].type"),
     ("grader-typo-key", "graders[0].not_startd"),
+    ("fake-tx-credentials", "graders[0].credentials"),
+    ("fake-tx-install", "graders[0].install"),
     ("stub-calls-typo-tool", "graders[0].tool"),
     ("stub-calls-unknown-key", "graders[0].arg"),
     ("stub-calls-no-tool", "graders[0].tool"),

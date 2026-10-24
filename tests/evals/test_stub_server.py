@@ -51,7 +51,8 @@ HANDLED = [
     "get_languages",
     "get_organization_overview",
 ]
-SCHEMA_ONLY = [name for name in MIRRORED if name not in HANDLED]
+STATS = ["get_project_language_stats", "get_resource_language_stats"]
+SCHEMA_ONLY = [name for name in MIRRORED if name not in HANDLED + STATS]
 PROJECT_TOOLS = ["create_project"]
 
 # A launcher that registers a write tool before it starts the server.
@@ -336,7 +337,7 @@ def test_registered_tool_without_handler_is_unstubbed(make_stub: Any) -> None:
 def test_each_schema_only_tool_is_unstubbed(make_stub: Any) -> None:
     stub = make_stub()
     _initialize(stub)
-    assert len(SCHEMA_ONLY) == 12
+    assert len(SCHEMA_ONLY) == 10
     for name in SCHEMA_ONLY:
         result = stub.call(name, {})
         assert result["isError"] is True
@@ -656,7 +657,7 @@ def test_every_read_handler_rejects_a_bad_connection(
         "project": "eval-project",
         "resource": "en-json",
     }
-    for name in HANDLED:
+    for name in HANDLED + STATS:
         result = stub.call(name, arguments)
         assert result["isError"] is True
         assert _text(result) == f"Error calling tool '{name}'"

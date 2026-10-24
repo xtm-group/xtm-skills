@@ -439,6 +439,32 @@ def _graders(
     return [*own, *(case.get("graders") or []), *always_on]
 
 
+def grade_specs(
+    record: Record,
+    specs: Sequence[Mapping[str, Any]],
+    files: Run,
+    grade: Grade,
+    path: str,
+) -> List[Dict[str, Any]]:
+    """Grade with each spec; one with `on_path` for another path is reported skipped."""
+    results: List[Dict[str, Any]] = []
+    for spec in specs:
+        only = spec.get("on_path")
+        if only is not None and only != path:
+            results.append(
+                {
+                    "type": spec.get("type"),
+                    "ok": True,
+                    "skipped": True,
+                    "reason": f"runs only on path {only}",
+                }
+            )
+            continue
+        own = {key: value for key, value in spec.items() if key != "on_path"}
+        results.append(dict(grade(record, own, files)))
+    return results
+
+
 def run_case(
     case: Mapping[str, Any],
     spaces: Sequence[Mapping[str, Any]],
@@ -487,10 +513,9 @@ def run_case(
                 repo=Path(ws["repo"]),
                 expected=expected,
             )
-            results = [
-                dict(grade(record, spec, files))
-                for spec in _graders(case, message, always_on)
-            ]
+            results = grade_specs(
+                record, _graders(case, message, always_on), files, grade, path
+            )
             results.append(
                 dict(
                     secret_grader.check(

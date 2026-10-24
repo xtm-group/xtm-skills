@@ -724,17 +724,17 @@ def test_a_two_prompt_case_is_one_row_naming_the_failing_prompt(repo: Path) -> N
 
 
 @needs_sandbox
-def test_an_unknown_path_is_an_error_row_not_a_crash(repo: Path) -> None:
-    _put(
-        repo / "evals/cases/999/EV-999-01.yaml",
-        _case_yaml(1, extra="paths: [cli]\n"),
-    )
+def test_a_workspace_that_cannot_be_built_is_an_error_row_not_a_crash(
+    repo: Path,
+) -> None:
+    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/fixtures/app/_fixture.json", "{")
     code, out = _main(repo, ["--spec", "999"], _sessions(1))
     data = _json(out)
     assert code == 1
     bad = data["not_passed"][0]
-    assert bad["status"] == "error" and bad["path"] == "cli"
-    assert "not implemented yet" in bad["reason"]
+    assert bad["status"] == "error" and bad["path"] == "-"
+    assert "_fixture.json is not JSON" in bad["reason"]
     assert _calls_made(repo.parent) == 0
 
 
@@ -772,6 +772,7 @@ def test_the_always_on_graders_run_and_the_secret_grader_runs_once(
         "unstubbed",
         "plugin-tree",
         "claude-unsupported",
+        "tx-unsupported",
         "secrets",
     ]
 

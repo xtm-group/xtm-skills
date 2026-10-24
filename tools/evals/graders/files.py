@@ -2,18 +2,22 @@
 
 The record holds each turn's changes; folded together they are the final diff,
 ignored files included and `.git/` excluded (the snapshot leaves it out).
+`turn: N` grades the changes of turn N alone. An `exact` mismatch shows the
+start of a unified diff from the expected file.
 """
 
 from __future__ import annotations
 
+import difflib
 import re
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Optional
 
 from evals.graders.base import GraderResult, Run, fail, ok
 
 __all__ = ["check", "final_changes", "glob_match"]
 
 KIND = "files"
+DIFF_LINES = 12
 
 
 def final_changes(record: Mapping[str, Any]) -> Dict[str, str]:
@@ -35,6 +39,13 @@ def final_changes(record: Mapping[str, Any]) -> Dict[str, str]:
         elif exists:
             changes[path] = "added"
     return changes
+
+
+def _turn_changes(record: Mapping[str, Any], which: Any) -> Optional[Dict[str, str]]:
+    for position, turn in enumerate(record.get("turns") or []):
+        if turn.get("index", position) == which:
+            return dict(turn.get("files") or {})
+    return None
 
 
 def glob_match(pattern: str, path: str) -> bool:
@@ -66,7 +77,13 @@ def _list(paths: List[str]) -> str:
 
 
 def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> GraderResult:
-    changes = final_changes(record)
+    if "turn" in spec:
+        found = _turn_changes(record, spec["turn"])
+        if found is None:
+            return fail(KIND, f"the run has no turn {spec['turn']}")
+        changes = found
+    else:
+        changes = final_changes(record)
     modes = [key for key in ("none", "only", "exact") if key in spec]
     if len(modes) != 1:
         return fail(KIND, "files needs exactly one of none, only and exact")
@@ -114,5 +131,23 @@ def _exact(
         except OSError as err:
             return fail(KIND, f"cannot read {path} or its expected file: {err}")
         if actual != want:
-            return fail(KIND, f"{path} differs from expected file {source}")
+            return fail(
+                KIND,
+                f"{path} differs from expected file {source}:\n{_diff(want, actual)}",
+            )
     return ok(KIND)
+
+
+def _diff(want: bytes, actual: bytes) -> str:
+    lines = list(
+        difflib.unified_diff(
+            want.decode("utf-8", "replace").splitlines(),
+            actual.decode("utf-8", "replace").splitlines(),
+            lineterm="",
+            n=0,
+        )
+    )[2:] or ["(only the line endings differ)"]
+    more = len(lines) - DIFF_LINES
+    return "\n".join(
+        lines[:DIFF_LINES] + ([f"... {more} more lines"] if more > 0 else [])
+    )

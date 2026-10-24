@@ -4,7 +4,7 @@
 first, then its folders, nearest first) through the static list in
 `language_codes`, and always returns the list's own spelling. `detect_format`
 names the format of a file in the repo, or None when it is not a locale file.
-`parse_file` is the one place that sends a format to its parser. `build_groups`
+`PARSERS` is the one place that sends a format to its parser. `build_groups`
 turns the groups a `.tx/config` or a GitApp config declares into locale groups and
 files per app.
 Standard library only; no network access, nothing is executed.
@@ -17,6 +17,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
+from types import ModuleType
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 import android_parser
@@ -320,28 +321,42 @@ def detect_format(
 # -- parsing ------------------------------------------------------------------
 
 
+# the one dispatch from a format to its parser, with what the parser's `parse`
+# and `parse_text` take besides the file or the text; Android files are read
+# as source files, so strings marked `translatable="false"` are entries too
+PARSERS: Dict[str, Tuple[ModuleType, Dict[str, Any]]] = {
+    KEYVALUEJSON: (json_parser, {"fmt": KEYVALUEJSON}),
+    STRUCTURED_JSON: (json_parser, {"fmt": STRUCTURED_JSON}),
+    YML: (yaml_parser, {"fmt": YML}),
+    YAML_GENERIC: (yaml_parser, {"fmt": YAML_GENERIC}),
+    PO: (po_parser, {}),
+    ANDROID: (android_parser, {"source": True}),
+    XLIFF: (xliff_parser, {}),
+}
+
+
 def parse_file(path: str, fmt: str) -> Optional[List[Entry]]:
     """Parse the file at `path` as format `fmt`, or None when no parser reads it.
 
-    This is the one dispatch from a format to its parser. `path` is a path the
-    caller has already checked with `textfile.guard_path`. Android files are read
-    as source files (strings marked `translatable="false"` are kept). A parser
-    raises `ParseError` for a file that does not parse; an unreadable file raises
-    `OSError` and a deeply nested one can raise `RecursionError`, which the caller
-    handles. `fmt` is read in any case, as a declared `type` may be written.
+    `path` is a path the caller has already checked with `textfile.guard_path`.
+    A parser raises `ParseError` for a file that does not parse; an unreadable
+    file raises `OSError` and a deeply nested one can raise `RecursionError`,
+    which the caller handles. `fmt` is read in any case, as a declared `type`
+    may be written.
     """
-    fmt = fmt.upper()
-    if fmt in (KEYVALUEJSON, STRUCTURED_JSON):
-        return json_parser.parse(path, fmt)
-    if fmt in (YML, YAML_GENERIC):
-        return yaml_parser.parse(path, fmt)
-    if fmt == PO:
-        return po_parser.parse(path)
-    if fmt == ANDROID:
-        return android_parser.parse(path, source=True)
-    if fmt == XLIFF:
-        return xliff_parser.parse(path)
-    return None
+    found = PARSERS.get(fmt.upper())
+    if found is None:
+        return None
+    module, options = found
+    parsed: List[Entry] = module.parse(path, **options)
+    return parsed
+
+
+def parse_text(text: str, fmt: str) -> List[Entry]:
+    """Parse `text` as format `fmt`, a key of `PARSERS`; raises as `parse_file`."""
+    module, options = PARSERS[fmt]
+    parsed: List[Entry] = module.parse_text(text, **options)
+    return parsed
 
 
 # -- declared groups ----------------------------------------------------------

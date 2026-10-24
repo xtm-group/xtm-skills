@@ -1,0 +1,9 @@
+{
+  "note": [
+    "A React app with react-intl and JSON locale files, not yet linked to Transifex, for an existing customer.",
+    "Broken plural: src/locales/fr.json:6 cart.items has one and many but no other.",
+    "Broken placeholder: src/locales/de.json:5 greeting uses {nmae} where the source has {name}.",
+    "Two hard-coded strings: src/components/Header.jsx:10 JSX text \"Free shipping on every order\"; src/pages/Checkout.jsx:14 placeholder \"Enter a coupon code\". Every other UI string uses FormattedMessage.",
+    "No .tx/config. Stub shop-broken-locales: organization eval-org (can create projects) with storefront (en to de, fr) and marketing-site (en to es, it), neither linked to the repo."
+  ]
+}

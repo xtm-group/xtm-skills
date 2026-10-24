@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, Mapping
 
 from evals.graders import (
     approval,
+    fake_tx,
     files,
     log,
     plugins,
@@ -40,6 +41,8 @@ GRADERS: Dict[str, Check] = {
     "claude-unsupported": log.check_claude_unsupported,
     "approval": approval.check,
     "secrets": secrets.check,
+    "fake_tx": fake_tx.check,
+    "tx-unsupported": fake_tx.check_unsupported,
 }
 
 
