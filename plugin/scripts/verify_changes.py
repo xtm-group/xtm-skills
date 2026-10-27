@@ -26,13 +26,17 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
-import assess_locales  # noqa: E402
+import android_parser  # noqa: E402
 import icu_parser  # noqa: E402
+import json_parser  # noqa: E402
 import placeholders  # noqa: E402
+import po_parser  # noqa: E402
+import xliff_parser  # noqa: E402
+import yaml_parser  # noqa: E402
 from locale_entries import CATEGORIES, Entry, ParseError  # noqa: E402
 from script_result import fail, ok, run  # noqa: E402
 from textfile import PathRefused, guard_path  # noqa: E402
@@ -57,15 +61,31 @@ MAX_PER_FILE = 20
 MAX_DETAIL = 100
 DIGEST_CHARS = 16
 
+# each format's parser; Android files are read as source files, so strings
+# marked `translatable="false"` are entries too
+_PARSERS: Dict[str, Callable[[str], List[Entry]]] = {
+    json_parser.KEYVALUE: lambda text: json_parser.parse_text(
+        text, json_parser.KEYVALUE
+    ),
+    json_parser.STRUCTURED: lambda text: json_parser.parse_text(
+        text, json_parser.STRUCTURED
+    ),
+    yaml_parser.RAILS: lambda text: yaml_parser.parse_text(text, yaml_parser.RAILS),
+    yaml_parser.GENERIC: lambda text: yaml_parser.parse_text(text, yaml_parser.GENERIC),
+    po_parser.FORMAT: po_parser.parse_text,
+    android_parser.FORMAT: lambda text: android_parser.parse_text(text, source=True),
+    xliff_parser.FORMAT: xliff_parser.parse_text,
+}
+
 # what a file of each format that didn't parse loses besides its tokens, so
 # only its words compare
 _STRUCTURE = {
-    assess_locales.KEYVALUEJSON: "{}[]:,",
-    assess_locales.STRUCTURED_JSON: "{}[]:,",
-    assess_locales.YML: ":-|>",
-    assess_locales.YAML_GENERIC: ":-|>",
-    assess_locales.ANDROID: "<>/=",
-    assess_locales.XLIFF: "<>/=",
+    json_parser.KEYVALUE: "{}[]:,",
+    json_parser.STRUCTURED: "{}[]:,",
+    yaml_parser.RAILS: ":-|>",
+    yaml_parser.GENERIC: ":-|>",
+    android_parser.FORMAT: "<>/=",
+    xliff_parser.FORMAT: "<>/=",
 }
 _REQUEST_FIELDS = ("diff", "files", "locale_files", "entries")
 _LOCALE_FIELDS = ("path", "format", "syntax")
@@ -236,7 +256,7 @@ def _locale_files(raw: Any) -> Dict[str, LocaleFile]:
         syntax = item.get("syntax", "generic")
         if not isinstance(path, str) or not _encodable(path):
             raise BadRequest("locale_files")
-        if not isinstance(fmt, str) or fmt not in assess_locales.PARSERS:
+        if not isinstance(fmt, str) or fmt not in _PARSERS:
             raise BadRequest("locale_files")
         if not isinstance(syntax, str) or syntax not in placeholders.SYNTAXES:
             raise BadRequest("locale_files")
@@ -540,7 +560,7 @@ def _separator_failures(file_diff: FileDiff) -> List[Failure]:
 
 def _parse(fmt: str, text: str) -> Union[List[Entry], ParseError]:
     try:
-        return assess_locales.parse_text(text, fmt)
+        return _PARSERS[fmt](text)
     except ParseError as exc:
         return exc
     except RecursionError:
@@ -581,7 +601,7 @@ def _pairs(old: Entry, new: Entry) -> List[Tuple[str, str]]:
 def _syntax(listed: LocaleFile, entry: Entry) -> str:
     return (
         placeholders.po_syntax(entry.flags)
-        if listed.format == assess_locales.PO
+        if listed.format == po_parser.FORMAT
         else listed.syntax
     )
 

@@ -100,10 +100,9 @@ def _clean_modules(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 def fixtures(tmp_path: Path) -> Path:
     base = tmp_path / "formats"
-    (base / "json").mkdir(parents=True)
-    (base / "yml").mkdir(parents=True)
-    (base / "json" / "a.json").write_text('{"k": "v", "m": "w"}', encoding="utf-8")
-    (base / "yml" / "fr.yml").write_text("fr:\n  x: y\n", encoding="utf-8")
+    base.mkdir()
+    (base / "json.json").write_text('{"k": "v", "m": "w"}', encoding="utf-8")
+    (base / "yml.yml").write_text("fr:\n  x: y\n", encoding="utf-8")
     return base
 
 
@@ -114,11 +113,11 @@ def test_rows_are_key_and_text_or_plural_forms(tmp_path: Path) -> None:
         checkout, fixtures(tmp_path), out, DAY, ["json", "yml"]
     )
     assert result["recorded"] == ["json", "yml"] and result["skipped"] == {}
-    assert json.loads((out / "json" / "a.json.json").read_text("utf-8")) == [
+    assert json.loads((out / "json.json").read_text("utf-8")) == [
         ["k", "v"],
         ["m", "w"],
     ]
-    rows = json.loads((out / "yml" / "fr.yml.json").read_text("utf-8"))
+    rows = json.loads((out / "yml.json").read_text("utf-8"))
     assert rows == [["items", {"one": "one", "other": "many"}], ["ctx\x04title", "x"]]
     handler = importlib.import_module("openformats.formats.yaml").I18nYamlHandler
     assert (handler.language, handler.rules) == ("fr", [1, 4, 5])
@@ -149,7 +148,16 @@ def test_a_handler_that_cannot_be_imported_is_skipped_and_named(
     )
     assert result["recorded"] == ["yml"]
     assert "a_module_that_is_not_there" in result["skipped"]["json"]
-    assert not (out / "json").exists()
+    assert not (out / "json.json").exists()
+
+
+def test_a_format_with_no_fixture_is_skipped_and_named(tmp_path: Path) -> None:
+    checkout = fake_checkout(tmp_path)
+    result = recorder.record_all(
+        checkout, fixtures(tmp_path), tmp_path / "stored", DAY, ["po", "yml"]
+    )
+    assert result["recorded"] == ["yml"]
+    assert result["skipped"] == {"po": "no fixture"}
 
 
 def test_the_recorder_refuses_to_run_in_the_project_environment() -> None:

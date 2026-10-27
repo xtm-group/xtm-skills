@@ -40,6 +40,8 @@ def _diff_request(path: str) -> str:
 def _call(script: str, path: str) -> Tuple[str, List[str]]:
     """The stdin and arguments that hand `path` to `script`."""
     return {
+        "gitapp_config.py": ("", ["files", "--file", path]),
+        "inventory.py": ("", ["--tx-config", path]),
         "tx_cli.py": ("", ["outcome", "--exit", "1", "--log", path]),
         "tx_config.py": (json.dumps(CONFIG_REQUEST), ["check", "--file", path]),
         "verify_changes.py": (_diff_request(path), ["check"]),
@@ -47,7 +49,14 @@ def _call(script: str, path: str) -> Tuple[str, List[str]]:
     }[script]
 
 
-SCRIPT_NAMES = ["presence.py", "tx_cli.py", "tx_config.py", "verify_changes.py"]
+SCRIPT_NAMES = [
+    "gitapp_config.py",
+    "inventory.py",
+    "presence.py",
+    "tx_cli.py",
+    "tx_config.py",
+    "verify_changes.py",
+]
 
 
 def test_every_entry_point_is_covered() -> None:

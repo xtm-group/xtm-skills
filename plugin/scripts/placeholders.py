@@ -436,6 +436,10 @@ def _attributes(body: str, start: int, end: int, result: Tokens) -> List[str]:
             if q < n and body[q] in "\"'":
                 close = body.find(body[q], q + 1)
                 p = n if close == -1 else close + 1
+            elif body.startswith(('\\"', "\\'"), q):
+                # a quote escaped as in JSON text (`href=\"x\"`), as Transifex stores it
+                close = body.find(body[q : q + 2], q + 2)
+                p = n if close == -1 else close + 2
             else:
                 value = _UNQUOTED.match(body, q)
                 p = q + (len(value.group(0)) if value else 0)

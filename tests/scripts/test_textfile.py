@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import List
 
 import pytest
 import textfile
@@ -281,6 +282,90 @@ def test_guard_refuses_a_read_through_a_symlink_to_an_env_file(
     assert caught.value.code == "env-file"
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "server.pem",
+        "certs/Private.KEY",
+        "a/cert.p12",
+        "store.PFX",
+        "id_rsa",
+        ".ssh/id_rsa.pub",
+        "id_ed25519",
+    ],
+)
+def test_guard_refuses_a_read_of_a_key_file_but_not_a_write(
+    tmp_path: Path, name: str
+) -> None:
+    with pytest.raises(PathRefused) as caught:
+        guard_path(tmp_path, name, written=False)
+    assert caught.value.code == "env-file"
+    guard_path(tmp_path, name)
+
+
+def test_guard_refuses_a_read_through_a_symlink_to_a_key_file(tmp_path: Path) -> None:
+    (tmp_path / "id_rsa").write_text("KEY\n")
+    _symlink(tmp_path / "deploy.txt", tmp_path / "id_rsa")
+    with pytest.raises(PathRefused) as caught:
+        guard_path(tmp_path, "deploy.txt", written=False)
+    assert caught.value.code == "env-file"
+
+
+def test_guard_refuses_a_key_file_before_any_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "server.pem").write_text("KEY\n")
+
+    def no_open(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a file was opened")
+
+    monkeypatch.setattr("builtins.open", no_open)
+    monkeypatch.setattr(os, "open", no_open)
+    with pytest.raises(PathRefused) as caught:
+        guard_path(tmp_path, "server.pem", written=False)
+    assert caught.value.code == "env-file"
+
+
+def test_guard_asks_is_env_file_for_the_path_and_a_symlink_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "real.json").write_text("{}\n")
+    _symlink(tmp_path / "alias.json", tmp_path / "real.json")
+    asked = []
+    real = textfile.is_env_file
+
+    def spy(path: str) -> bool:
+        asked.append(path)
+        return real(path)
+
+    monkeypatch.setattr(textfile, "is_env_file", spy)
+    guard_path(tmp_path, "alias.json", written=False)
+    assert asked == ["alias.json", "real.json"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env",
+        "a/.ENV.local",
+        "certs/server.pem",
+        "certs\\server.pem",
+        "config\\.env",
+        "ID_RSA",
+        "k.key",
+    ],
+)
+def test_is_env_file_refuses_env_and_key_files(path: str) -> None:
+    assert textfile.is_env_file(path) is True
+
+
+@pytest.mark.parametrize(
+    "path", ["locales/en.json", "keyboard.json", "pem/en.json", "key.yml", "envs.json"]
+)
+def test_is_env_file_accepts_other_files(path: str) -> None:
+    assert textfile.is_env_file(path) is False
+
+
 def test_guard_accepts_absolute_path_inside(tmp_path: Path) -> None:
     result = guard_path(tmp_path, str(tmp_path / "a.txt"))
     assert result == tmp_path.resolve() / "a.txt"
@@ -498,6 +583,83 @@ def test_refusal_message_has_no_folder(tmp_path: Path) -> None:
     with pytest.raises(PathRefused) as info:
         guard_path(tmp_path, "../x")
     assert str(tmp_path) not in str(info.value)
+
+
+# walk
+
+
+def _files(root: Path, names: List[str]) -> None:
+    for name in names:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x\n")
+
+
+def test_walk_lists_the_files_under_a_folder_sorted(tmp_path: Path) -> None:
+    _files(tmp_path, ["src/b.json", "src/a/c.json", "other/d.json"])
+    assert list(textfile.walk(tmp_path, "src")) == ["src/a/c.json", "src/b.json"]
+    assert list(textfile.walk(tmp_path)) == [
+        "other/d.json",
+        "src/a/c.json",
+        "src/b.json",
+    ]
+
+
+@pytest.mark.parametrize(
+    "folder", ["node_modules", "Pods", "PODS", ".venv", "build", ".next", "vendor"]
+)
+def test_walk_never_enters_a_skip_folder(tmp_path: Path, folder: str) -> None:
+    _files(tmp_path, [f"app/{folder}/x/en.json", "app/en.json"])
+    assert list(textfile.walk(tmp_path)) == ["app/en.json"]
+
+
+def test_walk_never_enters_git_or_a_symlinked_folder(tmp_path: Path) -> None:
+    _files(tmp_path, [".git/config", "real/en.json"])
+    _symlink(tmp_path / "linked", tmp_path / "real", is_dir=True)
+    assert list(textfile.walk(tmp_path)) == ["real/en.json"]
+
+
+def test_walk_yields_nothing_for_a_refused_or_missing_folder(tmp_path: Path) -> None:
+    _files(tmp_path, [".env/secrets.json", "a.json"])
+    assert list(textfile.walk(tmp_path, ".env")) == []
+    assert list(textfile.walk(tmp_path, "../")) == []
+    assert list(textfile.walk(tmp_path, "missing")) == []
+
+
+def test_walk_never_enters_an_excluded_folder_or_lists_an_excluded_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _files(tmp_path, ["app/en.json", "third_party/lib/en.json", "gen/en.json"])
+    entered: List[str] = []
+    real = os.scandir
+
+    def spy(path: object = ".") -> object:
+        entered.append(os.fspath(path))  # type: ignore[call-overload]
+        return real(path)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(os, "scandir", spy)
+    found = textfile.walk(
+        tmp_path, exclude=lambda p: p in ("third_party", "gen/en.json")
+    )
+    assert list(found) == ["app/en.json"]
+    assert not [p for p in entered if "third_party" in p]
+
+
+def test_walk_enters_at_most_depth_folders(tmp_path: Path) -> None:
+    _files(tmp_path, ["en.json", "a/fr.json", "a/b/de.json"])
+    assert list(textfile.walk(tmp_path, depth=0)) == ["en.json"]
+    assert list(textfile.walk(tmp_path, depth=1)) == ["a/fr.json", "en.json"]
+    assert list(textfile.walk(tmp_path, "a", depth=0)) == ["a/fr.json"]
+
+
+def test_walk_opens_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _files(tmp_path, ["src/en.json"])
+
+    def no_open(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a file was opened")
+
+    monkeypatch.setattr("builtins.open", no_open)
+    assert list(textfile.walk(tmp_path)) == ["src/en.json"]
 
 
 # layout

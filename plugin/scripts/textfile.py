@@ -3,7 +3,8 @@
 `read_text` decodes a file, honouring a declared PO or XML encoding, and keeps
 line numbers the same for `\\n` and `\\r\\n` endings. `read_and_parse` decodes and
 parses in one step. `guard_path` resolves a repo-relative path, reads no file,
-and refuses paths that leave the repo.
+and refuses paths that leave the repo. `walk` lists the files under a folder,
+skipping `SKIP_FOLDERS`.
 Standard library only; no network access.
 """
 
@@ -13,7 +14,7 @@ import codecs
 import os
 import re
 from pathlib import Path, PurePath
-from typing import Any, Callable, List, Optional, Tuple, Union
+from typing import Any, Callable, Iterator, List, Optional, Tuple, Union
 
 from locale_entries import Entry, ParseError
 
@@ -227,9 +228,24 @@ def _is_junction(path: str) -> bool:
         return False
 
 
+_KEY_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+_KEY_PREFIXES = ("id_rsa", "id_ed25519")
+
+
 def is_env_file(path: str) -> bool:
-    """True for a path with any part starting with `.env`, in any case: never opened."""
-    return any(part.casefold().startswith(".env") for part in path.split("/"))
+    """True for a secret file, which is never opened.
+
+    That is a path with any part starting with `.env`, or a key or certificate
+    file name (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`), in
+    any case; `/` and `\\` both separate parts.
+    """
+    parts = [part.casefold() for part in path.replace("\\", "/").split("/")]
+    name = parts[-1]
+    return (
+        any(part.startswith(".env") for part in parts)
+        or name.endswith(_KEY_SUFFIXES)
+        or name.startswith(_KEY_PREFIXES)
+    )
 
 
 def guard_path(
@@ -242,8 +258,8 @@ def guard_path(
     Raises `PathRefused` for a path outside the repo (`outside-repo`), inside a
     `.git` folder, or a symlink into one (`inside-git`), through a symlinked
     folder (`symlinked-folder`), or a symlink pointing outside the repo
-    (`symlink-outside`). With `written=False` (a read) it also refuses a path with
-    a part starting with `.env`, in any case, or a symlink to one (`env-file`).
+    (`symlink-outside`). With `written=False` (a read) it also refuses a secret
+    file as `is_env_file` defines it, or a symlink to one (`env-file`).
     A junction counts as a symlink. A missing path is
     accepted. A symlink as the last part that points inside the repo is
     accepted, and the result is the link path, not its target.
@@ -278,8 +294,8 @@ def guard_path(
         raise PathRefused("inside-git", "path is inside a .git folder")
     if any(":" in part for part in parts):
         raise PathRefused("outside-repo", "path part holds a colon")
-    if not written and any(part.casefold().startswith(".env") for part in parts):
-        raise PathRefused("env-file", "path is an .env file")
+    if not written and is_env_file("/".join(parts)):
+        raise PathRefused("env-file", "path is a secret file")
     current = root
     for index, part in enumerate(parts):
         current = current / part
@@ -299,8 +315,8 @@ def guard_path(
             raise PathRefused("symlink-outside", "symlink points outside the repo")
         if any(_is_git(p) for p in inside):
             raise PathRefused("inside-git", "symlink points into a .git folder")
-        if not written and any(p.casefold().startswith(".env") for p in inside):
-            raise PathRefused("env-file", "symlink points to an .env file")
+        if not written and is_env_file("/".join(inside)):
+            raise PathRefused("env-file", "symlink points to a secret file")
     # Last check: what the operating system resolves, such as a junction or a
     # short name, must still be under the repo and outside `.git`.
     try:
@@ -313,3 +329,94 @@ def guard_path(
     if any(_is_git(part) for part in real_parts):
         raise PathRefused("inside-git", "path is inside a .git folder")
     return root / relative
+
+
+# Folders `walk` never enters, matched by name in any case: dependencies, Python
+# environments and caches, tool folders and build output.
+SKIP_FOLDERS = frozenset(
+    name.casefold()
+    for name in (
+        "node_modules",
+        "bower_components",
+        "jspm_packages",
+        "vendor",
+        "Pods",
+        "Carthage",
+        "site-packages",
+        ".venv",
+        "venv",
+        ".tox",
+        "__pycache__",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".gradle",
+        ".idea",
+        ".vscode",
+        ".dart_tool",
+        ".cache",
+        ".turbo",
+        ".yarn",
+        "coverage",
+        "build",
+        "dist",
+        "out",
+        "target",
+        "bin",
+        "obj",
+        "DerivedData",
+        ".next",
+        ".nuxt",
+        ".svelte-kit",
+        ".output",
+        ".angular",
+    )
+)
+
+
+def walk(
+    repo: Union[str, "os.PathLike[str]"],
+    folder: str = "",
+    exclude: Optional[Callable[[str], bool]] = None,
+    depth: Optional[int] = None,
+) -> Iterator[str]:
+    """Yield the repo-relative paths (`/`-separated, sorted) of the files under `folder`.
+
+    Never enters a symlinked folder, a `.git` folder or a `SKIP_FOLDERS` folder,
+    and opens no file. `exclude` is asked with each repo-relative folder and file
+    path: a folder it excludes is never entered, a file it excludes is never
+    listed. `depth` limits how many folder levels below `folder` are entered (0:
+    only `folder`'s own files). A folder `guard_path` refuses, or a missing one,
+    yields nothing.
+    """
+    try:
+        start = guard_path(repo, folder, written=False)
+    except PathRefused:
+        return
+    if not start.is_dir() or start.is_symlink():
+        return
+    root = guard_path(repo, "")
+    levels = len(start.relative_to(root).parts)
+    found: List[str] = []
+    for here, dirnames, filenames in os.walk(start):
+        rel = Path(here).relative_to(root).as_posix()
+        prefix = "" if rel == "." else rel + "/"
+        deep = (
+            depth is not None
+            and len(Path(here).relative_to(root).parts) - levels >= depth
+        )
+        dirnames[:] = [
+            name
+            for name in dirnames
+            if not deep
+            and name.casefold() not in SKIP_FOLDERS
+            and not _is_git(name)
+            and not os.path.islink(os.path.join(here, name))
+            and not _is_junction(os.path.join(here, name))
+            and not (exclude is not None and exclude(prefix + name))
+        ]
+        found.extend(
+            prefix + name
+            for name in filenames
+            if exclude is None or not exclude(prefix + name)
+        )
+    yield from sorted(found)

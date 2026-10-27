@@ -697,3 +697,274 @@ def test_new_project_codes_come_from_the_language_list() -> None:
     assert code == 0
     assert result["ok"], result["problems"]
     assert result["extra_languages"] == []
+
+
+def test_new_project_reports_a_code_not_in_the_list() -> None:
+    project = {"organization": "eval-org", "slug": "repo", "languages": None}
+    code, result = _command(
+        _request(text=None, repo_targets=["de", "xx-fake"], project=project)
+    )
+    assert code == 0
+    assert [(p["code"], p["status"]) for p in result["problems"]] == [
+        ("xx-fake", "none")
+    ]
+
+
+def test_new_project_with_an_unknown_source_is_a_source_problem() -> None:
+    project = {"organization": "eval-org", "slug": "repo", "languages": None}
+    code, result = _command(_request(text=None, repo_source="xx-fake", project=project))
+    assert code == 0
+    assert [p["kind"] for p in result["problems"]] == ["source"]
+
+
+def test_command_starts_no_process_and_loads_no_network_module() -> None:
+    probe = (
+        "import runpy, subprocess, sys\n"
+        "def refuse(*a, **k):\n"
+        "    raise AssertionError('process started')\n"
+        "subprocess.Popen = refuse\n"
+        "sys.argv = [sys.argv[1], 'check']\n"
+        "try:\n"
+        "    runpy.run_path(sys.argv[0], run_name='__main__')\n"
+        "finally:\n"
+        "    bad = {'socket', 'ssl', 'http.client', 'urllib.request'} & set(sys.modules)\n"
+        "    sys.stderr.write('MODULES ' + ','.join(sorted(bad)))\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", probe, str(SCRIPT)],
+        input=json.dumps(_request()).encode("utf-8"),
+        capture_output=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["ok"] is True
+    assert done.stderr.decode().endswith("MODULES ")
+
+
+# resources: each section's files, mapped as the CLI maps them
+
+# The tree `tx status` was recorded on: its output is in TX_STATUS, so a change
+# here needs a new recording.
+TX_CONFIG = """\
+[main]
+host = https://www.transifex.com
+lang_map = pt_BR: brazil
+
+[o:eval-org:p:web-app:r:messages]
+file_filter = src/lang/<lang>.json
+source_file = src/lang/en.json
+source_lang = en
+type = KEYVALUEJSON
+lang_map = pt_BR: pt-br
+trans.de = src/lang/german.json
+
+[o:eval-org:p:web-app:r:emails]
+file_filter = emails/<lang>.json
+source_file = emails/en.json
+source_lang = en
+type = KEYVALUEJSON
+"""
+TX_FILES = [
+    "src/lang/en.json",
+    "src/lang/fr.json",
+    "src/lang/german.json",
+    "src/lang/pt-br.json",
+]
+TX_STATUS = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "inventory" / "tx-status.txt"
+)
+
+
+def _resources(root: Path, codes: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    import tx_config
+
+    text = (root / ".tx" / "config").read_text(encoding="utf-8")
+    return tx_config.resources(parse(text), root, codes)
+
+
+def _tree(root: Path, config: str, files: List[str]) -> Path:
+    (root / ".tx").mkdir(parents=True)
+    (root / ".tx" / "config").write_text(config, encoding="utf-8")
+    for name in files:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("{}\n", encoding="utf-8")
+    return root
+
+
+def test_resources_lists_the_files_on_disk_keyed_by_the_local_code(
+    tmp_path: Path,
+) -> None:
+    messages, emails = _resources(_tree(tmp_path, TX_CONFIG, TX_FILES))
+    assert messages == {
+        "id": "o:eval-org:p:web-app:r:messages",
+        "source_file": "src/lang/en.json",
+        "pattern": "src/lang/<lang>.json",
+        "type": "KEYVALUEJSON",
+        "source_lang": "en",
+        "lang_map": {"pt_BR": "pt-br"},
+        "translations": {
+            "de": "src/lang/german.json",
+            "en": "src/lang/en.json",
+            "fr": "src/lang/fr.json",
+            # the CLI also reads the override's own file as a language
+            "german": "src/lang/german.json",
+            "pt-br": "src/lang/pt-br.json",
+        },
+    }
+    assert emails == {
+        "id": "o:eval-org:p:web-app:r:emails",
+        "source_file": "emails/en.json",
+        "pattern": "emails/<lang>.json",
+        "type": "KEYVALUEJSON",
+        "source_lang": "en",
+        "lang_map": {"pt_BR": "brazil"},
+        "translations": {},
+    }
+
+
+def test_resources_matches_an_empty_code_as_the_cli_does(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = a/<lang>.json\nsource_file = a/en.json\n"
+    )
+    root = _tree(tmp_path, config, ["a/en.json", "a/.json"])
+    (resource,) = _resources(root)
+    assert resource["translations"] == {"": "a/.json", "en": "a/en.json"}
+
+
+def test_resources_with_codes_gives_each_code_its_path(tmp_path: Path) -> None:
+    tree = _tree(tmp_path, TX_CONFIG, TX_FILES)
+    messages, emails = _resources(tree, ["fr", "pt_BR", "de", "es"])
+    assert messages["translations"] == {
+        "fr": "src/lang/fr.json",
+        "pt_BR": "src/lang/pt-br.json",
+        "de": "src/lang/german.json",
+        "es": "src/lang/es.json",
+    }
+    assert emails["translations"]["pt_BR"] == "emails/brazil.json"
+
+
+def test_resources_matches_lang_in_a_folder_and_inside_a_name(tmp_path: Path) -> None:
+    config = (
+        "[main]\nhost = https://www.transifex.com\n\n"
+        "[o:eval-org:p:app:r:po]\nfile_filter = locale/<lang>/LC_MESSAGES/app.po\n"
+        "source_file = locale/app.pot\nsource_lang = en\ntype = PO\n\n"
+        "[o:eval-org:p:app:r:json]\nfile_filter = ./i18n/messages_<lang>.json\n"
+        "source_file = i18n/messages_en.json\nsource_lang = en\ntype = KEYVALUEJSON\n"
+    )
+    root = _tree(
+        tmp_path,
+        config,
+        [
+            "locale/fr/LC_MESSAGES/app.po",
+            "locale/de/LC_MESSAGES/other.po",
+            "i18n/messages_en.json",
+            "i18n/messages_pt-br.json",
+            "i18n/notes.json",
+        ],
+    )
+    po, json_resource = _resources(root)
+    assert po["translations"] == {"fr": "locale/fr/LC_MESSAGES/app.po"}
+    assert json_resource["pattern"] == "i18n/messages_<lang>.json"
+    assert json_resource["translations"] == {
+        "en": "i18n/messages_en.json",
+        "pt-br": "i18n/messages_pt-br.json",
+    }
+
+
+def test_resources_drops_only_a_bad_lang_map(tmp_path: Path) -> None:
+    config = (
+        "[main]\nhost = https://www.transifex.com\n\n"
+        "[o:eval-org:p:app:r:a]\nfile_filter = a/<lang>.json\nsource_file = a/en.json\n"
+        "lang_map = pt_BR pt-br\n\n"
+        "[o:eval-org:p:app:r:b]\nfile_filter = b/<lang>.json\nsource_file = b/en.json\n"
+        "lang_map = pt_BR: pt-br\n"
+    )
+    root = _tree(tmp_path, config, ["a/en.json", "a/fr.json"])
+    first, second = _resources(root)
+    assert first["error"] == "lang-map"
+    assert first["lang_map"] == {}
+    assert first["translations"] == {"en": "a/en.json", "fr": "a/fr.json"}
+    assert "error" not in second and second["lang_map"] == {"pt_BR": "pt-br"}
+
+
+def test_resources_refuses_a_file_filter_leaving_the_root(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = ../other/<lang>.json\n"
+        "source_file = ../other/en.json\n"
+    )
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "fr.json").write_text("{}\n")
+    root = _tree(tmp_path / "repo", config, [])
+    (resource,) = _resources(root)
+    assert resource["error"] == "unsafe-path"
+    assert resource["translations"] == {}
+
+
+def test_resources_never_reads_a_code_out_of_a_shorter_name(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = l/messages.<lang>.json\n"
+        "source_file = l/messages.json\n"
+    )
+    root = _tree(tmp_path, config, ["l/messages.json", "l/messages.fr.json"])
+    (resource,) = _resources(root)
+    assert resource["translations"] == {"fr": "l/messages.fr.json"}
+
+
+def test_resources_gives_each_lang_of_a_path_one_code(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = l/<lang>/<lang>.json\n"
+        "source_file = l/en/en.json\n"
+    )
+    root = _tree(tmp_path, config, ["l/fr/fr.json", "l/fr/de.json"])
+    (resource,) = _resources(root)
+    assert resource["translations"] == {"fr": "l/fr/fr.json"}
+
+
+def test_resources_refuses_an_override_leaving_the_root(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = l/<lang>.json\n"
+        "source_file = l/en.json\ntrans.fr = ../x.json\n"
+    )
+    (resource,) = _resources(_tree(tmp_path, config, ["l/en.json"]))
+    assert resource["error"] == "unsafe-path"
+    assert resource["translations"] == {}
+
+
+def test_resources_skips_an_empty_override(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = l/<lang>.json\n"
+        "source_file = l/en.json\ntrans.fr =\ntrans. = l/x.json\n"
+    )
+    (resource,) = _resources(_tree(tmp_path, config, ["l/en.json", "l/fr.json"]))
+    assert resource["translations"] == {"en": "l/en.json", "fr": "l/fr.json"}
+
+
+def test_resources_equals_what_tx_status_recorded(tmp_path: Path) -> None:
+    recorded = TX_STATUS
+    if not recorded.is_file():
+        pytest.skip("tx-status.txt is not recorded yet")
+    expected = set()
+    for line in recorded.read_text(encoding="utf-8").splitlines():
+        if line.startswith("- "):
+            code, _, path = line[2:].partition(":")
+            path = path.replace("(source)", "").strip()
+            expected.add((code.strip(), path[2:] if path.startswith("./") else path))
+    found = {
+        (code, path)
+        for resource in _resources(_tree(tmp_path, TX_CONFIG, TX_FILES))
+        for code, path in resource["translations"].items()
+    }
+    assert found == expected
+
+
+def test_a_bad_main_lang_map_keeps_each_sections_own(tmp_path: Path) -> None:
+    config = (
+        "[main]\nlang_map = pt_BR brazil\n\n"
+        "[o:eval-org:p:app:r:a]\nfile_filter = a/<lang>.json\nsource_file = a/en.json\n"
+        "lang_map = pt_BR: pt-br\n\n"
+        "[o:eval-org:p:app:r:b]\nfile_filter = b/<lang>.json\nsource_file = b/en.json\n"
+    )
+    first, second = _resources(_tree(tmp_path, config, []))
+    assert first["lang_map"] == {"pt_BR": "pt-br"}
+    assert first["error"] == second["error"] == "lang-map"
+    assert second["lang_map"] == {}

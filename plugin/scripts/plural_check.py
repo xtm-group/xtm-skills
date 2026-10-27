@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import List, Optional, Sequence, Set, Tuple
 
 import icu_parser
-import plural_rules
+import languages
 from locale_entries import CATEGORIES, Entry, Finding, Group, suffix_groups
 
 UNKNOWN = "plural-category-unknown"
@@ -47,7 +47,7 @@ def check(
     file, whose header count is `nplurals`.
     """
     found: List[Finding] = []
-    cats = plural_rules.categories(language) if language else None
+    cats = languages.categories(language) if language else None
     if i18next:
         found.extend(
             _check_suffix_groups(entries, file, language, cats, source, source_language)
@@ -182,7 +182,7 @@ def _check_suffix_groups(
     if source is None:
         decided = _plural_groups(entries, cats)
     else:
-        src_cats = plural_rules.categories(source_language) if source_language else cats
+        src_cats = languages.categories(source_language) if source_language else cats
         decided = _plural_groups(source, src_cats)
     found: List[Finding] = []
     for group, members in suffix_groups(entries, need_other=False).items():

@@ -520,6 +520,13 @@ def test_markup_unquoted_duplicate_and_nameless_attributes() -> None:
     ]
 
 
+def test_markup_attribute_quoted_with_escaped_quotes() -> None:
+    # JSON text as Transifex stores it keeps the backslash before each quote
+    r = extract("<a href=\\\"/x\\\" title=\\'y z\\'>go</a>", "generic")
+    assert errors(r) == []
+    assert r.tokens[0].attrs == ("href", "title")
+
+
 def test_markup_token_positions() -> None:
     text = "a <b>x</b>"
     r = extract(text, "generic")

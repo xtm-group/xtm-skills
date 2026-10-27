@@ -99,9 +99,8 @@ def seeds() -> Iterator[Tuple[str, str, bytes]]:
     for fmt, samples in sorted(SEEDS.items()):
         for number, data in enumerate(samples):
             yield fmt, f"inline-{number}", data
-    for folder in sorted(FORMATS.iterdir()):
-        for path in sorted(folder.iterdir()):
-            yield folder.name, path.name, path.read_bytes()
+    for path in sorted(FORMATS.iterdir()):
+        yield path.stem, path.name, path.read_bytes()
 
 
 def run(parse: Callable[[Path], List[Entry]], path: Path, data: bytes) -> None:
