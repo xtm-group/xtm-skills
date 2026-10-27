@@ -1,8 +1,12 @@
-"""Write `plugin/scripts/language_codes.py` from the Transifex API.
+"""Write the generated part of `plugin/scripts/languages.py` from the Transifex API.
 
 Dev tooling; never shipped. Run it by hand, once, from the repo root:
 
-    uv run python tools/gen_language_codes.py
+    uv run python tools/gen_languages.py
+
+Only the block between the `BEGIN` and `END` marker lines is rewritten; the
+hand-written helpers around it stay as they are. A file without both markers is
+left untouched.
 
 It calls `GET https://rest.api.transifex.com/languages` once. The endpoint has no
 pagination, so one response holds every language; if a `links.next` ever
@@ -47,8 +51,10 @@ from typing import (
 URL = "https://rest.api.transifex.com/languages"
 TOKEN_VARIABLE = "TRANSIFEX_API_TOKEN"
 DEFAULT_OUTPUT = (
-    Path(__file__).resolve().parents[1] / "plugin" / "scripts" / "language_codes.py"
+    Path(__file__).resolve().parents[1] / "plugin" / "scripts" / "languages.py"
 )
+BEGIN = "# BEGIN GENERATED: the Transifex API language list"
+END = "# END GENERATED"
 TIMEOUT_SECONDS = 60
 PLURAL_ORDER = ("zero", "one", "two", "few", "many", "other")
 # What a gettext plural equation is made of: `n`, numbers and C operators.
@@ -133,7 +139,7 @@ def _tuple(values: Sequence[str]) -> str:
 
 
 def render(codes: Sequence[str], date: str, plurals: Optional[Plurals] = None) -> str:
-    """Return the text of `language_codes.py` for these codes and plural data."""
+    """Return the generated block of `languages.py` for these codes and plural data."""
     plurals = plurals or {}
     lines = [
         "# Transifex language codes, exactly as the API returns them (`az@Arab` and",
@@ -145,8 +151,6 @@ def render(codes: Sequence[str], date: str, plurals: Optional[Plurals] = None) -
         "# above (the endpoint needs an API token; it is not public).",
         "# Plural categories and equations are the API's, for the languages it gives them for.",
         "# Static data: nothing is fetched at run time.",
-        "",
-        "from typing import Dict, FrozenSet, Tuple",
         "",
         "CODES: Tuple[str, ...] = (",
     ]
@@ -174,6 +178,18 @@ def render(codes: Sequence[str], date: str, plurals: Optional[Plurals] = None) -
         )
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def splice(text: str, block: str) -> str:
+    """`text` with the lines between its `BEGIN` and `END` markers replaced by `block`."""
+    start = text.find(BEGIN + "\n")
+    end = text.find(END, start + 1) if start >= 0 else -1
+    if start < 0 or end < 0:
+        raise GeneratorError(
+            "The output file has no " + BEGIN + " and " + END + " lines. "
+            "Nothing was written."
+        )
+    return text[: start + len(BEGIN) + 1] + block + text[end:]
 
 
 def fetch(token: str, opener: Callable[..., Any]) -> Any:
@@ -255,7 +271,7 @@ def main(
     parser.add_argument(
         "--output",
         default=str(DEFAULT_OUTPUT),
-        help="file to write (default: plugin/scripts/language_codes.py)",
+        help="file to write (default: plugin/scripts/languages.py)",
     )
     args = parser.parse_args(argv)
     token = environment.get(TOKEN_VARIABLE, "").strip()
@@ -272,12 +288,13 @@ def main(
         payload = fetch(token, opener if opener is not None else urllib.request.urlopen)
         codes = parse_codes(payload)
         plurals = parse_plurals(payload)
-        write_atomic(target, render(codes, date, plurals))
+        current = target.read_text(encoding="utf-8")
+        write_atomic(target, splice(current, render(codes, date, plurals)))
     except GeneratorError as error:
         err.write("Error: " + str(error) + "\n")
         return 1
     except OSError:
-        err.write("Error: could not write " + str(target) + ".\n")
+        err.write("Error: could not read or write " + str(target) + ".\n")
         return 1
     out.write(
         "Wrote "

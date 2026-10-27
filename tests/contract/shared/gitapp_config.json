@@ -1,0 +1,8 @@
+[
+  {"args": ["remote", "--repo", "."], "expect": "ok"},
+  {"args": ["files", "--repo", ".", "--file", ".github/workflows/ci.yml"], "expect": "ok"},
+  {"args": ["files", "--repo", ".", "--file", "txfake-missing.yml"], "expect": "error"},
+  {"args": ["files", "--repo", "."], "expect": "error"},
+  {"args": [], "expect": "error"},
+  {"args": ["bogus"], "expect": "error"}
+]

@@ -1,0 +1,10 @@
+# Gathering data for resources
+
+web-app -> emails (1 of 2)
+
+web-app -> messages (2 of 2)
+- en: ./src/lang/en.json  (source)
+- fr: ./src/lang/fr.json 
+- german: ./src/lang/german.json 
+- pt-br: ./src/lang/pt-br.json 
+- de: src/lang/german.json 

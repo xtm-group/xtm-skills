@@ -1,3 +1,89 @@
+"""Transifex language codes and plural rules, and the one rule for matching a name.
+
+`key` and `match` are how every step compares a language name with Transifex's
+codes: case is ignored and `-` reads as `_`, and a near match counts
+only when exactly one code has it. `categories` and `plural_forms` give a
+language's plural categories and its gettext `Plural-Forms` value, falling back
+from a region or a variant to the language. The data between the generated
+markers below comes from the Transifex API language list and is never edited by
+hand. Standard library only; nothing is fetched at run time.
+"""
+
+from __future__ import annotations
+
+import functools
+from typing import AbstractSet, Dict, FrozenSet, Mapping, Optional, Tuple, TypeVar
+
+_T = TypeVar("_T")
+
+
+def key(name: str) -> str:
+    """The match key of a language name: case ignored and `-` read as `_`.
+
+    `pt-br`, `pt_BR` and `PT-BR` share a key; `ptbr` does not.
+    """
+    return name.replace("-", "_").lower()
+
+
+@functools.lru_cache(maxsize=4)
+def _index(codes: FrozenSet[str]) -> Dict[str, Tuple[str, ...]]:
+    """The codes grouped by their key."""
+    index: Dict[str, Tuple[str, ...]] = {}
+    for code in sorted(codes):
+        index[key(code)] = index.get(key(code), ()) + (code,)
+    return index
+
+
+def match(name: str, codes: Optional[AbstractSet[str]] = None) -> Optional[str]:
+    """The code `name` stands for, in the list's own spelling, or None.
+
+    An exact match on the name as written wins. Otherwise the codes with the same
+    `key` are used only when exactly one has it (`pt-br` gives `pt_BR`, `zh_Hans`
+    gives `zh-Hans`, `az@arab` gives `az@Arab`). `codes` defaults to every
+    Transifex code.
+    """
+    pool = LANGUAGE_CODES if codes is None else frozenset(codes)
+    if name in pool:
+        return name
+    found = _index(pool).get(key(name), ())
+    return found[0] if len(found) == 1 else None
+
+
+def _lookup(table: Mapping[str, _T], name: str) -> Optional[_T]:
+    """The entry of `table` for a language name.
+
+    An exact code wins (a `-` reads as `_`), then `match`, then the language
+    alone (`fr_CA` and `sr@latin` read as `fr` and `sr`).
+    """
+    code = name.replace("-", "_")
+    listed = match(name)
+    for candidate in (code, listed, (listed or code).split("_")[0].split("@")[0]):
+        if candidate is not None and candidate in table:
+            return table[candidate]
+    return None
+
+
+@functools.lru_cache(maxsize=1)
+def _plural_forms() -> Dict[str, str]:
+    """The gettext `Plural-Forms` value of each language with plural rules."""
+    return {
+        code: f"nplurals={len(PLURAL_CATEGORIES[code])}; plural={equation};"
+        for code, equation in PLURAL_EQUATIONS.items()
+        if code in PLURAL_CATEGORIES
+    }
+
+
+def categories(name: str) -> Optional[Tuple[str, ...]]:
+    """The plural categories of a language, or None when it has no plural rules."""
+    return _lookup(PLURAL_CATEGORIES, name)
+
+
+def plural_forms(name: str) -> Optional[str]:
+    """The gettext `Plural-Forms` value of a language, or None without one."""
+    return _lookup(_plural_forms(), name)
+
+
+# BEGIN GENERATED: the Transifex API language list
 # Transifex language codes, exactly as the API returns them (`az@Arab` and
 # `sr@latin` included).
 # Source: the Transifex API language list (GET https://rest.api.transifex.com/languages).
@@ -5,8 +91,6 @@
 # above (the endpoint needs an API token; it is not public).
 # Plural categories and equations are the API's, for the languages it gives them for.
 # Static data: nothing is fetched at run time.
-
-from typing import Dict, FrozenSet, Tuple
 
 CODES: Tuple[str, ...] = (
     "aa_DJ",
@@ -2226,3 +2310,4 @@ PLURAL_EQUATIONS: Dict[str, str] = {
     "zu_ZA": "(n != 1)",
     "zza": "(n != 1)",
 }
+# END GENERATED

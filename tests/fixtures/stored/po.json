@@ -1,0 +1,33 @@
+[
+  [
+    "Sign in",
+    "Sign in"
+  ],
+  [
+    "Hello %(name)s, welcome back",
+    "Hello %(name)s, welcome back"
+  ],
+  [
+    "menu\u0004File",
+    "File"
+  ],
+  [
+    "verb\u0004File",
+    "File"
+  ],
+  [
+    "%(count)d file was removed:%(count)d files were removed",
+    {
+      "zero": "%(count)d file was removed",
+      "one": "%(count)d files were removed"
+    }
+  ],
+  [
+    "Read the <a href=\"/terms\">terms</a> first",
+    "Read the <a href=\"/terms\">terms</a> first"
+  ],
+  [
+    "A long text on two lines",
+    "A long text on two lines"
+  ]
+]

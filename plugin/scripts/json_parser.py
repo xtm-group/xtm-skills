@@ -1,8 +1,10 @@
 """Parser for JSON locale files: `KEYVALUEJSON` and `STRUCTURED_JSON`.
 
 `json.loads` decides validity and its message, line and column are the error's.
-A position scanner then decodes each string once and finds a key repeated in
-one object, which `json.loads` would keep silently.
+A position scanner then finds a key repeated in one object, which `json.loads`
+would keep silently. Values and keys are kept as written between the quotes,
+escapes included, as Transifex stores them; a key repeated after decoding (`a`
+and `\u0061`) is still a duplicate, and a Structured JSON `context` is decoded.
 Standard library only; no network access.
 """
 
@@ -40,6 +42,7 @@ class _Node:
     entries: List[Tuple[str, int, "_Node"]] = field(default_factory=list)
     items: List["_Node"] = field(default_factory=list)
     text: str = ""  # the decoded string, for a "string" node
+    raw: str = ""  # the same string as written between its quotes
 
 
 class _Scanner:
@@ -63,7 +66,8 @@ class _Scanner:
             raise ParseError(
                 "a lone surrogate is not a character", self.lines.line(start)
             )
-        return _Node("string", start, self.pos, text=value)
+        raw = self.text[start + 1 : self.pos - 1]
+        return _Node("string", start, self.pos, text=value, raw=raw)
 
     def value(self) -> _Node:
         self._skip()
@@ -97,7 +101,7 @@ class _Scanner:
             seen.add(name)
             self._skip()
             self.pos += 1  # the colon
-            node.entries.append((name, key_node.start, self.value()))
+            node.entries.append((key_node.raw, key_node.start, self.value()))
             self._skip()
             char = self.text[self.pos]
             self.pos += 1
@@ -196,7 +200,7 @@ def parse_text(text: str, fmt: str) -> List[Entry]:
     """Parse decoded `text` as `fmt` (`KEYVALUEJSON` or `STRUCTURED_JSON`)."""
     lines = LineIndex(text)
     return [
-        Entry(key, node.text, line=lines.line(node.start), context=context)
+        Entry(key, node.raw, line=lines.line(node.start), context=context)
         for key, node, context in _leaves(text, fmt, lines)
     ]
 

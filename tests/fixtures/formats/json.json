@@ -1,0 +1,18 @@
+{
+  "app": {
+    "title": "Demo shop",
+    "greeting": "Hello {name}, welcome back",
+    "cart": {
+      "label": "Cart",
+      "count": "You have {{count}} items in your cart",
+      "empty": "Your cart is empty"
+    }
+  },
+  "links": {
+    "terms": "Read the <a href=\"/terms\">terms of service</a> first",
+    "help": "Need help? <b>Contact us</b>"
+  },
+  "footer": "All rights reserved",
+  "price": "Price: %s per month",
+  "cjk": "ようこそ"
+}

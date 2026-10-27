@@ -1,17 +1,18 @@
 """Dev-only: record what Transifex stores for our format fixtures.
 
-Runs the openformats parsers from a local checkout on `tests/fixtures/formats/`
-and writes, per fixture, `tests/fixtures/stored/<format>/<file>.json` (`[key,
-text or {category: text}]` rows; a context joins the key as `context\\x04key`)
-and `SOURCE.json` with the tool, commit and date of each format. Only our
-fixtures and recordings are committed, never openformats code (GPL).
+Runs the openformats parsers from a local checkout on each fixture
+`tests/fixtures/formats/<format>.<ext>` and writes `tests/fixtures/stored/<format>.json`
+(`[key, text or {category: text}]` rows; a context joins the key as
+`context\\x04key`) and `SOURCE.json` with the tool, commit and date of each
+format. Only our fixtures and recordings are committed, never openformats code
+(GPL).
 
 Run it outside the project environment, with an interpreter that has the
 checkout's own dependencies (nothing is installed for it):
 
 <other python> tools/record_stored_strings.py --openformats <checkout>
 
-A format whose handler cannot be imported is skipped and named.
+A format with no fixture, or whose handler cannot be imported, is skipped and named.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ if str(_SCRIPTS) not in sys.path:
 from script_result import fail, ok, run  # noqa: E402
 
 TOOL = "tools/record_stored_strings.py"
-# fixture folder -> (module, handler class)
+# fixture name -> (module, handler class)
 HANDLERS: Dict[str, Tuple[str, str]] = {
     "json": ("openformats.formats.json", "JsonHandler"),
     "structured_json": ("openformats.formats.json", "StructuredJsonHandler"),
@@ -111,22 +112,21 @@ def record_all(
     recorded: List[str] = []
     skipped: Dict[str, str] = {}
     for fmt in formats or sorted(HANDLERS):
-        folder = fixtures / fmt
+        paths = [p for p in sorted(fixtures.iterdir()) if p.stem == fmt]
+        if not paths:
+            skipped[fmt] = "no fixture"
+            continue
         module_name, class_name = HANDLERS[fmt]
         try:
             handler_class = getattr(importlib.import_module(module_name), class_name)
         except Exception as exc:
             skipped[fmt] = f"{type(exc).__name__}: {exc}"
             continue
-        for path in sorted(folder.iterdir()):
-            if path.name.startswith("."):
-                continue
-            rows = _record_file(handler_class(), fmt, path)
-            target = out / fmt / f"{path.name}.json"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(
-                json.dumps(rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-            )
+        rows = _record_file(handler_class(), fmt, paths[0])
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"{fmt}.json").write_text(
+            json.dumps(rows, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
         recorded.append(fmt)
     out.mkdir(parents=True, exist_ok=True)
     _write_source(out, _commit(checkout), day, recorded)

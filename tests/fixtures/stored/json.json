@@ -1,0 +1,42 @@
+[
+  [
+    "app.title",
+    "Demo shop"
+  ],
+  [
+    "app.greeting",
+    "Hello {name}, welcome back"
+  ],
+  [
+    "app.cart.label",
+    "Cart"
+  ],
+  [
+    "app.cart.count",
+    "You have {{count}} items in your cart"
+  ],
+  [
+    "app.cart.empty",
+    "Your cart is empty"
+  ],
+  [
+    "links.terms",
+    "Read the <a href=\\\"/terms\\\">terms of service</a> first"
+  ],
+  [
+    "links.help",
+    "Need help? <b>Contact us</b>"
+  ],
+  [
+    "footer",
+    "All rights reserved"
+  ],
+  [
+    "price",
+    "Price: %s per month"
+  ],
+  [
+    "cjk",
+    "ようこそ"
+  ]
+]

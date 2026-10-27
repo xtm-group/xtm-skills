@@ -53,16 +53,24 @@ def test_nested_keys_arrays_and_lines() -> None:
     assert entries["cart.tags..1.."].line == 7
 
 
-def test_strings_are_decoded_once_by_the_standard_scanner() -> None:
-    text = '{"a": "line\\nbreak \\u00e9 \\"q\\" \\ud83d\\ude00", "b\\u00e9": "x"}'
+def test_strings_and_keys_are_kept_as_written_like_transifex() -> None:
+    text = '{"a": "line\\nbreak \\u00e9 \\"q\\" \\/ \\ud83d\\ude00", "b\\u00e9": "x"}'
     entries = by_key(kv(text))
-    assert entries["a"].text == 'line\nbreak é "q" \U0001f600'
-    assert "bé" in entries
+    # Transifex stores the text between the quotes, escapes as written
+    assert entries["a"].text == 'line\\nbreak \\u00e9 \\"q\\" \\/ \\ud83d\\ude00'
+    # and the key as written, with `\\` doubled
+    assert "b\\\\u00e9" in entries
+
+
+def test_a_structured_context_is_decoded() -> None:
+    text = '{"a": {"string": "x \\"y\\"", "context": "c\\"x"}}'
+    entries = json_parser.parse_text(text, json_parser.STRUCTURED)
+    assert (entries[0].text, entries[0].context) == ('x \\"y\\"', 'c"x')
 
 
 def test_flat_dotted_key_is_kept_apart_from_nested() -> None:
     entries = by_key(kv('{"a.b": "flat", "a": {"b": "nested"}, "c\\\\d": "slash"}'))
-    assert set(entries) == {"a\\.b", "a.b", "c\\\\d"}
+    assert set(entries) == {"a\\.b", "a.b", "c\\\\\\\\d"}
     assert entries["a\\.b"].text == "flat"
     assert entries["a.b"].text == "nested"
 
@@ -215,5 +223,5 @@ def test_a_string_that_decodes_to_a_lone_surrogate_is_a_parse_error(
     assert "not a character" in caught.message
 
 
-def test_a_surrogate_pair_is_one_character() -> None:
-    assert kv('{"a": "\\ud83d\\ude00"}')[0].text == "\U0001f600"
+def test_a_surrogate_pair_is_kept_as_written() -> None:
+    assert kv('{"a": "\\ud83d\\ude00"}')[0].text == "\\ud83d\\ude00"

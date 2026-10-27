@@ -1,0 +1,5 @@
+[
+  {"args": ["--repo", "evals/fixtures/shop-broken-locales", "--glob", "src/locales/<lang>.json"], "expect": "ok"},
+  {"args": ["--repo", "txfake-missing"], "expect": "error"},
+  {"args": ["--bogus"], "expect": "error"}
+]

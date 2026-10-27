@@ -1,0 +1,36 @@
+msgid ""
+msgstr ""
+"Language: en\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Sign in"
+msgstr "Sign in"
+
+#, python-format
+msgid "Hello %(name)s, welcome back"
+msgstr "Hello %(name)s, welcome back"
+
+msgctxt "menu"
+msgid "File"
+msgstr "File"
+
+msgctxt "verb"
+msgid "File"
+msgstr "File"
+
+#, python-format
+msgid "%(count)d file was removed"
+msgid_plural "%(count)d files were removed"
+msgstr[0] "%(count)d file was removed"
+msgstr[1] "%(count)d files were removed"
+
+msgid "Read the <a href=\"/terms\">terms</a> first"
+msgstr "Read the <a href=\"/terms\">terms</a> first"
+
+msgid ""
+"A long text "
+"on two lines"
+msgstr ""
+"A long text "
+"on two lines"

@@ -1,9 +1,10 @@
 """The parsers return what Transifex stores, and PO agrees with GNU `msgfmt`.
 
-`tests/fixtures/stored/` holds, for each format fixture, the strings recorded
+`tests/fixtures/stored/<format>.json` holds, for `tests/fixtures/formats/<format>.<ext>`,
+the strings recorded
 from a local checkout of Transifex's open-source parsers (`SOURCE.json` names
 the tool, commit and date of each format). The fixtures are one Rails YAML, one
-generic YAML and one Android file, each made of independent groups of keys. Only
+generic YAML, one Android, one key-value JSON and one PO file. Only
 the formats that have recordings are compared; the others are reported as
 skipped. The PO test needs GNU gettext's `msgfmt`: CI does not install it, so it
 is skipped there and runs wherever `msgfmt` is available.
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
 import android_parser
+import json_parser
 import po_parser
 import pytest
 import yaml_parser
@@ -27,12 +29,14 @@ from locale_entries import Entry, ParseError
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 FORMATS = FIXTURES / "formats"
 STORED = FIXTURES / "stored"
-RECORDINGS = sorted(STORED.glob("*/*.json"))
+RECORDINGS = sorted(p for p in STORED.glob("*.json") if p.name != "SOURCE.json")
 
 PARSERS: Dict[str, Callable[[Path], List[Entry]]] = {
     "yml": lambda p: yaml_parser.parse(p, yaml_parser.RAILS),
     "yaml": lambda p: yaml_parser.parse(p, yaml_parser.GENERIC),
     "android": android_parser.parse,
+    "json": lambda p: json_parser.parse(p, json_parser.KEYVALUE),
+    "po": po_parser.parse,
 }
 ALL_FORMATS = ["android", "json", "po", "structured_json", "xliff", "yaml", "yml"]
 MISSING_REASON = (
@@ -62,10 +66,32 @@ def _rows(entries: List[Entry]) -> Dict[str, Any]:
     return {e.key: e.plurals or e.text for e in entries}
 
 
-@pytest.mark.parametrize("recording", RECORDINGS, ids=lambda p: p.parent.name)
+# PO forms are numbered: Transifex keys a plural by `msgid:msgid_plural` and the
+# recorder names form n by plural rule n
+_PO_FORMS = ("zero", "one", "two", "few", "many", "other")
+
+
+def _po_rows(entries: List[Entry]) -> Dict[str, Any]:
+    rows: Dict[str, Any] = {}
+    for e in entries:
+        key = e.key if e.source_plural is None else f"{e.key}:{e.source_plural}"
+        forms = {_PO_FORMS[int(n)]: text for n, text in e.plurals.items()}
+        rows[key] = forms or e.text
+    return rows
+
+
+ROWS: Dict[str, Callable[[List[Entry]], Dict[str, Any]]] = {"po": _po_rows}
+
+
+def _fixture(fmt: str) -> Path:
+    (path,) = [p for p in FORMATS.iterdir() if p.stem == fmt]
+    return path
+
+
+@pytest.mark.parametrize("recording", RECORDINGS, ids=lambda p: p.stem)
 def test_the_parser_returns_what_transifex_stores(recording: Path) -> None:
-    fmt = recording.parent.name
-    fixture = next((FORMATS / fmt).iterdir())
+    fmt = recording.stem
+    fixture = _fixture(fmt)
     stored: Any = json.loads(recording.read_text(encoding="utf-8"))
     if isinstance(stored, dict):
         with pytest.raises(ParseError):
@@ -73,7 +99,7 @@ def test_the_parser_returns_what_transifex_stores(recording: Path) -> None:
         return
     theirs: Dict[str, Any] = {key: value for key, value in stored}
     assert len(theirs) == len(stored), "a key is recorded twice"
-    ours = _rows(PARSERS[fmt](fixture))
+    ours = ROWS.get(fmt, _rows)(PARSERS[fmt](fixture))
     for key, (reason, replaces) in KNOWN_DIFFERENCES.get(fmt, {}).items():
         assert key in ours and not set(replaces) & set(ours), reason
         assert all(name in theirs for name in replaces), reason
@@ -96,20 +122,20 @@ def test_the_parser_returns_what_transifex_stores(recording: Path) -> None:
 def test_there_are_recordings_and_every_one_has_a_fixture() -> None:
     assert RECORDINGS
     for recording in RECORDINGS:
-        assert len(list((FORMATS / recording.parent.name).iterdir())) == 1, recording
+        assert _fixture(recording.stem), recording
 
 
 def test_source_names_the_tool_the_commit_and_the_date() -> None:
     source = json.loads((STORED / "SOURCE.json").read_text(encoding="utf-8"))
     assert source["tool"] == "tools/record_stored_strings.py"
-    assert sorted(source["formats"]) == sorted({p.parent.name for p in RECORDINGS})
+    assert sorted(source["formats"]) == sorted(p.stem for p in RECORDINGS)
     for info in source["formats"].values():
         assert len(info["openformats_commit"]) == 40
         assert info["recorded"]
 
 
 def test_every_format_is_recorded_or_reported_as_skipped() -> None:
-    recorded = {p.parent.name for p in RECORDINGS}
+    recorded = {p.stem for p in RECORDINGS}
     unrecorded = [f for f in ALL_FORMATS if f not in recorded]
     assert recorded <= set(ALL_FORMATS)
     if unrecorded:
