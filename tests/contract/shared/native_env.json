@@ -1,0 +1,7 @@
+[
+  {"args": ["literals", "--files", "tools/checks/__init__.py"], "expect": "ok"},
+  {"args": ["literals", "--files", "../outside.txt"], "expect": "error"},
+  {"args": ["literals"], "expect": "error"},
+  {"args": ["add-placeholders", "--env-file", ".env.txfake-contract"], "expect": "error"},
+  {"args": [], "expect": "error"}
+]
