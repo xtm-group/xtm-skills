@@ -70,8 +70,6 @@ TOOLING_NAMES = frozenset(
         "package.json",
         "composer.json",
         "manifest.json",
-        "crowdin.yml",
-        "crowdin.yaml",
         ".gitlab-ci.yml",
         ".travis.yml",
         "azure-pipelines.yml",
