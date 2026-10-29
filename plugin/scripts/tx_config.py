@@ -399,11 +399,13 @@ def check(
         )
         if len(organizations) > 1:
             add("organizations", organizations=organizations)
+        # read as `resources` reads a source file, so a file it maps is mapped here
         mapped = {
-            _normalize(s["keys"].get("source_file", "")) for s in parsed["sections"]
+            _cli_path(cli_value(s["keys"].get("source_file", "")))
+            for s in parsed["sections"]
         }
         unmapped = [
-            f for f in dict.fromkeys(map(_normalize, source_files)) if f not in mapped
+            f for f in dict.fromkeys(map(_cli_path, source_files)) if f not in mapped
         ]
         for file in unmapped:
             add("unmapped", file=file)

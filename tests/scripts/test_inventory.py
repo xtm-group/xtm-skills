@@ -565,7 +565,9 @@ def test_a_symlinked_language_folder_is_skipped_not_lost(tmp_path: Path) -> None
     files = {".tx/config": config, "loc/en/m.json": "{}", "shared/fr/m.json": "{}"}
     repo = _tree(tmp_path, files)
     try:
-        os.symlink("../shared/fr", repo / "loc" / "fr", target_is_directory=True)
+        # a relative target in the platform's separators: Windows doesn't read `/`
+        target = os.path.join("..", "shared", "fr")
+        os.symlink(target, repo / "loc" / "fr", target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks cannot be created here")
     result = inventory.collect(repo, tx_configs=[".tx/config"])

@@ -362,6 +362,18 @@ def test_unmapped_files_normalize_paths() -> None:
     assert result["problems"] == [{"kind": "unmapped", "file": "apps/admin/en.json"}]
 
 
+@pytest.mark.parametrize(
+    "source", ["src//locales/en.json", "src/./locales/en.json", '"src/locales/en.json"']
+)
+def test_a_source_file_the_cli_reads_as_mapped_is_not_unmapped(source: str) -> None:
+    # as `resources` reads it, so the two never disagree on a mapped file
+    text = SECTION.replace(
+        "source_file = src/locales/en.json", f"source_file = {source}"
+    )
+    result = _check(text, ["de"], ["de"], files=["src/locales/en.json"])
+    assert result["unmapped"] == []
+
+
 # check: what the config check refuses
 
 
