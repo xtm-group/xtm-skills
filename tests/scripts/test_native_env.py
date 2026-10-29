@@ -118,7 +118,7 @@ def test_a_prefixed_name_reports_its_full_name(
     assert _found(literals("config.py")) == [("config.py", 1, "APP_TRANSIFEX_SECRET")]
 
 
-def test_a_secret_on_an_init_line_counts_and_the_token_beside_it_does_not(
+def test_a_secret_beside_a_token_in_an_init_call_counts_and_the_token_does_not(
     literals: Callable[..., Result], tmp_path: Path
 ) -> None:
     _write(
@@ -134,14 +134,14 @@ def test_a_secret_on_an_init_line_counts_and_the_token_beside_it_does_not(
         f'{JS_IMPORT}tx.init({{ token: "a", "secret": "{SENTINEL}" }});\n',
     )
 
+    # an `init(` that names no token is some other library's
     assert _found(literals("shop/apps.py", "src/i18n.js")) == [
         ("shop/apps.py", 2, "secret"),
-        ("shop/apps.py", 3, "secret"),
         ("src/i18n.js", 2, "secret"),
     ]
 
 
-def test_a_secret_anywhere_in_a_file_that_calls_init_counts(
+def test_a_secret_in_an_sdk_call_over_several_lines_counts(
     literals: Callable[..., Result], tmp_path: Path
 ) -> None:
     _write(
@@ -165,10 +165,24 @@ def test_a_secret_anywhere_in_a_file_that_calls_init_counts(
         f'init(\n    token="{SENTINEL}",\n    secret="{SENTINEL}",\n)\n',
     )
 
-    assert _found(literals("src/i18n.js", "tools/push.js", "shop/apps.py")) == [
+    _write(
+        tmp_path,
+        "src/push.js",
+        "// don't commit the secret: read it from the environment\n"
+        "const tx = createNativeInstance({\n"
+        "  // the CLI's token, which is public\n"
+        "  token: process.env.TX_TOKEN,\n"
+        f"  secret: '{SENTINEL}',\n"
+        "});\n",
+    )
+
+    assert _found(
+        literals("src/i18n.js", "tools/push.js", "shop/apps.py", "src/push.js")
+    ) == [
         ("src/i18n.js", 4, "secret"),
         ("tools/push.js", 3, "secret"),
         ("shop/apps.py", 4, "secret"),
+        ("src/push.js", 5, "secret"),
     ]
 
 
@@ -182,9 +196,18 @@ def test_a_secret_anywhere_in_a_file_that_calls_init_counts(
         f"const jwt = {{ secret: '{SENTINEL}' }};\n",
         f'sentry_sdk.init(dsn=DSN)\nhmac_check(secret="{SENTINEL}")\n',
         f'function init() {{}}\nconst cfg = {{ secret: "{SENTINEL}" }};\n',
+        "passport.init({ strategy: 'local' });\n"
+        "const opts = { token: req.headers.authorization };\n"
+        f"app.use(session({{ secret: '{SENTINEL}' }}));\n",
+        f"{JS_IMPORT}tx.init({{ token: process.env.TX_TOKEN }});\n"
+        f"app.use(session({{ secret: '{SENTINEL}' }}));\n",
+        "# Pushes strings to Transifex later\n"
+        "app.init()\n"
+        f'SESSION = dict(secret="{SENTINEL}")\n',
+        f'{JS_IMPORT}tx.init({{ secret: "{SENTINEL}" }});\n',
     ],
 )
-def test_a_secret_in_a_file_that_names_neither_transifex_nor_a_token_does_not_count(
+def test_a_secret_outside_an_sdk_call_does_not_count(
     literals: Callable[..., Result], tmp_path: Path, text: str
 ) -> None:
     _write(tmp_path, "src/server.js", text)
@@ -213,21 +236,6 @@ def test_an_init_given_a_token_and_a_secret_counts_without_naming_transifex(
     _write(tmp_path, "src/main.js", text)
 
     assert _found(literals("src/main.js")) == [("src/main.js", line, "secret")]
-
-
-def test_any_mention_of_transifex_in_any_case_marks_an_init_file(
-    literals: Callable[..., Result], tmp_path: Path
-) -> None:
-    _write(
-        tmp_path,
-        "src/i18n.js",
-        "tx.init({\n"
-        "  token: process.env.TRANSIFEX_TOKEN,\n"
-        f'  secret: "{SENTINEL}",\n'
-        "});\n",
-    )
-
-    assert _found(literals("src/i18n.js")) == [("src/i18n.js", 3, "secret")]
 
 
 @pytest.mark.parametrize(
@@ -653,7 +661,9 @@ def test_every_file_with_a_literal_is_named_past_the_row_cap(
         "".join(f'TRANSIFEX_SECRET = "{SENTINEL}"\n' for _ in range(20)),
     )
     _write(
-        tmp_path, "src/i18n.js", f'{JS_IMPORT}tx.init({{ secret: "{SENTINEL}" }});\n'
+        tmp_path,
+        "src/i18n.js",
+        f'{JS_IMPORT}tx.init({{ token: "t", secret: "{SENTINEL}" }});\n',
     )
     _write(tmp_path, "src/clean.js", "const a = 1;\n")
     names = [f"src/feature-{n:02}/config.js" for n in range(30)]
@@ -844,16 +854,27 @@ def test_bad_arguments_are_refused_and_nothing_written(
     assert sorted(p.name for p in tmp_path.iterdir()) == []
 
 
-def test_a_malformed_key_is_refused_without_echo(
-    placeholders: Callable[..., Result], tmp_path: Path
+@pytest.mark.parametrize("key", [f"TRANSIFEX_SECRET={SENTINEL}", SENTINEL])
+def test_a_key_that_is_not_a_transifex_name_is_refused_without_echo(
+    placeholders: Callable[..., Result], tmp_path: Path, key: str
 ) -> None:
-    code, value = placeholders(
-        "--env-file", ".env", "--keys", f"TRANSIFEX_SECRET={SENTINEL}"
-    )
+    # a pasted value may look like a name, so no refused key is echoed
+    code, value = placeholders("--env-file", ".env", "--keys", key)
 
     assert code == 1
     assert value == {"error": "not a Transifex key"}
     assert not (tmp_path / ".env").exists()
+
+
+def test_a_token_whose_name_holds_secret_is_not_refused_as_a_secret(
+    placeholders: Callable[..., Result], tmp_path: Path
+) -> None:
+    code, value = placeholders(
+        "--env-file", ".env", "--keys", "VITE_MYSECRET_TRANSIFEX_TOKEN"
+    )
+
+    assert code == 0
+    assert value["added"] == ["VITE_MYSECRET_TRANSIFEX_TOKEN"]
 
 
 def test_a_key_given_twice_is_added_once(
@@ -955,6 +976,33 @@ def test_a_symlinked_env_file_is_refused(
     assert (tmp_path / "app.js").read_text(encoding="utf-8") == "x = 1\n"
 
 
+def test_an_env_file_swapped_for_a_symlink_after_the_check_is_not_followed(
+    placeholders: Callable[..., Result],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not hasattr(os, "O_NOFOLLOW"):
+        pytest.skip("needs O_NOFOLLOW")
+    (tmp_path / "app.js").write_text("x = 1\n", encoding="utf-8")
+    env = tmp_path / ".env"
+    env.write_bytes(b"A=1\n")
+    read_bytes = Path.read_bytes
+
+    def swap(path: Path) -> bytes:
+        data = read_bytes(path)
+        path.unlink()
+        path.symlink_to("app.js")
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", swap)
+
+    code, value = placeholders("--env-file", ".env", "--keys", "TRANSIFEX_TOKEN")
+
+    assert code == 1
+    assert value == {"error": "cannot be written", "file": ".env"}
+    assert (tmp_path / "app.js").read_text(encoding="utf-8") == "x = 1\n"
+
+
 # -- as a child process -------------------------------------------------------
 
 
@@ -962,7 +1010,9 @@ def test_no_value_or_length_reaches_stdout_or_stderr(tmp_path: Path) -> None:
     _write(tmp_path, "settings.py", f'TRANSIFEX_SECRET = "{SENTINEL}"\n')
     _write(tmp_path, ".env", f"TRANSIFEX_SECRET={SENTINEL}\n")
     _write(
-        tmp_path, "src/i18n.js", f'{JS_IMPORT}tx.init({{ secret: "{SENTINEL}" }});\n'
+        tmp_path,
+        "src/i18n.js",
+        f'{JS_IMPORT}tx.init({{ token: "t", secret: "{SENTINEL}" }});\n',
     )
     env = dict(os.environ, TXFAKE_NATIVE_SECRET=SENTINEL)
     proc = subprocess.run(
