@@ -320,7 +320,7 @@ def check(
         problems.append({"kind": kind, **fields})
 
     def same(code: str) -> List[str]:
-        """The project codes `code` matches, by `language_match`'s rule."""
+        """The project codes `code` matches, by `languages.key`."""
         return sorted({other for other in codes if blind(other) == blind(code)})
 
     def language(code: str, status: str) -> None:
