@@ -502,6 +502,11 @@ def test_a_failure_holds_its_rule_file_line_and_detail_only(repo: Path) -> None:
         ("icu", "Hallo {name", "Hallo {name}"),
         ("vue", "Hallo {name", "Hallo {name}"),
         ("rails", "Hallo %{name", "Hallo %{name}"),
+        ("generic", "Hallo {name.", "Hallo {name}."),
+        ("generic", "Hallo {{name.", "Hallo {{name}}."),
+        ("rails", "Hallo %{name.", "Hallo %{name}."),
+        ("generic", "Hallo {user.name", "Hallo {user.name}"),
+        ("generic", "Hallo {first-name", "Hallo {first-name}"),
         ("generic", "<b>ici</b", "<b>ici</b>"),
     ],
 )
