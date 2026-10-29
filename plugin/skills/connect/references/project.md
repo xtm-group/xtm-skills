@@ -12,10 +12,10 @@ Keep in the conversation only: the setup type, the source language and the apps 
 
 1. **Facts.**
    - No setup type chosen in this conversation: ask for one, recommending none: file-based (`.tx/config` and the `tx` CLI sync the locale files), GitApp (Transifex syncs them with the Git host) or Native (the app gets translations from Transifex Native).
-   - No source language known: ask, with English first in the list.
+   - No source language known: take it from the source file found above (`src/locales/en.json` gives `en`); only when no source file was found, ask, with English first in the list.
    - A monorepo with no apps chosen: ask which apps this project is for, as a numbered list of the repo's apps.
    - Chosen apps whose source languages differ by the match rule (equal ignoring case, with `-` read as `_`): say a project has one source language, and ask which apps go to this project; the others are set up in another run.
-2. **Linked repo** (a `.tx/config`, a GitApp config or a Native setup; with both configs, the one the developer kept): follow "Check the link" in `references/project-linked.md`, then go on as it says.
+2. **Linked repo** (a `.tx/config` with at least one resource section, a GitApp config or a Native setup; with both configs, the one the developer kept): follow "Check the link" in `references/project-linked.md`, then go on as it says.
 3. **Not linked:**
    1. Call `get_organization_overview(organization, include_stats=false, max_projects=10, sort_by="name", sort_order="asc")`. Leave out archived rows. Every search and "more" call passes the same `sort_by` and `sort_order`.
    2. Show one numbered list: first "New project `<name>` (suggested)", `<name>` being the repo root folder's name; then each project as `<slug> — <name> (source <code>)`.
@@ -32,12 +32,12 @@ Keep in the conversation only: the setup type, the source language and the apps 
 
    For a linked `.tx/config`, "Mismatch on a linked repo" in `references/project-linked.md` says where each option goes. Change nothing until the developer answers. Never add languages to a project or change it: the developer does that in Transifex.
 6. **New project:** follow `references/project-new.md`, then go to step G.
-7. **A read tool missing or failing:** when `get_organization_overview`, `get_projects` or `get_languages` isn't among the connection's tools, or returns an error, follow step E: say which step failed, with the error's `message` and `next_step`, and write nothing. Two errors go elsewhere: a `permission` error on a linked project's own reads is "can't open" (point 2.3 of `references/project-linked.md`), and `organization membership` goes to point 3.4.
+7. **A read tool missing or failing:** when `get_organization_overview`, `get_projects` or `get_languages` isn't among the connection's tools, or returns an error, follow step E: say which step failed, with the error's `message` and `next_step` when it has them (`get_projects` and `get_languages` errors arrive with neither), and write nothing. Two errors go elsewhere: a failing `get_languages` of a linked project is "can't open" (point 2.3 of `references/project-linked.md`), and `organization membership` goes to point 3.4.
 
 ## G. Config
 
 1. **GitApp or Native:** write no `.tx/config` and run no `tx` operation. GitApp config and Native setup are not available in this version: say so in one sentence, then step H.
-2. **File-based, before point 3:** route `configure_cli` by `references/cli.md` (its step 3 runs `detect`). When that gives the install offer, make it now, in a message of its own, and wait for the answer before composing the config. Keep `installed` and `token` from the last `detect`.
+2. **File-based, before point 3:** route `configure_cli` by `references/cli.md` (its step 3 runs `detect`). When that gives the install offer, make it now, in a message of its own, and wait for the answer before composing the config. Keep `installed` and `token` from the last `detect`. Whatever the route, `.tx/config` is still composed, checked and previewed (points 3 and 4): the route decides only the install offer.
 3. **Not linked:**
    1. **Compose** the text:
       - `[main]`, then `host = https://app.transifex.com`, then a blank line;

@@ -122,6 +122,12 @@ def test_parse_refuses_a_bad_section_name(header: str) -> None:
         parse(f"[main]\nhost = h\n\n{header}\nsource_file = s\n")
 
 
+def test_parse_refuses_keys_above_the_first_section() -> None:
+    # the CLI skips them, so a host there is no host
+    with pytest.raises(ValueError, match="keys outside"):
+        parse("host = h\n[main]\nhost = h\n")
+
+
 # the INI reader, as the CLI's reader splits a text
 
 
@@ -447,9 +453,49 @@ def test_other_projects_sections_are_not_checked() -> None:
 def test_no_section_of_this_project_checks_the_languages() -> None:
     result = _check("[main]\nhost = h\n", ["de", "xx"], ["de"])
     assert result["problems"] == [
+        {"kind": "project", "organization": "eval-org", "slug": "storefront"},
         {"kind": "unmapped", "file": "src/locales/en.json"},
         {"kind": "languages", "code": "xx", "status": "none", "candidates": []},
     ]
+
+
+@pytest.mark.parametrize(
+    "header", ["o:eval-org:p:storefrnt:r:en-json", "o:other-org:p:storefront:r:en-json"]
+)
+def test_a_text_with_no_section_of_the_project_is_a_project_problem(
+    header: str,
+) -> None:
+    text = SECTION.replace("o:eval-org:p:storefront:r:en-json", header)
+    result = _check(text, ["de"], ["de"])
+    assert result["problems"][0] == {
+        "kind": "project",
+        "organization": "eval-org",
+        "slug": "storefront",
+    }
+
+
+def test_a_new_project_with_no_slug_needs_no_section() -> None:
+    project = {"organization": "eval-org", "source": None, "new": True}
+    result = check(SECTION, FILES, "en", ["de"], {**project, "languages": LIST})
+    assert "project" not in _kinds(result)
+
+
+@pytest.mark.parametrize(
+    "file_filter",
+    ["src/locales/en.json", "src/locales/de.json", "./src/locales/en.json"],
+)
+def test_a_file_filter_without_lang_is_a_file_filter_problem(file_filter: str) -> None:
+    text = SECTION.replace("src/locales/<lang>.json", file_filter)
+    result = _check(text, ["de"], ["de"])
+    assert result["problems"] == [
+        {"kind": "file_filter", "section": "o:eval-org:p:storefront:r:en-json"}
+    ]
+
+
+def test_a_legacy_section_of_the_project_is_a_legacy_problem() -> None:
+    text = SECTION.replace("o:eval-org:p:storefront:r:en-json", "storefront.en-json")
+    result = _check(text, ["de"], ["de"])
+    assert result["problems"] == [{"kind": "legacy", "section": "storefront.en-json"}]
 
 
 def test_new_project_section_source_is_the_repo_source() -> None:
@@ -569,6 +615,17 @@ def test_command_fails_on_a_missing_file(tmp_path: Path) -> None:
     )
     assert code == 1
     assert result["error"] == "cannot read the file"
+
+
+def test_command_fails_on_a_file_that_is_not_valid_text(tmp_path: Path) -> None:
+    (tmp_path / ".tx").mkdir()
+    data = SECTION.encode("utf-8") + b"x = \xff\n"
+    (tmp_path / ".tx" / "config").write_bytes(data)
+    code, result = _command(
+        _request(text=None), "--repo", str(tmp_path), "--file", ".tx/config"
+    )
+    assert code == 1
+    assert result == {"error": "not valid text", "line": 9}
 
 
 @pytest.mark.parametrize(

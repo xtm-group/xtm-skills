@@ -272,8 +272,11 @@ def _private_log(log: Optional[_PathLike]) -> Optional[str]:
     except OSError:
         return None
     if sys.platform == "win32":
-        private = True  # the temp folder is the user's own
+        # no owner or mode to check: the user's own temp folder makes it private
+        private = _in_temp_folder(path)
     else:
+        # not the temp folder: a sandboxed command gets its own `TMPDIR`, so
+        # `detect` and `outcome` can see different ones
         private = info.st_uid == os.getuid() and not info.st_mode & 0o077
     if stat.S_ISREG(info.st_mode) and private and _own_log(path):
         return str(log)
@@ -281,9 +284,11 @@ def _private_log(log: Optional[_PathLike]) -> Optional[str]:
 
 
 def _own_log(path: Path) -> bool:
-    """Whether `path` is named like a `detect` log and is in the system temp folder."""
-    if not (path.name.startswith(LOG_PREFIX) and path.suffix == ".log"):
-        return False
+    """Whether `path` is named like a `detect` log."""
+    return path.name.startswith(LOG_PREFIX) and path.suffix == ".log"
+
+
+def _in_temp_folder(path: Path) -> bool:
     try:
         return path.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
     except OSError:
@@ -300,7 +305,8 @@ def outcome(exit_code: int, log: _PathLike) -> Dict[str, Any]:
     `unknown` otherwise.
     `skipped` holds the per-language lines ending `, skipping`, with the
     message as written, and after an exit 0 each language whose last line is
-    not `Done`, since the CLI cuts a long line's `, skipping` off; `errors` the last non-empty lines that are neither
+    not `Done`, since the CLI cuts a long line's `, skipping` off (a `Done`
+    cut to `Do..` or `Don..` counts as `Done`); `errors` the last non-empty lines that are neither
     `Done` nor a skip, after a failure only. The text is data: nothing is
     matched against the CLI's error messages. Only a private log `detect` made
     is read: any other path, a symlink included, raises `OSError` unread, so
@@ -330,6 +336,9 @@ def outcome(exit_code: int, log: _PathLike) -> Dict[str, Any]:
         if match is not None:
             per_file = True
             resource, language, message = match.groups()
+            # a `Done` the CLI cut at 78 characters; `D..` may be `Disable overwrite…`
+            if message in ("Do..", "Don.."):
+                message = "Done"
             if language is not None:
                 last[(resource, language)] = message
             if message == "Done":

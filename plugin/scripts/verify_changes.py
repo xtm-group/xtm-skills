@@ -73,6 +73,11 @@ _LOCALE_FIELDS = ("path", "format", "syntax")
 _ESCAPE = re.compile(r"\\(?:u[0-9A-Fa-f]{4}|.)|&(?:#\d+|#[xX][0-9A-Fa-f]+|\w+);", re.S)
 _NOT_WORD = re.compile(r"[\s{}'\"`‘’“”«»„]")
 _SIMPLE_ARGUMENT = re.compile(r"\{\s*[^\s{},]+\s*\}")
+# an unclosed opener and the name after it, and a closing tag with no `>`:
+# closing either is a fix, not new text
+_OPENERS = ("{", "{{", "%{", "%(")
+_OPENER_NAME = re.compile(r"[\w.-]*")
+_CUT_CLOSING_TAG = re.compile(r"</[A-Za-z][\w:.-]*(?![\w:.\->])")
 # identifiers, quoted strings and single punctuation marks
 _CODE_TOKEN = re.compile(
     r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\w+|[^\w\s]"
@@ -598,11 +603,22 @@ def _icu_words(message: icu_parser.Message) -> str:
 
 
 def _without_tokens(text: str, syntax: str) -> str:
-    """`text` with a space for each token and malformed token of its syntax."""
+    """`text` with a space for each token and malformed token of its syntax.
+
+    An unclosed opener takes the name after it, and a closing tag with no `>`
+    is malformed, so `{name` and `{name}` compare equal."""
     tokens = placeholders.extract(text, syntax)
     spans = [(t.start, t.end) for t in tokens.tokens]
     if syntax != "icu":
-        spans += [(e.start, e.end) for e in tokens.errors]
+        for error in tokens.errors:
+            end = error.end
+            name = _OPENER_NAME.match(text, end)
+            if text[error.start : error.end] in _OPENERS and name is not None:
+                end = name.end()
+            spans.append((error.start, end))
+        spans += [
+            (found.start(), found.end()) for found in _CUT_CLOSING_TAG.finditer(text)
+        ]
     kept: List[str] = []
     position = 0
     for start, end in sorted(spans):

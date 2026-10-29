@@ -213,6 +213,16 @@ def test_a_bad_time_is_a_fixture_error(root: Path, tmp_path: Path) -> None:
         _build(root, "grandchild", tmp_path)
 
 
+def test_a_fixture_that_is_its_own_base_is_a_fixture_error(
+    root: Path, tmp_path: Path
+) -> None:
+    (root / "evals" / "fixtures" / "base" / "_fixture.json").write_text(
+        json.dumps({"base": "child"}), encoding="utf-8"
+    )
+    with pytest.raises(HarnessError, match="child is its own base"):
+        _build(root, "child", tmp_path)
+
+
 @pytest.mark.skipif(
     os.name == "nt",
     reason="Windows looks git up on the parent's PATH, not the env's",

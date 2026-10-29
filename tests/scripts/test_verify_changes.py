@@ -16,8 +16,9 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import assess_locales
 import pytest
-from verify_changes import BadRequest, check, parse_request, verify
+from verify_changes import BadRequest, check, parse_request, verify, words
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "plugin" / "scripts" / "verify_changes.py"
@@ -200,6 +201,7 @@ def test_a_created_file_passes(repo: Path) -> None:
         f"rename from {DE}\nrename to x.json\n",
         "Binary files a/logo.png and b/logo.png differ\n",
         f"diff --git a/{DE} b/{DE}\ndeleted file mode 100644\n",
+        f"--- a/{DE}\n+++ b/{DE}\n@@ -0,1 +0,1 @@\n-{{\n+{{\n",
     ],
     ids=[
         "text",
@@ -220,6 +222,7 @@ def test_a_created_file_passes(repo: Path) -> None:
         "git-rename",
         "binary",
         "git-deletion",
+        "before-line-1",
     ],
 )
 def test_a_malformed_diff_or_a_change_beyond_text_fails_diff(
@@ -230,6 +233,11 @@ def test_a_malformed_diff_or_a_change_beyond_text_fails_diff(
 
 def test_blank_lines_after_the_diff_are_ignored(repo: Path) -> None:
     assert run_check(repo, FIX + "\n\n")["ok"] is True
+
+
+def test_a_diff_with_crlf_line_endings_passes(repo: Path) -> None:
+    # a diff written on Windows ends its lines with CRLF; the files keep LF
+    assert run_check(repo, FIX.replace("\n", "\r\n"))["ok"] is True
 
 
 def test_a_diff_changing_the_final_newline_fails_diff(repo: Path) -> None:
@@ -351,6 +359,23 @@ def test_a_locale_file_that_does_not_parse_after_fails_parses(repo: Path) -> Non
     assert failed(result) == [("parses", fr["path"], 3)]
 
 
+def test_a_parser_running_out_of_stack_fails_parses(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the parsers turn deep nesting into a parse error; one that escapes still
+    # fails the file, never the script
+    parse_text = assess_locales.parse_text
+
+    def overflow(text: str, fmt: str) -> Any:
+        if "Hallo {name}" in text:
+            raise RecursionError
+        return parse_text(text, fmt)
+
+    monkeypatch.setattr(assess_locales, "parse_text", overflow)
+    diff, _ = change(repo, DE, "{nmae}", "{name}")
+    assert failed(run_check(repo, diff)) == [("parses", DE, 1)]
+
+
 def test_an_existing_entry_changed_under_keep_fails_entries(repo: Path) -> None:
     changed, _ = change(repo, DE, "Ihr Warenkorb", "Dein Warenkorb")
     assert failed(run_check(repo, changed, entries="keep")) == [
@@ -468,6 +493,28 @@ def test_a_failure_holds_its_rule_file_line_and_detail_only(repo: Path) -> None:
     word, _ = change(repo, DE, "Hallo {nmae}", "Servus {name}")
     [failure] = run_check(repo, word)["failures"]
     assert list(failure) == ["rule", "file", "line", "detail"]
+
+
+@pytest.mark.parametrize(
+    ("syntax", "broken", "fixed"),
+    [
+        ("generic", "Hallo {name", "Hallo {name}"),
+        ("icu", "Hallo {name", "Hallo {name}"),
+        ("vue", "Hallo {name", "Hallo {name}"),
+        ("rails", "Hallo %{name", "Hallo %{name}"),
+        ("generic", "<b>ici</b", "<b>ici</b>"),
+    ],
+)
+def test_closing_an_unclosed_token_or_tag_is_no_new_text(
+    syntax: str, broken: str, fixed: str
+) -> None:
+    assert words(broken, syntax, False) == words(fixed, syntax, False)
+
+
+def test_only_the_name_after_an_unclosed_token_is_dropped() -> None:
+    broken = words("Hallo {name du", "generic", False)
+    assert broken == words("Hallo {name} du", "generic", False)
+    assert broken != words("Hallo {name} ihr", "generic", False)
 
 
 def test_joining_or_splitting_a_word_in_a_fix_fails_no_new_text(repo: Path) -> None:
@@ -626,6 +673,26 @@ def test_verify_passes_only_after_the_edit_and_with_its_digest(repo: Path) -> No
         (repo / path).write_bytes(data)
     assert run_verify(repo, FIX, digest) == {"ok": True}
     assert failed(run_verify(repo, FIX, "0" * 16)) == [("applied", None, None)]
+
+
+def test_verify_reverses_a_hunk_after_one_that_added_a_line(repo: Path) -> None:
+    diff = (
+        f"--- a/{APP}\n+++ b/{APP}\n"
+        "@@ -1 +1,2 @@\n"
+        ' import { render } from "./render.js";\n'
+        '+import "./i18n.js";\n'
+        "@@ -3 +4 @@\n"
+        '-render(document.body, "shop");\n'
+        '+render(document.body, "shop", {});\n'
+    )
+    checked = run_check(repo, diff)
+    assert checked["ok"] is True, checked
+    write(
+        repo / APP,
+        'import { render } from "./render.js";\nimport "./i18n.js";\n\n'
+        'render(document.body, "shop", {});\n',
+    )
+    assert run_verify(repo, diff, checked["digest"]) == {"ok": True}
 
 
 # the request
