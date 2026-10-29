@@ -27,6 +27,7 @@ from tx_cli import (
 
 FAKE_TOKEN = "1/fake-token-0000000000000000000000000000"
 POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="POSIX install folder")
+WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="no owner or mode check")
 
 
 @pytest.fixture(autouse=True)
@@ -312,6 +313,8 @@ def test_detect_reuses_the_log_it_is_given(tmp_path: Path, own_log: Path) -> Non
     [
         "missing",
         "other-name",
+        "other-suffix",
+        "folder",
         pytest.param("readable", marks=POSIX_ONLY),
         pytest.param("symlink", marks=POSIX_ONLY),
     ],
@@ -322,11 +325,18 @@ def test_detect_makes_a_new_log_for_any_other_path(
     given = {
         "missing": own_log.with_name(LOG_PREFIX + "gone.log"),
         "other-name": tmp_path / "x.log",
+        "other-suffix": own_log.with_suffix(".txt"),
+        "folder": own_log.with_name(LOG_PREFIX + "folder.log"),
         "readable": own_log,
         "symlink": own_log.with_name(own_log.stem + "-link.log"),
     }[kind]
     if kind == "other-name":
         given.write_text("", encoding="utf-8")
+    if kind == "other-suffix":
+        given.write_text("", encoding="utf-8")
+        given.chmod(0o600)
+    if kind == "folder":
+        given.mkdir(mode=0o700)
     if kind == "readable":
         own_log.chmod(0o644)
     if kind == "symlink":
@@ -339,6 +349,8 @@ def test_detect_makes_a_new_log_for_any_other_path(
         made.unlink()
         if kind == "symlink":
             given.unlink()
+        if kind == "folder":
+            given.rmdir()
 
 
 def test_detect_sends_only_version_with_stdin_closed(tmp_path: Path) -> None:
@@ -520,6 +532,36 @@ def test_detect_skips_a_symlink_on_path_into_the_repo(tmp_path: Path) -> None:
     assert not planted.exists()
 
 
+def test_detect_skips_a_repo_folder_on_path_whose_tx_links_outside(
+    tmp_path: Path,
+) -> None:
+    # such as `node_modules/.bin`: the repo chose where its `tx` points
+    repo = _repo(tmp_path, _config())
+    planted = tmp_path / "planted.json"
+    launcher = _stub(tmp_path / "outside", planted)
+    repo_bin = repo / "node_modules" / ".bin"
+    repo_bin.mkdir(parents=True)
+    _symlink(repo_bin / launcher.name, launcher)
+    result = detect(repo, _home(tmp_path), _env(repo_bin))
+    assert result["installed"] is False
+    assert not planted.exists()
+
+
+@POSIX_ONLY
+def test_detect_skips_a_local_bin_tx_that_links_into_the_repo(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, _config())
+    planted = tmp_path / "planted.json"
+    launcher = _stub(repo / "tools", planted)
+    home = _home(tmp_path)
+    (home / ".local" / "bin").mkdir(parents=True)
+    _symlink(home / ".local" / "bin" / "tx", launcher)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = detect(repo, home, _env(empty))
+    assert result["installed"] is False
+    assert not planted.exists()
+
+
 def test_detect_tx_that_cannot_start_is_failing(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -666,6 +708,46 @@ def test_outcome_counts_a_language_cut_before_its_skip_as_skipped(
     assert result["changed"] == "some"
 
 
+def _cut(line: str) -> str:
+    """`line` as the CLI prints it with no terminal: 78 characters, then `..`."""
+    return line if len(line) <= 78 else line[:78] + ".."
+
+
+@pytest.mark.parametrize("kept", ["Do", "Don"])
+def test_outcome_reads_a_cut_done_as_done(tmp_path: Path, kept: str) -> None:
+    resource = "web-app." + "r" * (78 - len(kept) - len("web-app. [fr] - "))
+    line = _cut(f"{resource} [fr] - Done")
+    assert line.endswith(f" - {kept}..")
+    result = _outcome(tmp_path, 0, [f"{resource} [fr] - Pulling file", line])
+    assert result == {"exit": 0, "changed": "some", "skipped": [], "errors": []}
+
+
+def test_outcome_keeps_a_line_cut_to_d_as_a_skip(tmp_path: Path) -> None:
+    # `D..` may also be a cut `Disable overwrite enabled, skipping`
+    resource = "web-app." + "r" * (77 - len("web-app. [fr] - "))
+    line = _cut(f"{resource} [fr] - Done")
+    assert line.endswith(" - D..")
+    result = _outcome(tmp_path, 0, [line])
+    assert result["skipped"] == [
+        {"resource": resource, "language": "fr", "message": "D.."}
+    ]
+    assert result["changed"] == "unknown"
+
+
+def test_outcome_lists_only_a_language_line_as_skipped(tmp_path: Path) -> None:
+    line = "web-app.en-json - File was not found locally, skipping"
+    result = _outcome(tmp_path, 1, [line])
+    assert result["skipped"] == []
+    assert result["errors"] == [line]
+
+
+def test_outcome_reads_a_log_that_is_not_valid_utf8(tmp_path: Path) -> None:
+    log = _log(tmp_path, [])
+    log.write_bytes(b"\x80\nweb-app.en-json [fr] - Done\n")
+    assert outcome(0, log)["changed"] == "some"
+    assert log.read_bytes() == b""
+
+
 def test_outcome_errors_before_any_file_change_nothing(tmp_path: Path) -> None:
     lines = [
         "API token not found. Please provide it and it will be saved in "
@@ -740,7 +822,7 @@ def test_outcome_empties_its_log_and_keeps_it_for_the_next_run(own_log: Path) ->
     [
         ".env",
         "other-name",
-        "outside-temp",
+        pytest.param("outside-temp", marks=WINDOWS_ONLY),
         pytest.param("readable", marks=POSIX_ONLY),
         pytest.param("symlink", marks=POSIX_ONLY),
     ],
@@ -765,6 +847,17 @@ def test_outcome_reads_no_file_but_a_private_log_detect_made(
     with pytest.raises(OSError):
         outcome(1, given)
     assert file.read_text(encoding="utf-8") == f"TX_TOKEN={FAKE_TOKEN}\n"
+
+
+@POSIX_ONLY
+def test_outcome_reads_its_log_under_another_temp_folder(
+    own_log: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a sandboxed command gets its own `TMPDIR`: `detect` may run in it and
+    # the `tx` line with `outcome` outside it
+    (tmp_path / "other-temp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "other-temp"))
+    assert outcome(0, own_log)["changed"] == "some"
 
 
 def test_outcome_keeps_the_result_when_the_log_cant_be_emptied(

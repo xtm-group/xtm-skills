@@ -218,12 +218,25 @@ def check(
             if s["project"] == project.get("slug")
             and s["organization"] in (None, project.get("organization"))
         ]
+        if not mine and isinstance(project.get("slug"), str):
+            add(
+                "project",
+                organization=project.get("organization"),
+                slug=project["slug"],
+            )
         reported = set()
         for block in [blocks[0], *mine]:
             for code in maps[block["id"]]:
                 if code not in known:
                     add("lang_map", section=block["id"], code=code)
         for section in mine:
+            # the CLI reads a legacy header with an empty organization, until `tx migrate`
+            if section["organization"] is None:
+                add("legacy", section=section["id"])
+            # on pull the CLI puts each code in place of `<lang>`: with none, every
+            # language is written to the one file
+            if "<lang>" not in section["keys"].get("file_filter", ""):
+                add("file_filter", section=section["id"])
             merged = {**maps["main"], **maps[section["id"]]}
             linked |= {tx for tx, local in merged.items() if local in repo_targets}
             local_to_tx = {local: tx for tx, local in merged.items()}
