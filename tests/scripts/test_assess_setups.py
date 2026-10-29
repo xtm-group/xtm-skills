@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import builtins
-import configparser
 import json
 import os
 import time
@@ -17,6 +16,7 @@ import assess_setups
 import assess_stacks
 import pytest
 import textfile
+import tx_config
 import yaml_reader
 from assess_helpers import write_files
 
@@ -111,12 +111,6 @@ def test_a_config_with_several_projects_lists_each_once_in_order(
     assert setup["line"] == 1
 
 
-def test_a_legacy_resource_name_may_hold_dots(tmp_path: Path) -> None:
-    config = "[web-app.messages.en]\nfile_filter = a\n"
-    setup = of_kind(run(tmp_path, {".tx/config": config}), "file-based")[0]
-    assert setup["projects"] == [{"organization": None, "project": "web-app"}]
-
-
 def test_one_project_slug_in_two_organizations_is_two_projects(tmp_path: Path) -> None:
     config = "[o:one:p:site:r:a]\nx = 1\n\n[o:two:p:site:r:b]\nx = 1\n"
     setup = of_kind(run(tmp_path, {".tx/config": config}), "file-based")[0]
@@ -145,6 +139,9 @@ def test_a_config_the_cli_refuses_is_a_parse_error(tmp_path: Path) -> None:
         "no-main": "[o:a:p:b:r:c]\nfile_filter = x\n",
         "key-without-equals": host + "[o:a:p:b:r:c]\nfile_filter = x\nbare\n",
         "seven-parts": host + "[o:a:p:b:r:c:v2]\nfile_filter = x\n",
+        # a legacy name is exactly `<project>.<resource>`
+        "three-part-legacy": host + "[web-app.messages.en]\nfile_filter = x\n",
+        "plain-name": host + "[other]\nfile_filter = x\n",
     }
     for name, config in refused.items():
         root = tmp_path / name
@@ -2000,40 +1997,24 @@ def test_gitapp_unreadable_config_gives_no_groups(tmp_path: Path) -> None:
     assert assess_setups.declared_sources(tmp_path, found["setups"]) == {"configs": []}
 
 
-def test_one_parser_builds_projects_and_sections(
+def test_one_reader_builds_projects_and_sections(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    built: List[configparser.RawConfigParser] = []
-    delimiters: List[Any] = []
-    real = configparser.RawConfigParser
+    read: List[str] = []
+    real = tx_config.read_ini
 
-    class Counting(real):  # type: ignore[valid-type, misc]
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            delimiters.append(kwargs.get("delimiters"))
-            built.append(self)
+    def counting(text: str) -> Any:
+        read.append(text)
+        return real(text)
 
-    monkeypatch.setattr(configparser, "RawConfigParser", Counting)
+    monkeypatch.setattr(tx_config, "read_ini", counting)
     write_files(tmp_path, {".tx/config": TX_NEW})
     found = assess_setups.find_setups(tmp_path, [".tx/config"], [], {})
-    after_projects = list(built)
-    assert len(after_projects) == 1
+    assert read == [TX_NEW]
     assess_setups.declared_sources(tmp_path, found["setups"])
-    monkeypatch.undo()
-    assert len(built) == 2
-    first, second = built
-    assert first.optionxform is str and second.optionxform is str
-    assert delimiters == [("=", ":"), ("=", ":")]
-
+    assert read == [TX_NEW, TX_NEW]
     source = Path(assess_setups.__file__).read_text(encoding="utf-8")
-    sites = [
-        node
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "RawConfigParser"
-    ]
-    assert len(sites) == 1
+    assert "configparser" not in source
 
 
 def test_assess_setups_does_not_import_assess_locales() -> None:

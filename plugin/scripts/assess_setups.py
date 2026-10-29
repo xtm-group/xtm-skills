@@ -16,7 +16,6 @@ Standard library only; no network access; no subprocess.
 
 from __future__ import annotations
 
-import configparser
 import os
 import re
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
@@ -24,6 +23,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 import assess_files
 import assess_stacks
 import textfile
+import tx_config
 import yaml_reader
 from locale_entries import ParseError
 from yaml_reader import Entry, Map, Scalar, Seq
@@ -58,12 +58,9 @@ EXAMPLE_FOLDERS = ("examples", "example", "samples", "sample")
 LOCATIONS_NOT_DECLARING = ("example", "test")
 
 _GITAPP_FILTERS = re.compile(r"^[ \t]*(filters):[ \t\r]*$", re.MULTILINE)
-_NEW_STYLE = re.compile(r"o:([^:]+):p:([^:]+):r:([^:]+)")
-_LEGACY = re.compile(r"([^.:]+)\.([^:]+)")
 _SECTION_LINE = re.compile(r"\[(.+)\]")
 _TOKEN_LITERAL = re.compile(r"TRANSIFEX_TOKEN\s*(?::\s*\w+\s*)?=\s*([\"'`])(.?)")
 _COMMENT_PREFIXES = ("#", "//")
-_INLINE_COMMENT = re.compile(r"[#;]")
 
 
 # -- the GitApp content check -------------------------------------------------
@@ -227,94 +224,28 @@ def _setup(
 # -- .tx/config ---------------------------------------------------------------
 
 
-def _tx_parser() -> configparser.RawConfigParser:
-    """The one `.tx/config` parser.
-
-    Option names keep their case (`trans.pt_BR` stays as written, as the CLI
-    reads it) and both `=` and `:` separate a name from its value.
-    """
-    parser = configparser.RawConfigParser(
-        delimiters=("=", ":"), allow_no_value=False, strict=False
-    )
-    parser.optionxform = str  # type: ignore[assignment, method-assign]
-    return parser
-
-
-def _clean_value(value: Optional[str]) -> Optional[str]:
-    """A `.tx/config` value as the Transifex CLI's INI reader reads it.
-
-    An inline comment starts at the first `#` or `;`, with or without a space
-    before it; the rest is trimmed and loses one pair of matching `"` or `'`
-    quotes, when that quote appears nowhere else. That reader also takes values in
-    backticks or triple quotes as written and joins lines that end in a backslash;
-    those are not mirrored here.
-    """
-    if value is None:
-        return None
-    value = _INLINE_COMMENT.split(value, 1)[0].strip()
-    if (
-        len(value) >= 2
-        and value[0] in "\"'"
-        and value[-1] == value[0]
-        and value.count(value[0]) == 2
-    ):
-        value = value[1:-1]
-    return value
-
-
-def _parse_tx_config(text: str) -> Optional[configparser.RawConfigParser]:
-    """The parsed `.tx/config` text, or None when `configparser` cannot read it.
-
-    Every value is cleaned by `_clean_value`.
-    """
-    parser = _tx_parser()
-    # The CLI's INI reader takes a key above the first section, trims each line
-    # and has no continuation lines: an indented line is a line of its own.
-    flat = "[__top__]\n" + "\n".join(line.lstrip() for line in text.split("\n"))
+def _parse_tx_config(text: str) -> Optional[Dict[str, Dict[str, str]]]:
+    """`{section: {key: value}}` of a `.tx/config` text, each value as the CLI
+    reads it, or None when the CLI's INI reader refuses the text."""
     try:
-        parser.read_string(flat)
-    except (configparser.Error, AttributeError):
-        # Python 3.9 to 3.12 raise AttributeError for a key alone on a line
-        # followed by an indented `= value`; 3.13 raises a configparser.Error
+        sections = tx_config.read_ini(text)
+    except ValueError:
         return None
-    for key, value in parser.defaults().items():
-        parser.set(parser.default_section, key, _clean_value(value))
-    for name in parser.sections():
-        for key, value in parser.items(name):
-            parser.set(name, key, _clean_value(value))
-    return parser
-
-
-def _resource(name: str) -> Optional[Tuple[Optional[str], str]]:
-    """The `(organization, project)` a section name stands for, or None."""
-    new = _NEW_STYLE.fullmatch(name)
-    if new:
-        return new.group(1), new.group(2)
-    legacy = _LEGACY.fullmatch(name)
-    if legacy:
-        return None, legacy.group(1)
-    return None
+    return {
+        name: {key: tx_config.cli_value(value) for key, value in keys.items()}
+        for name, keys in sections.items()
+    }
 
 
 def _lang_map(value: Optional[str]) -> Optional[Dict[str, str]]:
-    """The `remote: local` pairs of a `lang_map` value, or None when one is malformed.
+    """The pairs of a `lang_map` value, or None when one is malformed.
 
-    The value is split on `,` and each entry on `:`; an entry is well formed only
-    when it has exactly two parts, both non-empty once trimmed. A trailing comma,
-    an entry with no colon or with more than one, and an empty side are malformed.
-    This is the rule of the Transifex CLI. A code repeated in the value keeps its
-    last pair. A missing or blank value is an empty map.
+    A missing or blank value is an empty map; see `tx_config.lang_map`.
     """
-    if value is None or not value.strip():
-        return {}
-    pairs: Dict[str, str] = {}
-    for entry in value.split(","):
-        parts = [part.strip() for part in entry.split(":")]
-        if len(parts) != 2 or not parts[0] or not parts[1]:
-            return None
-        remote, local = parts
-        pairs[remote] = local
-    return pairs
+    try:
+        return tx_config.lang_map(value or "")
+    except ValueError:
+        return None
 
 
 def _tx_projects(
@@ -324,24 +255,24 @@ def _tx_projects(
     the error.
 
     Sections are `[o:<org>:p:<project>:r:<resource>]` or the legacy
-    `[<project>.<resource>]` (no organization). A text `configparser` cannot read
-    names no project and gives `parse-error`; so does a key with no name or no
-    `=`, a missing `[main] host` and an `o:` section that is not
-    `o:<org>:p:<project>:r:<resource>` (the CLI refuses them). A repeated section is
-    tolerated. A malformed
-    `lang_map` entry gives `parse-error` too, but the projects are still named.
+    `[<project>.<resource>]` (no organization). A text the CLI's INI reader
+    refuses names no project and gives `parse-error`. A missing `[main] host`,
+    a malformed `lang_map` entry and a section other than `[main]` and
+    `[DEFAULT]` whose name is no resource id give `parse-error` too (the CLI
+    refuses them all), and the resource sections still name their projects.
+    A repeated section is tolerated.
     """
-    parser = _parse_tx_config(text)
-    if parser is None:
+    sections = _parse_tx_config(text)
+    if sections is None:
         return [], None, "parse-error"
-    resources: Dict[str, Tuple[Optional[str], str]] = {}
-    for name in parser.sections():
-        resource = _resource(name)
+    resources: Dict[str, Tuple[Optional[str], str, str]] = {}
+    for name in sections:
+        resource = tx_config.resource_id(name)
         if resource is not None:
             resources[name] = resource
     projects: List[Dict[str, Optional[str]]] = []
     seen: Set[Tuple[Optional[str], str]] = set()
-    for organization, project in resources.values():
+    for organization, project, _ in resources.values():
         if (organization, project) not in seen:
             seen.add((organization, project))
             projects.append({"organization": organization, "project": project})
@@ -352,16 +283,12 @@ def _tx_projects(
             line = number
             break
     error: Optional[str] = None
-    if not parser.get("main", "host", fallback="").strip() or any(
-        name.startswith("o:") and name not in resources for name in parser.sections()
-    ):
-        # the CLI refuses a config with no `[main] host` or an `o:` section
-        # that is not `o:<org>:p:<project>:r:<resource>`
+    others = set(sections) - set(resources) - {"main", "DEFAULT"}
+    if not sections.get("main", {}).get("host") or others:
         error = "parse-error"
-    for name in parser.sections():
-        if name == "main" or name in resources:
-            if _lang_map(parser.get(name, "lang_map", fallback=None)) is None:
-                error = "parse-error"
+    for name in ("main", *resources):
+        if _lang_map(sections.get(name, {}).get("lang_map")) is None:
+            error = "parse-error"
     return projects, line, error
 
 
@@ -510,23 +437,22 @@ def _scalar_text(node: Any) -> Optional[str]:
 
 def _section_values(
     file: str,
-    parser: configparser.RawConfigParser,
+    sections: Dict[str, Dict[str, str]],
     text: str,
 ) -> List[Dict[str, Any]]:
     """The declared values of every resource section of a parsed `.tx/config`."""
     base = file[: -len(".tx/config")].rstrip("/")
-    main = _lang_map(parser.get("main", "lang_map", fallback=None))
+    main = _lang_map(sections.get("main", {}).get("lang_map"))
     lines: Dict[str, int] = {}
     for number, raw in enumerate(text.splitlines(), start=1):
         header = _SECTION_LINE.match(raw.strip())
         if header:
             lines.setdefault(header.group(1), number)
     found: List[Dict[str, Any]] = []
-    for name in parser.sections():
-        resource = _resource(name)
+    for name, options in sections.items():
+        resource = tx_config.resource_id(name)
         if resource is None:
             continue
-        options = dict(parser.items(name))
         own = _lang_map(options.get("lang_map"))
         bad = own is None or main is None
         lang_map: Dict[str, str] = {}
@@ -659,10 +585,10 @@ def declared_sources(
             if not _is_tx_config(file):
                 continue
             text, _error = _read_checked(repo, file, lenient=True)
-            parser = _parse_tx_config(text) if text is not None else None
-            if text is None or parser is None:
+            sections = _parse_tx_config(text) if text is not None else None
+            if text is None or sections is None:
                 continue
-            configs.extend(_section_values(file, parser, text))
+            configs.extend(_section_values(file, sections, text))
         elif setup["kind"] == "gitapp":
             text = _read(repo, file)
             parsed = _gitapp_parse(text) if text is not None else None

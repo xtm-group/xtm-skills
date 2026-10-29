@@ -8,7 +8,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import android_parser
 import assess_example
@@ -18,6 +18,7 @@ import assess_stacks
 import json_parser
 import po_parser
 import pytest
+import verify_changes
 import xliff_parser
 import yaml_parser
 from assess_helpers import Content, write_files
@@ -845,8 +846,10 @@ PARSER_MODULES = (
 )
 
 
-def spy_parsers(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[str, Tuple[Any, ...]]]:
-    """Replace each parser's `parse` with a recorder that returns its own name."""
+def spy_parsers(
+    monkeypatch: pytest.MonkeyPatch, function: str
+) -> List[Tuple[str, Tuple[Any, ...]]]:
+    """Replace each parser's `function` with a recorder that returns its own name."""
     calls: List[Tuple[str, Tuple[Any, ...]]] = []
     modules = {
         "json_parser": json_parser,
@@ -861,43 +864,54 @@ def spy_parsers(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[str, Tuple[Any, .
             calls.append((_name, args + tuple(sorted(kwargs.items()))))
             return _name
 
-        monkeypatch.setattr(module, "parse", fake)
+        monkeypatch.setattr(module, function, fake)
     return calls
 
 
-@pytest.mark.parametrize(
-    ("fmt", "parser", "extra"),
-    [
-        ("KEYVALUEJSON", "json_parser", ("KEYVALUEJSON",)),
-        ("STRUCTURED_JSON", "json_parser", ("STRUCTURED_JSON",)),
-        ("YML", "yaml_parser", ("YML",)),
-        ("YAML_GENERIC", "yaml_parser", ("YAML_GENERIC",)),
-        ("PO", "po_parser", ()),
-        ("ANDROID", "android_parser", (("source", True),)),
-        ("XLIFF", "xliff_parser", ()),
-    ],
-)
+# each format, the parser it goes to, and what the parser gets besides the file
+PARSER_CALLS = [
+    ("KEYVALUEJSON", "json_parser", (("fmt", "KEYVALUEJSON"),)),
+    ("STRUCTURED_JSON", "json_parser", (("fmt", "STRUCTURED_JSON"),)),
+    ("YML", "yaml_parser", (("fmt", "YML"),)),
+    ("YAML_GENERIC", "yaml_parser", (("fmt", "YAML_GENERIC"),)),
+    ("PO", "po_parser", ()),
+    ("ANDROID", "android_parser", (("source", True),)),
+    ("XLIFF", "xliff_parser", ()),
+]
+
+
+@pytest.mark.parametrize(("fmt", "parser", "extra"), PARSER_CALLS)
 def test_parse_file_sends_each_format_to_its_parser(
     monkeypatch: pytest.MonkeyPatch, fmt: str, parser: str, extra: Tuple[Any, ...]
 ) -> None:
-    calls = spy_parsers(monkeypatch)
+    calls = spy_parsers(monkeypatch, "parse")
     result: Any = assess_locales.parse_file("some/file", fmt)
     assert result == parser
     assert calls == [(parser, ("some/file",) + extra)]
 
 
+@pytest.mark.parametrize(("fmt", "parser", "extra"), PARSER_CALLS)
+def test_parse_text_sends_each_format_to_its_parser(
+    monkeypatch: pytest.MonkeyPatch, fmt: str, parser: str, extra: Tuple[Any, ...]
+) -> None:
+    calls = spy_parsers(monkeypatch, "parse_text")
+    result: Any = assess_locales.parse_text("some text", fmt)
+    assert result == parser
+    assert calls == [(parser, ("some text",) + extra)]
+
+
 @pytest.mark.parametrize(
     ("fmt", "parser", "extra"),
     [
-        ("keyvaluejson", "json_parser", ("KEYVALUEJSON",)),
-        ("Yaml_Generic", "yaml_parser", ("YAML_GENERIC",)),
+        ("keyvaluejson", "json_parser", (("fmt", "KEYVALUEJSON"),)),
+        ("Yaml_Generic", "yaml_parser", (("fmt", "YAML_GENERIC"),)),
         ("po", "po_parser", ()),
     ],
 )
 def test_parse_file_reads_a_format_written_in_any_case(
     monkeypatch: pytest.MonkeyPatch, fmt: str, parser: str, extra: Tuple[Any, ...]
 ) -> None:
-    calls = spy_parsers(monkeypatch)
+    calls = spy_parsers(monkeypatch, "parse")
     result: Any = assess_locales.parse_file("some/file", fmt)
     assert result == parser
     assert calls == [(parser, ("some/file",) + extra)]
@@ -910,7 +924,7 @@ def test_parse_file_reads_a_format_written_in_any_case(
 def test_parse_file_gives_none_for_a_format_with_no_parser(
     monkeypatch: pytest.MonkeyPatch, fmt: str
 ) -> None:
-    calls = spy_parsers(monkeypatch)
+    calls = spy_parsers(monkeypatch, "parse")
     assert assess_locales.parse_file("some/file", fmt) is None
     assert calls == []
 
@@ -930,13 +944,10 @@ def test_parse_file_reads_android_source_strings(tmp_path: Path) -> None:
     assert [entry.key for entry in parsed] == ["a", "b"]
 
 
-def test_parse_file_is_the_single_parser_dispatch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # assess_example has no dispatch of its own and imports no parser module
-    assert not hasattr(assess_example, "_parse")
-    source = Path(assess_example.__file__).read_text(encoding="utf-8")
-    imported = {
+def imported(module: Any) -> Set[str]:
+    """The names of the modules `module` imports."""
+    source = Path(module.__file__).read_text(encoding="utf-8")
+    return {
         alias.name
         for node in ast.walk(ast.parse(source))
         if isinstance(node, (ast.Import, ast.ImportFrom))
@@ -946,7 +957,19 @@ def test_parse_file_is_the_single_parser_dispatch(
             else [ast.alias(name=node.module or "")]
         )
     }
-    assert imported.isdisjoint(PARSER_MODULES)
+
+
+def test_verify_changes_has_no_parser_dispatch_of_its_own() -> None:
+    assert imported(verify_changes).isdisjoint(PARSER_MODULES)
+    assert not hasattr(verify_changes, "_FORMATS")
+
+
+def test_parse_file_is_the_single_parser_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # assess_example has no dispatch of its own and imports no parser module
+    assert not hasattr(assess_example, "_parse")
+    assert imported(assess_example).isdisjoint(PARSER_MODULES)
 
     # a source file is read through assess_locales.parse_file, and only through it
     write_files(tmp_path, {"en.json": json.dumps({"greeting": "Welcome back"})})

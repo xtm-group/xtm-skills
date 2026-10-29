@@ -1,0 +1,6 @@
+--- a/src/locales/de.json
++++ b/src/locales/de.json
+@@ -6,2 +6,2 @@
+-  "greeting": "Hallo {nmea}"
++  "greeting": "Hallo {name}"
+ }

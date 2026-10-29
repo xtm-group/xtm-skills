@@ -1,0 +1,13 @@
+{
+  "app.title": "Web Shop",
+  "nav.home": "Home",
+  "nav.cart": "Cart",
+  "greeting": "Hello, {name}!",
+  "cart.items": "{count, plural, one {# item} other {# items}}",
+  "cart.empty": "Your cart is empty.",
+  "checkout.title": "Checkout",
+  "checkout.submit": "Place order",
+  "profile.title": "Your profile",
+  "profile.save": "Save changes",
+  "profile.delete": "Delete account"
+}

@@ -11,6 +11,8 @@ minted. Dev tooling; never shipped.
   naming the path when it does not resolve to exactly one value.
 - `resolve(value, root)` loads a case's `stub_state` (a name, or a map with
   `base` and `patch`), applies the patch and validates the result.
+- `write(path, state)` replaces a state file in one step, so a reader never
+  sees half a state.
 
 Fields the schema does not know are allowed, so a state can carry more than the
 checks below look at.
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -133,13 +136,21 @@ def _check_string(out: List[Problem], field: str, value: Any) -> None:
 
 def _check_translation(out: List[Problem], field: str, value: Any) -> None:
     _check_map(
-        out, field, value, {"text": "str"}, {"reviewed": "bool", "proofread": "bool"}
+        out,
+        field,
+        value,
+        {"text": "str"},
+        {"reviewed": "bool", "proofread": "bool", "updated": "str"},
     )
 
 
 def _check_string_entry(out: List[Problem], field: str, value: Any) -> None:
     entry = _check_map(
-        out, field, value, {"key": "str", "source": "str"}, {"updated": "str"}
+        out,
+        field,
+        value,
+        {"key": "str", "source": "str"},
+        {"updated": "str", "source_edited": "bool"},
     )
     if entry is None or "translations" not in entry:
         return
@@ -442,3 +453,10 @@ def resolve(value: Any, root: Optional[Path] = None) -> Tuple[Any, List[Problem]
         for p in validate(state)
     ]
     return state, problems
+
+
+def write(path: Path, state: Any) -> None:
+    """Replace a state file in one step, through a temporary file of this process."""
+    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, path)

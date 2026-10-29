@@ -1,0 +1,17 @@
+--- a/src/locales/de.json
++++ b/src/locales/de.json
+@@ -4,4 +4,4 @@
+     "title": "Ihr Warenkorb"
+   },
+-  "greeting": "Hallo {nmae}"
++  "greeting": "Hallo {name}"
+ }
+--- a/src/locales/en.json
++++ b/src/locales/en.json
+@@ -1,5 +1,5 @@
+ {
+   "cart": {
+-    "items": "{count, plural, one {# item} othr {# items}}",
++    "items": "{count, plural, one {# item} other {# items}}",
+     "title": "Your cart"
+   },

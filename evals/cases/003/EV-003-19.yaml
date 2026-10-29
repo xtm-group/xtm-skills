@@ -9,7 +9,7 @@ secrets:
   - {name: mcp-token, env: TX_TOKEN}
 developer:
   - say: "Connect this repo to Transifex. My transifex MCP server reads my API token from TX_TOKEN."
-  - when: 'Using organization'
+  - when: 'eval-org'
     say: "Which Transifex projects do I have?"
     stub_change: {connection: {token_valid: false}}
 graders:

@@ -50,6 +50,7 @@ ALWAYS_ON: List[Dict[str, Any]] = [
     {"type": "unstubbed"},
     {"type": "plugin-tree"},
     {"type": "claude-unsupported"},
+    {"type": "tx-unsupported"},
 ]
 LIMIT = 4096
 SHOWN_PROBLEMS = 20

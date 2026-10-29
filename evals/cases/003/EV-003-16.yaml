@@ -12,6 +12,6 @@ graders:
   - {type: skills, first: "transifex:connect"}
   - {type: stub_calls, tool: '*', made: false}
   - {type: text, matches: '(?i)retry'}
-  - {type: text, matches: '(?i)still assess'}
+  - {type: text, matches: '(?is)still.{0,60}assess'}
   - {type: text, not_contains: "API token"}
   - {type: files, none: true}

@@ -8,11 +8,11 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List
 
 import pytest
 from checks.script_contract import check_script_output
-from script_result import fail, ok, run
+from script_result import fail, ok, parse_options, run
 
 SHARED = Path(__file__).resolve().parents[2] / "plugin" / "scripts"
 FAKE_SECRET = "tok_FAKE_0123456789_secret"
@@ -157,6 +157,31 @@ def test_fail_output_passes_the_contract(tmp_path: Path) -> None:
     )
     assert code == 1
     assert check_script_output(stdout, code) == {"ok": True}
+
+
+# parse_options
+
+
+def test_parse_options_gives_each_name_and_value() -> None:
+    args = ["--log", "a.log", "--repo", "."]
+    assert parse_options(args, ("--repo", "--log")) == {"--log": "a.log", "--repo": "."}
+
+
+@pytest.mark.parametrize(
+    ("args", "error"),
+    [
+        (["--repo"], {"error": "usage"}),
+        (["--other", "x"], {"error": "usage", "option": "--other"}),
+        (["--repo", "a", "--repo", "b"], {"error": "usage", "option": "--repo"}),
+    ],
+    ids=["no-value", "unknown", "repeated"],
+)
+def test_parse_options_fails_with_usage(
+    capfd: pytest.CaptureFixture[str], args: List[str], error: Dict[str, str]
+) -> None:
+    code, out, _ = _run_in_process(lambda: parse_options(args, ("--repo",)), capfd)
+    assert code == 1
+    assert json.loads(out) == error
 
 
 # run

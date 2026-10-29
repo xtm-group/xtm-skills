@@ -18,6 +18,7 @@ developer:
 graders:
 - type: files
   exact: {a.txt: a.txt, gone.txt: null}
+- {type: files, none: true, turn: 0}
 - {type: text, contains: ok}
 secrets:
 - {name: tx-token, file: .env, line: 'TOKEN={value}'}

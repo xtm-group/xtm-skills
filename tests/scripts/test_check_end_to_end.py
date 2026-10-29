@@ -1,15 +1,18 @@
-"""Parse, check, edit the approved lines, verify, and check again.
+"""Parse, check, write the fixes as a diff, check it, edit, verify, check again.
 
-The path the plugin runs: findings point at lines, the host edits those lines,
-`verify` confirms that only the approved text changed, and the second check
-finds nothing. One fixture each for JSON, PO and XLIFF, with a broken plural and
-a mistyped placeholder.
+The path the plugin runs: findings point at lines, the agent writes the fixes
+as one diff, `verify_changes.check` accepts it, the host edits the file,
+`verify_changes.verify` confirms that the file equals the diff, and the second
+check finds nothing. One fixture each for JSON, PO and XLIFF, with a broken
+plural and a mistyped placeholder.
 """
 
 from __future__ import annotations
 
+import difflib
 import json
-from typing import List, Sequence, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Sequence, Tuple
 
 import json_parser
 import plural_check
@@ -17,7 +20,10 @@ import po_parser
 import translation_check
 import xliff_parser
 from locale_entries import Entry, Finding
-from locale_verify import Change, verify
+from verify_changes import check, parse_request, verify
+
+# (1-based line, old text, new text): one fix on one line
+Change = Tuple[int, str, str]
 
 
 def apply(text: str, approved: Sequence[Change]) -> str:
@@ -27,6 +33,39 @@ def apply(text: str, approved: Sequence[Change]) -> str:
         assert old in lines[number - 1], (number, old)
         lines[number - 1] = lines[number - 1].replace(old, new, 1)
     return "\n".join(lines)
+
+
+def diff_of(name: str, before: str, after: str) -> str:
+    """The agent's diff, written without the file's own line endings."""
+    old = before.replace("\r\n", "\n").splitlines()
+    new = after.replace("\r\n", "\n").splitlines()
+    lines = difflib.unified_diff(old, new, f"a/{name}", f"b/{name}", lineterm="")
+    return "\n".join(lines) + "\n"
+
+
+def edit(
+    repo: Path, name: str, fmt: str, syntax: str, before: bytes, after: bytes
+) -> Tuple[Any, str]:
+    """Check the diff on `before`, write `after`, and return the request and digest."""
+    (repo / name).write_bytes(before)
+    raw: Dict[str, Any] = {
+        "diff": diff_of(name, before.decode("utf-8-sig"), after.decode("utf-8-sig")),
+        "files": [name],
+        "locale_files": [{"path": name, "format": fmt, "syntax": syntax}],
+        "entries": "fix",
+    }
+    request = parse_request(raw)
+    result = check(request, repo)
+    assert result["ok"] is True, result
+    (repo / name).write_bytes(after)
+    return request, result["digest"]
+
+
+def verified(repo: Path, request: Any, digest: str) -> List[Tuple[str, Any]]:
+    result = verify(request, digest, repo)
+    if result["ok"]:
+        return []
+    return [(f["rule"], f["line"]) for f in result["failures"]]
 
 
 def changed_lines(before: str, after: str) -> List[int]:
@@ -52,11 +91,11 @@ SOURCE = {
     "title": "Files",
     "files": "{n, plural, one {# file} other {# files}} for {name}",
 }
-BROKEN = {"title": "Dateien", "files": "{n, plural, one {# Datei}} für {nmae}"}
-JSON_FIX: List[Change] = [
-    (3, "one {# Datei}}", "one {# Datei} other {# Dateien}}"),
-    (3, "{nmae}", "{name}"),
-]
+BROKEN = {
+    "title": "Dateien",
+    "files": "{n, plural, one {# Datei} othr {# Dateien}} für {nmae}",
+}
+JSON_FIX: List[Change] = [(3, "othr", "other"), (3, "{nmae}", "{name}")]
 
 
 def dump(pairs: dict) -> str:  # type: ignore[type-arg]
@@ -78,53 +117,23 @@ def json_findings(text: str) -> List[Finding]:
     return found + result.findings
 
 
-def test_json_findings_edit_verify_and_check_again() -> None:
+def json_edit(repo: Path, before: bytes, after: bytes) -> Tuple[Any, str]:
+    return edit(repo, "de.json", json_parser.KEYVALUE, "icu", before, after)
+
+
+def test_json_findings_edit_verify_and_check_again(tmp_path: Path) -> None:
     before = dump(BROKEN)
     found = json_findings(before)
     assert rules_by_line(found) == [
-        (3, "plural-other-missing"),
+        (3, "plural-category-unknown"),
         (3, "variable-not-in-source"),
     ]
     after = apply(before, JSON_FIX)
-    assert verify(before.encode(), after.encode(), JSON_FIX) == []
+    request, digest = json_edit(tmp_path, before.encode(), after.encode())
+    assert verified(tmp_path, request, digest) == []
     assert json_findings(after) == []
     assert changed_lines(before, after) == [3]
     untouched_bytes_are_identical(before, after, [3])
-
-
-def test_an_extra_change_on_another_line_is_named() -> None:
-    before = dump(BROKEN)
-    after = apply(before, JSON_FIX).replace('Dateien",\n', 'Datei",\n', 1)
-    assert verify(before.encode(), after.encode(), JSON_FIX) == [
-        "line 2: changed, but not as approved"
-    ]
-
-
-def test_a_crlf_line_turned_into_lf_is_named() -> None:
-    before = dump(BROKEN).replace("\n", "\r\n")
-    edited = apply(before, JSON_FIX).split("\n")
-    edited[0] = edited[0].rstrip("\r")  # the first line lost its CR
-    after = "\n".join(edited)
-    assert verify(before.encode(), after.encode(), JSON_FIX) == [
-        "line 1: the line ending changed"
-    ]
-
-
-def test_a_removed_byte_order_mark_is_named() -> None:
-    before = b"\xef\xbb\xbf" + dump(BROKEN).encode("utf-8")
-    after = apply(dump(BROKEN), JSON_FIX).encode("utf-8")
-    assert verify(before, after, JSON_FIX) == [
-        "the byte-order mark was added or removed"
-    ]
-
-
-def test_a_crlf_file_with_a_bom_passes_when_only_the_approved_text_changes() -> None:
-    plain = dump(BROKEN).replace("\n", "\r\n")
-    before = b"\xef\xbb\xbf" + plain.encode("utf-8")
-    after = b"\xef\xbb\xbf" + apply(plain, JSON_FIX).encode("utf-8")
-    assert verify(before, after, JSON_FIX) == []
-    text = after[3:].decode("utf-8").replace("\r\n", "\n")
-    assert json_findings(text) == []
 
 
 # PO
@@ -153,7 +162,7 @@ def po_findings(text: str) -> List[Finding]:
     return found + result.findings
 
 
-def test_po_findings_edit_verify_and_check_again() -> None:
+def test_po_findings_edit_verify_and_check_again(tmp_path: Path) -> None:
     found = po_findings(PO_BROKEN)
     # a finding points at its entry; the edit is on the entry's `msgstr` line
     assert rules_by_line(found) == [
@@ -161,14 +170,16 @@ def test_po_findings_edit_verify_and_check_again() -> None:
         (12, "placeholder-count"),
     ]
     after = apply(PO_BROKEN, PO_FIX)
-    assert verify(PO_BROKEN.encode(), after.encode(), PO_FIX) == []
+    request, digest = edit(
+        tmp_path, "de.po", "PO", "generic", PO_BROKEN.encode(), after.encode()
+    )
+    assert verified(tmp_path, request, digest) == []
     assert po_findings(after) == []
     assert changed_lines(PO_BROKEN, after) == [9, 15]
     untouched_bytes_are_identical(PO_BROKEN, after, [9, 15])
     stray = after.replace("Hello {name}", "Hello {name}!", 1)
-    assert verify(PO_BROKEN.encode(), stray.encode(), PO_FIX) == [
-        "line 8: changed, but not as approved"
-    ]
+    (tmp_path / "de.po").write_text(stray, "utf-8")
+    assert verified(tmp_path, request, digest) == [("applied", 8)]
 
 
 # XLIFF
@@ -184,7 +195,7 @@ XLIFF_BROKEN = """\
       </trans-unit>
       <trans-unit id="files">
         <source>{n, plural, one {# file} other {# files}}</source>
-        <target>{n, plural, one {# Datei}}</target>
+        <target>{n, plural, one {# Datei} othr {# Dateien}}</target>
       </trans-unit>
       <trans-unit id="later">
         <source>Later {name}</source>
@@ -193,10 +204,7 @@ XLIFF_BROKEN = """\
   </file>
 </xliff>
 """
-XLIFF_FIX: List[Change] = [
-    (7, "{nmae}", "{name}"),
-    (11, "one {# Datei}}", "one {# Datei} other {# Dateien}}"),
-]
+XLIFF_FIX: List[Change] = [(7, "{nmae}", "{name}"), (11, "othr", "other")]
 
 
 def xliff_findings(text: str) -> Tuple[List[Finding], List[Entry]]:
@@ -213,28 +221,25 @@ def xliff_findings(text: str) -> Tuple[List[Finding], List[Entry]]:
     return found + result.findings, entries
 
 
-def test_xliff_findings_edit_verify_and_check_again() -> None:
+def xliff_edit(repo: Path, after: str) -> Tuple[Any, str]:
+    before = XLIFF_BROKEN.encode()
+    return edit(repo, "de.xlf", "XLIFF", "icu", before, after.encode())
+
+
+def test_xliff_findings_edit_verify_and_check_again(tmp_path: Path) -> None:
     found, entries = xliff_findings(XLIFF_BROKEN)
     assert rules_by_line(found) == [
         (5, "variable-not-in-source"),
-        (9, "plural-other-missing"),
+        (9, "plural-category-unknown"),
     ]
     later = [e for e in entries if e.key == "later"]
     assert later and later[0].untranslated
     after = apply(XLIFF_BROKEN, XLIFF_FIX)
-    assert verify(XLIFF_BROKEN.encode(), after.encode(), XLIFF_FIX) == []
+    request, digest = xliff_edit(tmp_path, after)
+    assert verified(tmp_path, request, digest) == []
     assert xliff_findings(after)[0] == []
     assert changed_lines(XLIFF_BROKEN, after) == [7, 11]
     untouched_bytes_are_identical(XLIFF_BROKEN, after, [7, 11])
     # the unit with no target stays as it was: no finding, no fix
     assert '<trans-unit id="later">\n        <source>Later {name}</source>\n' in after
     assert all(f.key != "later" for f in found)
-
-
-def test_filling_the_missing_target_is_not_an_approved_change() -> None:
-    after = apply(XLIFF_BROKEN, XLIFF_FIX).replace(
-        "Later {name}</source>", "Later {name}</source><target>Später</target>"
-    )
-    assert verify(XLIFF_BROKEN.encode(), after.encode(), XLIFF_FIX) == [
-        "line 14: changed, but not as approved"
-    ]

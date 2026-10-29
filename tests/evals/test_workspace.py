@@ -509,23 +509,22 @@ def test_file_tools_are_refused_outside_the_run_folders(
     assert _guard(ws, {"command": "ls"}) == 0
 
 
-def test_prepare_path_returns_nothing_for_the_single_run(
+def test_an_unknown_path_is_an_error(root: Path, tmp_path: Path) -> None:
+    with pytest.raises(workspace.HarnessError, match="unknown path 'other'"):
+        _prepare(root, tmp_path / "run", path="other")
+    assert not (tmp_path / "run" / "repo").exists()
+
+
+def test_the_cli_path_puts_the_fake_tx_first_and_plants_its_token(
     root: Path, tmp_path: Path
 ) -> None:
-    ws = {"run_dir": str(tmp_path)}
-    assert paths.prepare_path("-", ws, _case()) == {"bin": [], "secrets": []}
-
-
-@pytest.mark.parametrize("name", ["cli", "mcp"])
-def test_other_paths_are_errors_not_implemented_yet(
-    name: str, root: Path, tmp_path: Path
-) -> None:
-    expected = f"path '{name}' is not implemented yet"
-    with pytest.raises(workspace.HarnessError, match=expected):
-        paths.prepare_path(name, {"run_dir": str(tmp_path)}, _case())
-    with pytest.raises(workspace.HarnessError, match=expected):
-        _prepare(root, tmp_path / "run", path=name)
-    assert not (tmp_path / "run" / "repo").exists()
+    ws = _prepare(root, tmp_path / "run", path="cli")
+    bin_dir = Path(ws["env"]["PATH"].split(os.pathsep)[0])
+    assert (bin_dir / "tx").is_file()
+    token = ws["secret_values"]["tx-cli-token"]
+    rc = Path(ws["home"]) / ".transifexrc"
+    assert token in rc.read_text(encoding="utf-8")
+    assert "tx-cli-token" not in ws["env"].values() and token not in ws["env"].values()
 
 
 def test_path_hook_output_is_merged_into_the_run(
@@ -534,7 +533,7 @@ def test_path_hook_output_is_merged_into_the_run(
     extra_bin = tmp_path / "fake-bin"
     extra_bin.mkdir()
 
-    def hook(path: str, ws: Dict[str, Any], case: Dict[str, Any]) -> Dict[str, Any]:
+    def hook(path: str, ws: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "bin": [str(extra_bin)],
             "secrets": [{"name": "hook", "env": "HOOK_TOKEN"}],
