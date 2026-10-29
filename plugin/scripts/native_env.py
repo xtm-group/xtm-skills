@@ -2,9 +2,9 @@
 
 `literals --files <path>...` checks only the files given, the ones the agent
 is about to read, for a literal Native secret: a non-empty quoted string
-assigned to a name ending in `TRANSIFEX_SECRET`, given to `secret` in a file
-that calls `init(` or `createNativeInstance(` and mentions Transifex, or
-written into a `package.json` script. The string may start on the next line,
+assigned to a name ending in `TRANSIFEX_SECRET`, given to `secret` inside a
+`createNativeInstance(` call or an `init(` call that names a token, or written
+into a `package.json` script. The string may start on the next line,
 where a formatter puts a long one. A public token written in a file is not
 reported: it ships in the app and is not a secret. It reports the file, line
 and key name only: no value, no length, no hash and no slice of a value is
@@ -82,12 +82,13 @@ _ASSIGNED = re.compile(
     r"""(?<![A-Za-z0-9_])(["']?)([A-Za-z0-9_]*TRANSIFEX_SECRET)\1\]?"""
     r"""[ \t]*(?::[ \t]*[A-Za-z_][\w.\[\]| ]*?=(?!=)|[:=])""" + _GAP + _VALUE
 )
-_INIT_CALL = re.compile(
-    r"(?:\.|(?<![A-Za-z0-9_$]))init\s*\(|(?<![A-Za-z0-9_$])createNativeInstance\s*\("
+_SDK_CALL = re.compile(
+    r"(?P<init>(?:\.|(?<![A-Za-z0-9_$]))init)\s*\("
+    r"|(?<![A-Za-z0-9_$])createNativeInstance\s*\("
 )
-_TRANSIFEX = re.compile("transifex", re.IGNORECASE)
-# a `token` key, as the SDK's initialization takes beside its `secret`
-_TOKEN_KEY = re.compile(r"""(?<![A-Za-z0-9_$])(["']?)token\1[ \t]*[:=]""")
+# The SDK's `init(` takes a token beside its secret; another library's doesn't.
+_TOKEN = re.compile("token", re.IGNORECASE)
+_NAME_ONLY = re.compile(r"\s*([A-Za-z_$][\w$]*)\s*")
 _INIT_SECRET = re.compile(
     r"""(?<![A-Za-z0-9_$])(["']?)secret\1[ \t]*[:=]""" + _GAP + _VALUE
 )
@@ -106,24 +107,69 @@ _PRESENT = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
+def _closing(text: str, start: int, close: str) -> int:
+    """The index past the `close` that matches the bracket ending at `start`.
+
+    Brackets inside quotes don't count; a `'` or `"` string ends at its line,
+    so an apostrophe in a comment can't hide the rest of the file.
+    """
+    opening = {")": "(", "}": "{"}[close]
+    depth, quote, i = 1, "", start
+    while i < len(text) and depth:
+        char = text[i]
+        if quote:
+            if char == "\\":
+                i += 1
+            elif char == quote or (char in "\r\n" and quote != "`"):
+                quote = ""
+        elif char in "\"'`":
+            quote = char
+        elif char == opening:
+            depth += 1
+        elif char == close:
+            depth -= 1
+        i += 1
+    return i
+
+
+def _sdk_arguments(text: str) -> List[Tuple[int, int]]:
+    """The spans of the SDK initialization's arguments in `text`.
+
+    That is each `createNativeInstance(…)`, and each `init(…)` whose arguments
+    name a token. A call given one bare name (`createNativeInstance(options)`)
+    takes the object assigned to that name in the file instead.
+    """
+    spans = []
+    for call in _SDK_CALL.finditer(text):
+        span = (call.end(), _closing(text, call.end(), ")"))
+        name = _NAME_ONLY.fullmatch(text, span[0], span[1] - 1)
+        if name:
+            assigned = re.search(
+                r"(?<![\w$.])" + re.escape(name.group(1)) + r"\s*=\s*\{", text
+            )
+            if assigned:
+                span = (assigned.end(), _closing(text, assigned.end(), "}"))
+        if call.group("init") is None or _TOKEN.search(text, *span):
+            spans.append(span)
+    return spans
+
+
 def find_literals(text: str, scripts: bool = False) -> List[Tuple[int, str]]:
     """Each literal secret in `text` as (line, key) once, in file order.
 
-    Both SDKs take a `secret` in their initialization, so in a file that calls
-    `init(` or `createNativeInstance(` and either mentions Transifex or gives a
-    `token` key (the SDK imported through the app's own module), a `secret`
-    given a string counts on any line: there is no bracket matching, and a
-    `secret` elsewhere in that file counts too. `scripts` adds the
-    command-line forms of a `package.json`. A literal is reported on the line
-    of its name, also when its value starts on the next line.
+    A `secret` counts only inside the SDK initialization's arguments, however
+    the call is split over lines; a session's or another library's `secret`
+    elsewhere in the file doesn't. `scripts` adds the command-line forms of a
+    `package.json`. A literal is reported on the line of its name, also when
+    its value starts on the next line.
     """
-    secrets = _INIT_CALL.search(text) is not None
-    secrets = secrets and (
-        _TRANSIFEX.search(text) is not None or _TOKEN_KEY.search(text) is not None
-    )
+    spans = _sdk_arguments(text)
     hits = [(m.start(), m.group(2)) for m in _ASSIGNED.finditer(text)]
-    if secrets:
-        hits += [(m.start(), "secret") for m in _INIT_SECRET.finditer(text)]
+    hits += [
+        (m.start(), "secret")
+        for m in _INIT_SECRET.finditer(text)
+        if any(start <= m.start() < end for start, end in spans)
+    ]
     if scripts:
         hits += [
             (m.start(), m.group("name") or "secret")
@@ -203,14 +249,12 @@ def _checked_keys(keys: Sequence[str], prefixes: Sequence[str]) -> List[str]:
     """The keys once each, in order; refuses a non-Transifex key or an exposed secret."""
     unique = list(dict.fromkeys(keys))
     for key in unique:
-        if not _KEY.fullmatch(key):
-            # not a name, so it may be a pasted value: never echoed
+        # a refused key may be a pasted value, even one shaped like a name: never echoed
+        if not _KEY.fullmatch(key) or not key.endswith(("TRANSIFEX_TOKEN", SECRET_KEY)):
             fail("not a Transifex key")
-        if not key.endswith(("TRANSIFEX_TOKEN", SECRET_KEY)):
-            fail("not a Transifex key", key=key)
     public = tuple(PUBLIC_ENV_PREFIXES) + tuple(prefixes)
     for key in unique:
-        if "SECRET" in key and key.startswith(public):
+        if _is_secret(key) and key.startswith(public):
             fail("public-prefix", key=key)
     return unique
 
@@ -263,8 +307,9 @@ def add_placeholders(
         chunk = newline.join(lines) + newline
         if data and not data.endswith((b"\n", b"\r")):
             chunk = newline + chunk
-        # O_BINARY: on Windows a plain os.open is text mode and turns \n into \r\n
-        flags = os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        # O_BINARY: on Windows a plain os.open is text mode and turns \n into \r\n;
+        # O_NOFOLLOW: a symlink swapped in after `_env_target` is not written through
+        flags = os.O_WRONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         flags |= os.O_CREAT | os.O_EXCL if created else os.O_APPEND
         try:
             with os.fdopen(os.open(target, flags, 0o600), "wb") as handle:
