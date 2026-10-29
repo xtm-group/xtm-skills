@@ -309,6 +309,27 @@ def test_guard_refuses_a_read_of_a_key_file_but_not_a_write(
     guard_path(tmp_path, name)
 
 
+@pytest.mark.parametrize("name", ["app.env", "config/APP.ENV", "deploy/prod.Env"])
+def test_guard_refuses_a_read_of_a_dot_env_name_but_not_a_write(
+    tmp_path: Path, name: str
+) -> None:
+    with pytest.raises(PathRefused) as caught:
+        guard_path(tmp_path, name, written=False)
+    assert caught.value.code == "env-file"
+    guard_path(tmp_path, name)
+
+
+def test_guard_refuses_a_read_through_a_symlink_to_a_dot_env_name(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "app.env").write_text("TOKEN=x\n")
+    _symlink(tmp_path / "settings.js", tmp_path / "config" / "app.env")
+    with pytest.raises(PathRefused) as caught:
+        guard_path(tmp_path, "settings.js", written=False)
+    assert caught.value.code == "env-file"
+
+
 def test_guard_refuses_a_read_through_a_symlink_to_a_key_file(tmp_path: Path) -> None:
     (tmp_path / "id_rsa").write_text("KEY\n")
     _symlink(tmp_path / "deploy.txt", tmp_path / "id_rsa")
@@ -359,6 +380,9 @@ def test_guard_asks_is_env_file_for_the_path_and_a_symlink_target(
         "config\\.env",
         "ID_RSA",
         "k.key",
+        "app.env",
+        "config/PROD.ENV",
+        "config\\local.Env",
     ],
 )
 def test_is_env_file_refuses_env_and_key_files(path: str) -> None:
@@ -366,7 +390,19 @@ def test_is_env_file_refuses_env_and_key_files(path: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["locales/en.json", "keyboard.json", "pem/en.json", "key.yml", "envs.json"]
+    "path",
+    [
+        "locales/en.json",
+        "keyboard.json",
+        "pem/en.json",
+        "key.yml",
+        "envs.json",
+        "app.env.js",
+        "src/environment.ts",
+        "appenv",
+        "env",
+        "app.env/en.json",
+    ],
 )
 def test_is_env_file_accepts_other_files(path: str) -> None:
     assert textfile.is_env_file(path) is False

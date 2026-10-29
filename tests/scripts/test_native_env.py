@@ -35,6 +35,7 @@ SECRET_COMMENT = (
 )
 
 Result = Tuple[int, Dict[str, Any]]
+JS_IMPORT = 'import { tx } from "@transifex/native";\n'
 
 
 @pytest.fixture
@@ -128,14 +129,356 @@ def test_a_secret_on_an_init_line_counts_and_the_token_beside_it_does_not(
         f'tx.init(secret="{SENTINEL}")\n',
     )
     _write(
-        tmp_path, "src/i18n.js", f'tx.init({{ token: "a", "secret": "{SENTINEL}" }});\n'
+        tmp_path,
+        "src/i18n.js",
+        f'{JS_IMPORT}tx.init({{ token: "a", "secret": "{SENTINEL}" }});\n',
     )
 
     assert _found(literals("shop/apps.py", "src/i18n.js")) == [
         ("shop/apps.py", 2, "secret"),
         ("shop/apps.py", 3, "secret"),
-        ("src/i18n.js", 1, "secret"),
+        ("src/i18n.js", 2, "secret"),
     ]
+
+
+def test_a_secret_anywhere_in_a_file_that_calls_init_counts(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "src/i18n.js",
+        f'{JS_IMPORT}tx.init({{\n  token: "{SENTINEL}",\n  secret: "{SENTINEL}",\n}});\n',
+    )
+    _write(
+        tmp_path,
+        "tools/push.js",
+        'import { createNativeInstance } from "@transifex/native";\n'
+        "const options = {\n"
+        f"  'secret': '{SENTINEL}',\n"
+        "};\n"
+        "const tx = createNativeInstance(options);\n",
+    )
+    _write(
+        tmp_path,
+        "shop/apps.py",
+        "from transifex.native import init\n"
+        f'init(\n    token="{SENTINEL}",\n    secret="{SENTINEL}",\n)\n',
+    )
+
+    assert _found(literals("src/i18n.js", "tools/push.js", "shop/apps.py")) == [
+        ("src/i18n.js", 4, "secret"),
+        ("tools/push.js", 3, "secret"),
+        ("shop/apps.py", 4, "secret"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "import * as Sentry from '@sentry/node';\n"
+        "Sentry.init({ dsn: process.env.DSN });\n"
+        f"app.use(session({{ secret: '{SENTINEL}' }}));\n",
+        "i18n.use(initReactI18next).init({ lng: 'en' });\n"
+        f"const jwt = {{ secret: '{SENTINEL}' }};\n",
+        f'sentry_sdk.init(dsn=DSN)\nhmac_check(secret="{SENTINEL}")\n',
+        f'function init() {{}}\nconst cfg = {{ secret: "{SENTINEL}" }};\n',
+    ],
+)
+def test_a_secret_in_a_file_that_names_neither_transifex_nor_a_token_does_not_count(
+    literals: Callable[..., Result], tmp_path: Path, text: str
+) -> None:
+    _write(tmp_path, "src/server.js", text)
+
+    assert _found(literals("src/server.js")) == []
+
+
+@pytest.mark.parametrize(
+    "text, line",
+    [
+        (
+            "import { tx } from './i18n';\n"
+            "tx.init({\n"
+            "  token: process.env.TOKEN,\n"
+            f"  secret: '{SENTINEL}',\n"
+            "});\n",
+            4,
+        ),
+        (f'from .i18n import init\ninit(token=TOKEN, secret="{SENTINEL}")\n', 2),
+    ],
+)
+def test_an_init_given_a_token_and_a_secret_counts_without_naming_transifex(
+    literals: Callable[..., Result], tmp_path: Path, text: str, line: int
+) -> None:
+    # the SDK imported through the app's own module: no Transifex name in sight
+    _write(tmp_path, "src/main.js", text)
+
+    assert _found(literals("src/main.js")) == [("src/main.js", line, "secret")]
+
+
+def test_any_mention_of_transifex_in_any_case_marks_an_init_file(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "src/i18n.js",
+        "tx.init({\n"
+        "  token: process.env.TRANSIFEX_TOKEN,\n"
+        f'  secret: "{SENTINEL}",\n'
+        "});\n",
+    )
+
+    assert _found(literals("src/i18n.js")) == [("src/i18n.js", 3, "secret")]
+
+
+@pytest.mark.parametrize(
+    "text, rows",
+    [
+        (
+            f'export const APP_TRANSIFEX_SECRET =\n  "{SENTINEL}";\n',
+            [(1, "APP_TRANSIFEX_SECRET")],
+        ),
+        (
+            f'APP_TRANSIFEX_SECRET: Final[str] = (\n    "{SENTINEL}"\n)\n',
+            [(1, "APP_TRANSIFEX_SECRET")],
+        ),
+        (f'TRANSIFEX_SECRET = (\n    "{SENTINEL}"\n)\n', [(1, "TRANSIFEX_SECRET")]),
+        (f'TRANSIFEX_SECRET = \\\n    "{SENTINEL}"\n', [(1, "TRANSIFEX_SECRET")]),
+        (f'TRANSIFEX_SECRET = ("{SENTINEL}")\n', [(1, "TRANSIFEX_SECRET")]),
+        (
+            f'const env = {{\n  TRANSIFEX_SECRET:\n    "{SENTINEL}",\n}};\n',
+            [(2, "TRANSIFEX_SECRET")],
+        ),
+        (
+            f'A_TRANSIFEX_SECRET = (\r\n    "{SENTINEL}"\r\n)\r\n'
+            f'B_TRANSIFEX_SECRET = "{SENTINEL}"\r\n',
+            [(1, "A_TRANSIFEX_SECRET"), (4, "B_TRANSIFEX_SECRET")],
+        ),
+        (
+            f'A_TRANSIFEX_SECRET = (\r    "{SENTINEL}"\r)\r'
+            f'B_TRANSIFEX_SECRET = "{SENTINEL}"\r',
+            [(1, "A_TRANSIFEX_SECRET"), (4, "B_TRANSIFEX_SECRET")],
+        ),
+        (
+            "from transifex.native import init\n"
+            f'init(\n    TOKEN,\n    secret=(\n        "{SENTINEL}"\n    ),\n)\n',
+            [(4, "secret")],
+        ),
+        (
+            f'{JS_IMPORT}tx.init({{\n  token: "t",\n  secret:\n    "{SENTINEL}",\n}});\n',
+            [(4, "secret")],
+        ),
+    ],
+)
+def test_a_value_a_formatter_moved_to_the_next_line_counts_on_the_names_line(
+    literals: Callable[..., Result],
+    tmp_path: Path,
+    text: str,
+    rows: List[Tuple[int, str]],
+) -> None:
+    (tmp_path / "config.py").write_bytes(text.encode("utf-8"))
+
+    assert _found(literals("config.py")) == [("config.py", n, k) for n, k in rows]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'TRANSIFEX_SECRET = (\n    os.environ["TRANSIFEX_SECRET"]\n)\n',
+        "export const TRANSIFEX_SECRET =\n  process.env.TRANSIFEX_SECRET;\n",
+        f"{JS_IMPORT}tx.init({{\n  secret:\n    `${{process.env.TX}}`,\n}});\n",
+    ],
+)
+def test_a_read_a_formatter_moved_to_the_next_line_does_not_count(
+    literals: Callable[..., Result], tmp_path: Path, text: str
+) -> None:
+    _write(tmp_path, "config.py", text)
+
+    assert _found(literals("config.py")) == []
+
+
+# Prettier and ruff output, as a formatter leaves these files.
+_PRETTIER_JS = (
+    'import { tx } from "@transifex/native";\n'
+    "export const STAGING_APP_TRANSIFEX_SECRET =\n"
+    f'  "{SENTINEL}";\n'
+    "export function setup() {\n"
+    '  if (process.env.NODE_ENV !== "production") {\n'
+    "    tx.init({\n"
+    "      token: process.env.TOKEN,\n"
+    f'      secret: "{SENTINEL}",\n'
+    "    });\n"
+    "  }\n"
+    "}\n"
+    "const config = {\n"
+    "  transifex: {\n"
+    "    native: {\n"
+    "      staging: {\n"
+    f'        TRANSIFEX_SECRET: "{SENTINEL}",\n'
+    "      },\n"
+    "    },\n"
+    "  },\n"
+    "};\n"
+)
+_PRETTIER_TS = (
+    "export const APP_TRANSIFEX_SECRET =\n"
+    f'  "{SENTINEL}";\n'
+    "export function setup() {\n"
+    f'  const TRANSIFEX_SECRET: string = "{SENTINEL}";\n'
+    "  createNativeInstance({\n"
+    '    token: "t",\n'
+    f'    secret: "{SENTINEL}",\n'
+    "    cache: undefined,\n"
+    "  });\n"
+    "}\n"
+)
+_RUFF_PY = (
+    "import sentry_sdk\n"
+    "from transifex.native import init\n"
+    "\n"
+    "PROJECT_STAGING_TRANSIFEX_SECRET: Final[str] = (\n"
+    f'    "{SENTINEL}"\n'
+    ")\n"
+    "\n"
+    "\n"
+    "def setup():\n"
+    "    if DEBUG:\n"
+    "        init(\n"
+    "            TRANSIFEX_TOKEN,\n"
+    "            LANGUAGES,\n"
+    f'            secret="{SENTINEL}",\n'
+    '            cds_host="https://cds.example",\n'
+    "        )\n"
+    "        TRANSIFEX_SECRET = (\n"
+    f'            "{SENTINEL}{SENTINEL}"\n'
+    "        )\n"
+)
+
+
+@pytest.mark.parametrize(
+    "rel, text, rows",
+    [
+        (
+            "src/setup.js",
+            _PRETTIER_JS,
+            [
+                (2, "STAGING_APP_TRANSIFEX_SECRET"),
+                (8, "secret"),
+                (16, "TRANSIFEX_SECRET"),
+            ],
+        ),
+        (
+            "src/setup.ts",
+            _PRETTIER_TS,
+            [(1, "APP_TRANSIFEX_SECRET"), (4, "TRANSIFEX_SECRET"), (7, "secret")],
+        ),
+        (
+            "settings.py",
+            _RUFF_PY,
+            [
+                (4, "PROJECT_STAGING_TRANSIFEX_SECRET"),
+                (14, "secret"),
+                (17, "TRANSIFEX_SECRET"),
+            ],
+        ),
+    ],
+)
+def test_every_literal_in_a_formatted_file_counts(
+    literals: Callable[..., Result],
+    tmp_path: Path,
+    rel: str,
+    text: str,
+    rows: List[Tuple[int, str]],
+) -> None:
+    _write(tmp_path, rel, text)
+
+    assert _found(literals(rel)) == [(rel, n, k) for n, k in rows]
+
+
+def test_one_literal_two_patterns_find_gives_one_row(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "package.json",
+        "{\n"
+        '  "scripts": {\n'
+        f'    "push": "txjs-cli push src --secret=\'{SENTINEL}\'",\n'
+        '    "setup": "node -e \\"require(\'./tx\').init()\\""\n'
+        "  },\n"
+        '  "dependencies": { "@transifex/native": "^7.0.0" }\n'
+        "}\n",
+    )
+
+    assert _found(literals("package.json")) == [("package.json", 3, "secret")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f'TRANSIFEX_SECRET: str = "{SENTINEL}"\n',
+        f'TRANSIFEX_SECRET: Final[str] = "{SENTINEL}"\n',
+        f'export const TRANSIFEX_SECRET: string = "{SENTINEL}";\n',
+        f'TRANSIFEX_SECRET = """{SENTINEL}"""\n',
+        f"TRANSIFEX_SECRET = '''{SENTINEL}'''\n",
+        f'os.environ["TRANSIFEX_SECRET"] = "{SENTINEL}"\n',
+        f"process.env['TRANSIFEX_SECRET'] = '{SENTINEL}';\n",
+        f'ENV["TRANSIFEX_SECRET"] = "{SENTINEL}"\n',
+        f'TRANSIFEX_SECRET = r"{SENTINEL}"\n',
+        f"TRANSIFEX_SECRET = b'{SENTINEL}'\n",
+        f'TRANSIFEX_SECRET = f"{SENTINEL}"\n',
+        f"TRANSIFEX_SECRET = `{SENTINEL}${{suffix}}`;\n",
+    ],
+)
+def test_annotated_indexed_tripled_and_prefixed_assignments_count(
+    literals: Callable[..., Result], tmp_path: Path, text: str
+) -> None:
+    _write(tmp_path, "config.py", text)
+
+    assert _found(literals("config.py")) == [("config.py", 1, "TRANSIFEX_SECRET")]
+
+
+@pytest.mark.parametrize(
+    "line, key",
+    [
+        (
+            f'"push": "TRANSIFEX_SECRET={SENTINEL} txjs-cli push src"',
+            "TRANSIFEX_SECRET",
+        ),
+        (f'"push": "txjs-cli push src --secret={SENTINEL}"', "secret"),
+        (f'"push": "txjs-cli push src --secret {SENTINEL} --token=a"', "secret"),
+        (f'"push": "txjs-cli push src --secret=\'{SENTINEL}\'"', "secret"),
+        (
+            f'"push": "cross-env APP_TRANSIFEX_SECRET=\\"{SENTINEL}\\" txjs-cli push"',
+            "APP_TRANSIFEX_SECRET",
+        ),
+    ],
+)
+def test_a_secret_in_a_package_json_script_counts(
+    literals: Callable[..., Result], tmp_path: Path, line: str, key: str
+) -> None:
+    _write(tmp_path, "package.json", f'{{\n  "scripts": {{\n    {line}\n  }}\n}}\n')
+
+    assert _found(literals("package.json")) == [("package.json", 3, key)]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '"push": "TRANSIFEX_SECRET=$TX_SECRET txjs-cli push src"',
+        '"push": "txjs-cli push src --secret=${TRANSIFEX_SECRET}"',
+        '"push": "txjs-cli push src --secret \\"$TRANSIFEX_SECRET\\""',
+        '"push": "txjs-cli push src --secret=%TRANSIFEX_SECRET%"',
+        '"push": "txjs-cli push src --secret="',
+        '"push": "txjs-cli push src --secret --token=a"',
+        '"push": "txjs-cli push src --secret-file=keys.txt"',
+    ],
+)
+def test_an_env_read_in_a_package_json_script_does_not_count(
+    literals: Callable[..., Result], tmp_path: Path, line: str
+) -> None:
+    _write(tmp_path, "package.json", f'{{\n  "scripts": {{\n    {line}\n  }}\n}}\n')
+
+    assert _found(literals("package.json")) == []
 
 
 @pytest.mark.parametrize(
@@ -156,6 +499,13 @@ def test_a_secret_on_an_init_line_counts_and_the_token_beside_it_does_not(
         ("apps.py", 'init(token="a", secret=os.environ["TRANSIFEX_SECRET"])\n'),
         ("server.js", f'app.use(session({{ secret: "{SENTINEL}" }}));\n'),
         ("apps.py", 'login(secret="x")\nreinit(secret="x")\n'),
+        ("settings.py", 'TRANSIFEX_SECRET = """"""\nTRANSIFEX_SECRET = f""\n'),
+        ("settings.py", "TRANSIFEX_SECRET = f\"{os.environ['TX']}\"\n"),
+        ("src/env.js", "const TRANSIFEX_SECRET = `${process.env.TX}`;\n"),
+        ("src/i18n.js", "tx.init({\n  secret: `${process.env.TX}`,\n});\n"),
+        ("settings.py", 'if os.environ["TRANSIFEX_SECRET"] == "x":\n    pass\n'),
+        ("settings.py", 'TRANSIFEX_SECRET: str = os.environ["TRANSIFEX_SECRET"]\n'),
+        ("src/env.js", 'const env = { TRANSIFEX_SECRET: read("a"), other: "b" };\n'),
     ],
 )
 def test_public_tokens_empty_strings_and_other_secrets_do_not_count(
@@ -196,6 +546,7 @@ def test_env_large_and_unreadable_files_are_skipped_unread(
 ) -> None:
     _write(tmp_path, ".env.local", f"TRANSIFEX_SECRET={SENTINEL}\n")
     _write(tmp_path, "config/.env", f"TRANSIFEX_SECRET={SENTINEL}\n")
+    _write(tmp_path, "config/app.env", f"TRANSIFEX_SECRET={SENTINEL}\n")
     (tmp_path / "big.js").write_bytes(
         b"// pad\n" * (2 * 1024 * 1024 // 7)
         + f'TRANSIFEX_TOKEN = "{SENTINEL}"\n'.encode()
@@ -212,7 +563,13 @@ def test_env_large_and_unreadable_files_are_skipped_unread(
     monkeypatch.setattr(native_env, "read_text", spy)
 
     code, value = literals(
-        ".env.local", "config/.env", "big.js", "bad.js", "folder", "missing.js"
+        ".env.local",
+        "config/.env",
+        "config/app.env",
+        "big.js",
+        "bad.js",
+        "folder",
+        "missing.js",
     )
 
     assert code == 0
@@ -220,12 +577,43 @@ def test_env_large_and_unreadable_files_are_skipped_unread(
     assert value["skipped"] == [
         {"file": ".env.local", "reason": "env-file"},
         {"file": "config/.env", "reason": "env-file"},
+        {"file": "config/app.env", "reason": "env-file"},
         {"file": "big.js", "reason": "too-large"},
         {"file": "bad.js", "reason": "not-text"},
         {"file": "folder", "reason": "cannot-be-read"},
         {"file": "missing.js", "reason": "cannot-be-read"},
     ]
-    assert ".env.local" not in read and ".env" not in read and "big.js" not in read
+    assert not {".env.local", ".env", "app.env", "big.js"} & set(read)
+
+
+def test_a_symlink_to_an_env_file_and_an_upper_case_env_name_are_skipped_unread(
+    literals: Callable[..., Result],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if sys.platform == "win32":
+        pytest.skip("needs symlinks")
+    _write(tmp_path, "config/app.env", f"TRANSIFEX_SECRET={SENTINEL}\n")
+    _write(tmp_path, "config/APP.ENV", f"TRANSIFEX_SECRET={SENTINEL}\n")
+    (tmp_path / "settings.js").symlink_to("config/app.env")
+    read: List[str] = []
+    real = textfile.read_text
+
+    def spy(path: Any, declared: Any = None) -> Tuple[str, str]:
+        read.append(Path(path).name)
+        return real(path, declared)
+
+    monkeypatch.setattr(native_env, "read_text", spy)
+
+    code, value = literals("settings.js", "config/APP.ENV")
+
+    assert code == 0
+    assert value["literals"] == []
+    assert value["skipped"] == [
+        {"file": "settings.js", "reason": "env-file"},
+        {"file": "config/APP.ENV", "reason": "env-file"},
+    ]
+    assert read == []
 
 
 def test_a_path_outside_the_repo_is_refused_by_name(
@@ -253,6 +641,31 @@ def test_at_most_twenty_with_the_rest_counted(
     assert len(value["literals"]) == 20
     assert value["literals"][-1]["line"] == 20
     assert value["literals_more"] == 3
+    assert value["files"] == ["settings.py"]
+
+
+def test_every_file_with_a_literal_is_named_past_the_row_cap(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "settings.py",
+        "".join(f'TRANSIFEX_SECRET = "{SENTINEL}"\n' for _ in range(20)),
+    )
+    _write(
+        tmp_path, "src/i18n.js", f'{JS_IMPORT}tx.init({{ secret: "{SENTINEL}" }});\n'
+    )
+    _write(tmp_path, "src/clean.js", "const a = 1;\n")
+    names = [f"src/feature-{n:02}/config.js" for n in range(30)]
+    for name in names:
+        _write(tmp_path, name, f'export const TRANSIFEX_SECRET = "{SENTINEL}";\n')
+
+    code, value = literals("settings.py", "src/i18n.js", "src/clean.js", *names)
+
+    assert code == 0
+    assert len(value["literals"]) == 20
+    assert value["literals_more"] == 31
+    assert value["files"] == ["settings.py", "src/i18n.js", *names]
 
 
 def test_a_file_given_twice_is_read_once(
@@ -469,6 +882,64 @@ def test_an_env_prefix_that_covers_the_bare_secret_refuses_it(
     assert not (tmp_path / ".env").exists()
 
 
+def test_an_env_file_named_with_an_env_suffix_is_accepted(
+    placeholders: Callable[..., Result], tmp_path: Path
+) -> None:
+    (tmp_path / "config").mkdir()
+
+    code, value = placeholders(
+        "--env-file", "config/app.env", "--keys", "TRANSIFEX_SECRET"
+    )
+
+    assert code == 0
+    assert value == {"added": ["TRANSIFEX_SECRET"], "skipped": [], "created": True}
+    assert (tmp_path / "config" / "app.env").read_text(encoding="utf-8") == (
+        f"{SECRET_COMMENT}\nTRANSIFEX_SECRET=\n"
+    )
+
+
+def test_an_upper_case_env_suffix_is_accepted_as_in_literals(
+    placeholders: Callable[..., Result], tmp_path: Path
+) -> None:
+    code, value = placeholders("--env-file", "APP.ENV", "--keys", "TRANSIFEX_TOKEN")
+
+    assert code == 0
+    assert value == {"added": ["TRANSIFEX_TOKEN"], "skipped": [], "created": True}
+    assert (tmp_path / "APP.ENV").is_file()
+
+
+@pytest.mark.parametrize(
+    "name", ["app.env.js", "appenv", "env", "server.pem", "id_rsa", "app.env/x"]
+)
+def test_a_name_that_only_holds_env_is_not_an_env_file(
+    placeholders: Callable[..., Result], tmp_path: Path, name: str
+) -> None:
+    code, value = placeholders("--env-file", name, "--keys", "TRANSIFEX_TOKEN")
+
+    assert code == 1
+    assert value == {"error": "not an env file", "file": name}
+    assert not (tmp_path / name).exists()
+
+
+def test_a_read_only_env_file_cannot_be_written(
+    placeholders: Callable[..., Result], tmp_path: Path
+) -> None:
+    if getattr(os, "geteuid", lambda: 1)() == 0:
+        pytest.skip("root writes read-only files")
+    env = tmp_path / ".env"
+    env.write_bytes(b"A=1\n")
+    env.chmod(0o444)
+
+    try:
+        code, value = placeholders("--env-file", ".env", "--keys", "TRANSIFEX_TOKEN")
+    finally:
+        env.chmod(0o644)
+
+    assert code == 1
+    assert value == {"error": "cannot be written", "file": ".env"}
+    assert env.read_bytes() == b"A=1\n"
+
+
 def test_a_symlinked_env_file_is_refused(
     placeholders: Callable[..., Result], tmp_path: Path
 ) -> None:
@@ -490,7 +961,9 @@ def test_a_symlinked_env_file_is_refused(
 def test_no_value_or_length_reaches_stdout_or_stderr(tmp_path: Path) -> None:
     _write(tmp_path, "settings.py", f'TRANSIFEX_SECRET = "{SENTINEL}"\n')
     _write(tmp_path, ".env", f"TRANSIFEX_SECRET={SENTINEL}\n")
-    _write(tmp_path, "src/i18n.js", f'tx.init({{ secret: "{SENTINEL}" }});\n')
+    _write(
+        tmp_path, "src/i18n.js", f'{JS_IMPORT}tx.init({{ secret: "{SENTINEL}" }});\n'
+    )
     env = dict(os.environ, TXFAKE_NATIVE_SECRET=SENTINEL)
     proc = subprocess.run(
         [sys.executable, "-I", "-B", str(SCRIPT), "literals", "--files"]
