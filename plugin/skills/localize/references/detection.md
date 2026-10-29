@@ -103,7 +103,6 @@ Two unrelated libraries in one app, or i18n-looking dependencies that match no r
   - A legacy section, `[<project>.<resource>]`, names the project but no organization. Report it as linked, and say that push and pull fail until the header has the `o:<org>:p:<project>:r:<resource>` form: connect offers that rewrite, or `tx migrate` makes it.
   - A `.tx/config` with no resource section, only `[main]` as `tx init` writes it, is no setup: the repo isn't linked.
 - A GitApp config can have any file name. Search YAML files for `filter_type`, then confirm each candidate with `gitapp_config.py files --repo . --file <path>`; only a confirmed one is a GitApp config.
-- Another platform's config (`crowdin.yml`, `crowdin.yaml`, `.phrase.yml`) is reported with the plan's "Another platform" line. It changes no fit.
 
 ## Native SDKs
 
@@ -155,5 +154,5 @@ The scripts never enter dependency folders, Python environments, tool caches or 
 
 When the developer names a repository that isn't the current working tree:
 - Use only what the host's own tools can read. Clone or download nothing without showing the command and getting a yes; the clone isn't part of this step.
-- Read at most: the root listing, the manifests listed above, `.tx/config`, the GitApp config, and one listing per locale folder. For `crowdin.yml`, which can hold a token, check only that it exists. Apply this file in short form. Count strings only in a locale file of 100 lines or fewer.
+- Read at most: the root listing, the manifests listed above, `.tx/config`, the GitApp config, and one listing per locale folder. Apply this file in short form. Count strings only in a locale file of 100 lines or fewer.
 - Produce the assessment and the plan, then say: "Without a checkout I can't: check or fix strings, write setup config, push or pull. Clone the repo and open it here for those steps."

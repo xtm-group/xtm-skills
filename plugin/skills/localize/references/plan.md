@@ -12,7 +12,6 @@ Contents:
 - [Questions](#questions)
 - [Unknown host](#unknown-host)
 - [Both configs](#both-configs)
-- [Another platform](#another-platform)
 - [Words never used](#words-never-used)
 
 ## Fit table
@@ -104,10 +103,6 @@ Ask only what blocks the plan, in one message, in this order, each with a number
 "Both `.tx/config` and a GitApp config are present. If both stay, the same strings sync twice and each sync can overwrite the other's changes. Keep one; the other is removed later, only after you approve it."
 1. Keep `.tx/config`
 2. Keep the GitApp config
-
-## Another platform
-
-"`<file>` shows that another localization platform syncs this repo; check that before you set up Transifex."
 
 ## Words never used
 
