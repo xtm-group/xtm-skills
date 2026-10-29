@@ -2,12 +2,14 @@
 
 `literals --files <path>...` checks only the files given, the ones the agent
 is about to read, for a literal Native secret: a non-empty quoted string
-assigned to a name ending in `TRANSIFEX_SECRET`, or given to `secret` on a
-line that calls `init(`. A public token written in a file is not reported: it
-ships in the app and is not a secret. It reports the file, line and key name
-only: no value, no length, no hash and no slice of a value is ever kept,
-printed or put in an error. Env files, files over 2 MB
-and files that are not text are skipped unread.
+assigned to a name ending in `TRANSIFEX_SECRET`, given to `secret` in a file
+that calls `init(` or `createNativeInstance(` and mentions Transifex, or
+written into a `package.json` script. The string may start on the next line,
+where a formatter puts a long one. A public token written in a file is not
+reported: it ships in the app and is not a secret. It reports the file, line
+and key name only: no value, no length, no hash and no slice of a value is
+ever kept, printed or put in an error. Env files, files over 2 MB and files
+that are not text are skipped unread.
 
 `add-placeholders --env-file <path> --keys <key>...` appends a comment line
 and an empty `KEY=` line for each key the env file doesn't hold yet. It never
@@ -20,6 +22,7 @@ library only; no network access.
 from __future__ import annotations
 
 import argparse
+import bisect
 import os
 import re
 import sys
@@ -61,34 +64,75 @@ SECRET_COMMENT = (
     "Never commit it; in CI use the secret store."
 )
 
-# `(?!\3)`: the string is not empty; the value itself is never captured.
-_ASSIGNED = re.compile(
-    r"""(?<![A-Za-z0-9_])(["']?)([A-Za-z0-9_]*TRANSIFEX_SECRET)\1"""
-    r"""\s*[:=]\s*(["'`])(?!\3)"""
+# The start of a non-empty string; the value itself is never captured. A
+# Python prefix (`r`, `b`, `u`, `f`) may come first, a tripled quote counts when
+# text follows it, and a template that starts with an interpolation (`${…}`, or
+# `{…}` in an f-string) is a read, not a literal.
+_VALUE = (
+    r"""(?:[rRbBuU]{1,2}|(?P<f>[fF][rR]?|[rR][fF]))?"""
+    r"""(?:(?P<tq>["'])(?P=tq){2}(?!(?P=tq))|(?P<q>["'])(?!(?P=q))|`(?!`|\$\{))"""
+    r"""(?(f)(?!\{(?!\{)))"""
 )
-_INIT_CALL = re.compile(r"(?:\.|(?<![A-Za-z0-9_$]))init\s*\(")
+# Between `=` or `:` and the value: blanks, then at most one line break (after
+# a `\` continuation or not) and one `(`, each with blanks around it. A
+# formatter moves a long value to the next line in these ways.
+_GAP = r"[ \t]*(?:\\?(?:\r\n|\r|\n)[ \t]*)?(?:\([ \t]*(?:\r\n|\r|\n)?[ \t]*)?"
+# A name, quoted or indexed (`env["NAME"]`), then an optional type annotation.
+_ASSIGNED = re.compile(
+    r"""(?<![A-Za-z0-9_])(["']?)([A-Za-z0-9_]*TRANSIFEX_SECRET)\1\]?"""
+    r"""[ \t]*(?::[ \t]*[A-Za-z_][\w.\[\]| ]*?=(?!=)|[:=])""" + _GAP + _VALUE
+)
+_INIT_CALL = re.compile(
+    r"(?:\.|(?<![A-Za-z0-9_$]))init\s*\(|(?<![A-Za-z0-9_$])createNativeInstance\s*\("
+)
+_TRANSIFEX = re.compile("transifex", re.IGNORECASE)
+# a `token` key, as the SDK's initialization takes beside its `secret`
+_TOKEN_KEY = re.compile(r"""(?<![A-Za-z0-9_$])(["']?)token\1[ \t]*[:=]""")
 _INIT_SECRET = re.compile(
-    r"""(?<![A-Za-z0-9_$])(["']?)secret\1\s*[:=]\s*(["'`])(?!\2)"""
+    r"""(?<![A-Za-z0-9_$])(["']?)secret\1[ \t]*[:=]""" + _GAP + _VALUE
+)
+# In a `package.json` script: `--secret=<v>`, `--secret <v>` or `NAME=<v>`. A
+# JSON string ends at a bare `"`, so a value may open with `'` or `\"` only, and
+# one that starts with `$` or `%` reads the environment.
+_SCRIPT_VALUE = r"""(?:\\"|')?(?![\s"'\\$%-])"""
+_SCRIPT_SECRET = re.compile(
+    r"(?<![A-Za-z0-9_-])--secret(?:=|[ \t]+)"
+    + _SCRIPT_VALUE
+    + r"|(?<![A-Za-z0-9_])(?P<name>[A-Za-z0-9_]*TRANSIFEX_SECRET)="
+    + _SCRIPT_VALUE
 )
 _KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _PRESENT = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
-def find_literals(text: str) -> List[Tuple[int, str]]:
-    """Each literal secret in `text` as (line, key), in file order.
+def find_literals(text: str, scripts: bool = False) -> List[Tuple[int, str]]:
+    """Each literal secret in `text` as (line, key) once, in file order.
 
-    A secret in an `init(` call split over several lines is not seen: the
-    browser SDK takes no secret, and Django reads it from settings, which the
-    name rule covers.
+    Both SDKs take a `secret` in their initialization, so in a file that calls
+    `init(` or `createNativeInstance(` and either mentions Transifex or gives a
+    `token` key (the SDK imported through the app's own module), a `secret`
+    given a string counts on any line: there is no bracket matching, and a
+    `secret` elsewhere in that file counts too. `scripts` adds the
+    command-line forms of a `package.json`. A literal is reported on the line
+    of its name, also when its value starts on the next line.
     """
-    found: List[Tuple[int, str]] = []
-    for number, line in enumerate(_LINE_BREAK.split(text), start=1):
-        hits = [(m.start(), m.group(2)) for m in _ASSIGNED.finditer(line)]
-        if _INIT_CALL.search(line):
-            hits += [(m.start(), "secret") for m in _INIT_SECRET.finditer(line)]
-        found.extend((number, key) for _, key in sorted(hits))
-    return found
+    secrets = _INIT_CALL.search(text) is not None
+    secrets = secrets and (
+        _TRANSIFEX.search(text) is not None or _TOKEN_KEY.search(text) is not None
+    )
+    hits = [(m.start(), m.group(2)) for m in _ASSIGNED.finditer(text)]
+    if secrets:
+        hits += [(m.start(), "secret") for m in _INIT_SECRET.finditer(text)]
+    if scripts:
+        hits += [
+            (m.start(), m.group("name") or "secret")
+            for m in _SCRIPT_SECRET.finditer(text)
+        ]
+    starts = [0] + [m.end() for m in _LINE_BREAK.finditer(text)]
+    # two patterns may find one literal (`--secret=` in a Native package.json)
+    rows = ((bisect.bisect_right(starts, start), key) for start, key in sorted(hits))
+    return list(dict.fromkeys(rows))
 
 
 def _skip_reason(target: Path) -> Optional[str]:
@@ -124,6 +168,7 @@ def _guarded(root: str, paths: Sequence[str]) -> List[Tuple[str, Optional[Path]]
 
 def literals(paths: Sequence[str]) -> Dict[str, Any]:
     rows: List[Dict[str, Any]] = []
+    files: List[str] = []
     skipped: List[Dict[str, str]] = []
     for given, target in _guarded(os.getcwd(), paths):
         reason = "env-file" if target is None else _skip_reason(target)
@@ -135,13 +180,17 @@ def literals(paths: Sequence[str]) -> Dict[str, Any]:
             except OSError:
                 reason = "cannot-be-read"
             else:
-                found = find_literals(text)
+                found = find_literals(text, target.name == "package.json")
                 rows.extend({"file": given, "line": n, "key": k} for n, k in found)
+                if found:
+                    files.append(given)
         if reason is not None:
             skipped.append({"file": given, "reason": reason})
+    # `files` names every file with a literal, past the row cap
     return {
         "literals": rows[:MAX_LITERALS],
         "literals_more": max(0, len(rows) - MAX_LITERALS),
+        "files": files,
         "skipped": skipped,
     }
 
@@ -167,7 +216,9 @@ def _checked_keys(keys: Sequence[str], prefixes: Sequence[str]) -> List[str]:
 
 
 def _env_target(given: str) -> Path:
-    if not os.path.basename(given.replace("\\", "/")).startswith(".env"):
+    name = os.path.basename(given.replace("\\", "/")).casefold()
+    # the env names `is_env_file` refuses to read; its key files are not env files
+    if not (name.startswith(".env") or name.endswith(".env")):
         fail("not an env file", file=given)
     try:
         target = guard_path(os.getcwd(), given)
@@ -189,7 +240,10 @@ def add_placeholders(
     target = _env_target(env_file)
     created = not target.exists()
     # raw bytes, not `read_text`: a UTF-8 append would corrupt a UTF-16 file
-    data = b"" if created else target.read_bytes()
+    try:
+        data = b"" if created else target.read_bytes()
+    except OSError:
+        fail("cannot be written", file=env_file)
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -212,8 +266,11 @@ def add_placeholders(
         # O_BINARY: on Windows a plain os.open is text mode and turns \n into \r\n
         flags = os.O_WRONLY | getattr(os, "O_BINARY", 0)
         flags |= os.O_CREAT | os.O_EXCL if created else os.O_APPEND
-        with os.fdopen(os.open(target, flags, 0o600), "wb") as handle:
-            handle.write(chunk.encode("utf-8"))
+        try:
+            with os.fdopen(os.open(target, flags, 0o600), "wb") as handle:
+                handle.write(chunk.encode("utf-8"))
+        except OSError:
+            fail("cannot be written", file=env_file)
     return {
         "added": missing,
         "skipped": [key for key in wanted if key in present],
@@ -232,7 +289,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     place.add_argument("--env-prefix", nargs="+", default=[])
     args = parser.parse_args(argv)
     if args.command == "literals":
-        ok(literals(args.files))
+        result = literals(args.files)
+        total = len(result["literals"]) + result["literals_more"]
+        ok(result, counts={"literals": total, "files": len(result["files"])})
     ok(add_placeholders(args.env_file, args.keys, args.env_prefix))
 
 
