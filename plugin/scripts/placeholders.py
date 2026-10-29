@@ -387,10 +387,11 @@ def _icu_tokens(text: str, result: Tokens) -> None:
         _name_token(result, arg.name, text, arg.start, end)
 
 
-# the lookahead stops a long name being retried at every shorter length (an unclosed `<aaa…` stays linear)
+# the lookahead stops a long name being retried at every shorter length (an unclosed `<aaa…` stays linear);
+# a `/` may be escaped as in JSON text (`<\/b>`, `<br\/>`)
 _TAG = re.compile(
-    r"<(/?)(\d+(?![\w:.-])|[A-Za-z][\w:.-]*(?![\w:.-]))"
-    r"((?:[^<>\"']|\"[^\"]*\"|'[^']*')*?)(/?)>"
+    r"<((?:\\?/)?)(\d+(?![\w:.-])|[A-Za-z][\w:.-]*(?![\w:.-]))"
+    r"((?:[^<>\"']|\"[^\"]*\"|'[^']*')*?)((?:\\?/)?)>"
 )
 _ATTR_NAME = re.compile(r"[^\s\"'<>/=]*")
 _UNQUOTED = re.compile(r"[^\s\"'<>]*")
@@ -472,10 +473,10 @@ def _markup(text: str, result: Tokens, icu: bool) -> None:
         at = bisect.bisect_right(starts, m.start()) - 1
         if at >= 0 and reach[at] > m.start():
             continue
-        closing = m.group(1) == "/"
+        closing = bool(m.group(1))
         name = m.group(2)
         body = m.group(3)
-        self_closing = m.group(4) == "/"
+        self_closing = bool(m.group(4))
         start, end = m.start(), m.end()
         if is_index(name) and body.strip():
             continue

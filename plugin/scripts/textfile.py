@@ -150,7 +150,8 @@ def read_and_parse(
     return parse_text(text)
 
 
-def _is_git(part: str) -> bool:
+def is_git(part: str) -> bool:
+    """True for a path part naming a `.git` folder, in any case."""
     # Windows drops trailing dots and spaces, so `.git.` is the `.git` folder
     return part.rstrip(". ").casefold() == ".git"
 
@@ -217,7 +218,7 @@ def _parts_under(root: str, target: str, pathmod: Any = os.path) -> Optional[Lis
     return [part for part in parts if part]
 
 
-def _is_junction(path: str) -> bool:
+def is_junction(path: str) -> bool:
     """True for an NTFS junction, which `is_symlink` does not report before Python 3.12."""
     isjunction = getattr(os.path, "isjunction", None)
     if isjunction is not None:
@@ -290,7 +291,7 @@ def guard_path(
     except ValueError:
         raise PathRefused("outside-repo", "path is outside the repo") from None
     parts = relative.parts
-    if any(_is_git(part) for part in parts):
+    if any(is_git(part) for part in parts):
         raise PathRefused("inside-git", "path is inside a .git folder")
     if any(":" in part for part in parts):
         raise PathRefused("outside-repo", "path part holds a colon")
@@ -299,7 +300,7 @@ def guard_path(
     current = root
     for index, part in enumerate(parts):
         current = current / part
-        if not current.is_symlink() and not _is_junction(str(current)):
+        if not current.is_symlink() and not is_junction(str(current)):
             continue
         if index < len(parts) - 1:
             raise PathRefused(
@@ -313,7 +314,7 @@ def guard_path(
         inside = _parts_under(str(root), target)
         if inside is None:
             raise PathRefused("symlink-outside", "symlink points outside the repo")
-        if any(_is_git(p) for p in inside):
+        if any(is_git(p) for p in inside):
             raise PathRefused("inside-git", "symlink points into a .git folder")
         if not written and is_env_file("/".join(inside)):
             raise PathRefused("env-file", "symlink points to a secret file")
@@ -326,7 +327,7 @@ def guard_path(
     real_parts = _parts_under(str(root), real)
     if real_parts is None:
         raise PathRefused("outside-repo", "path is outside the repo")
-    if any(_is_git(part) for part in real_parts):
+    if any(is_git(part) for part in real_parts):
         raise PathRefused("inside-git", "path is inside a .git folder")
     return root / relative
 
@@ -409,9 +410,9 @@ def walk(
             for name in dirnames
             if not deep
             and name.casefold() not in SKIP_FOLDERS
-            and not _is_git(name)
+            and not is_git(name)
             and not os.path.islink(os.path.join(here, name))
-            and not _is_junction(os.path.join(here, name))
+            and not is_junction(os.path.join(here, name))
             and not (exclude is not None and exclude(prefix + name))
         ]
         found.extend(

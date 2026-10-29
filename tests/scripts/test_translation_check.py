@@ -411,6 +411,22 @@ def test_markup_order_may_differ_but_count_may_not() -> None:
     assert finding.rule == "markup-differs"
 
 
+def test_markup_with_a_slash_escaped_as_in_json_text() -> None:
+    raw = '{"k": "<b>Hi<\\/b> <br\\/>"}\n'
+    source = json_parser.parse_text(raw, json_parser.KEYVALUE)
+    alone = check(source, "en.json", role="source", syntax="generic", language="en")
+    assert alone.findings == []
+    result = check(
+        js({"k": "<b>Hallo</b> <br/>"}),
+        "de.json",
+        role="translation",
+        source=source,
+        syntax="generic",
+        language="de",
+    )
+    assert result.findings == []
+
+
 # well-formedness and roles
 
 

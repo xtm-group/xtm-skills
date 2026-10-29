@@ -810,6 +810,7 @@ def test_resources_lists_the_files_on_disk_keyed_by_the_local_code(
             "german": "src/lang/german.json",
             "pt-br": "src/lang/pt-br.json",
         },
+        "overrides": {"de": "src/lang/german.json"},
     }
     assert emails == {
         "id": "o:eval-org:p:web-app:r:emails",
@@ -819,6 +820,7 @@ def test_resources_lists_the_files_on_disk_keyed_by_the_local_code(
         "source_lang": "en",
         "lang_map": {"pt_BR": "brazil"},
         "translations": {},
+        "overrides": {},
     }
 
 
@@ -937,6 +939,99 @@ def test_resources_skips_an_empty_override(tmp_path: Path) -> None:
     )
     (resource,) = _resources(_tree(tmp_path, config, ["l/en.json", "l/fr.json"]))
     assert resource["translations"] == {"en": "l/en.json", "fr": "l/fr.json"}
+    assert resource["overrides"] == {}
+
+
+def test_resources_lets_an_override_win_over_the_file_on_disk(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = l/<lang>.json\n"
+        "source_file = l/en.json\ntrans.fr = l/french.json\n"
+    )
+    root = _tree(tmp_path, config, ["l/en.json", "l/fr.json", "l/french.json"])
+    (resource,) = _resources(root)
+    assert resource["translations"]["fr"] == "l/french.json"
+    assert resource["overrides"] == {"fr": "l/french.json"}
+
+
+def test_resources_reads_each_value_as_the_cli_does(tmp_path: Path) -> None:
+    config = (
+        '[main]\nhost = https://www.transifex.com\nlang_map = "pt_BR: pt-br"\n\n'
+        '[o:eval-org:p:app:r:a]\nfile_filter = "l/<lang>.json"\n'
+        "source_file = 'l/en.json'\nsource_lang = en ; English\n"
+        'type = KEYVALUEJSON # the format\ntrans.de = "l/german.json"\n'
+    )
+    root = _tree(tmp_path, config, ["l/en.json", "l/fr.json", "l/german.json"])
+    (resource,) = _resources(root)
+    assert resource["pattern"] == "l/<lang>.json"
+    assert resource["source_file"] == "l/en.json"
+    assert resource["source_lang"] == "en"
+    assert resource["type"] == "KEYVALUEJSON"
+    assert resource["lang_map"] == {"pt_BR": "pt-br"}
+    assert resource["overrides"] == {"de": "l/german.json"}
+    assert resource["translations"]["fr"] == "l/fr.json"
+
+
+def test_resources_reads_an_empty_or_comment_only_value_as_unset(
+    tmp_path: Path,
+) -> None:
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = l/<lang>.json\n"
+        "source_file = l/en.json\nsource_lang =\ntype = ; to do\n"
+    )
+    (resource,) = _resources(_tree(tmp_path, config, ["l/en.json"]))
+    assert resource["source_lang"] is None
+    assert resource["type"] is None
+
+
+@pytest.mark.parametrize(
+    "file_filter",
+    ["l//<lang>.json", "l/./<lang>.json", "/l/<lang>.json", ".//l/<lang>.json"],
+)
+def test_resources_drops_empty_and_dot_parts_as_the_cli_finds_them(
+    tmp_path: Path, file_filter: str
+) -> None:
+    config = (
+        f"[o:eval-org:p:app:r:a]\nfile_filter = {file_filter}\n"
+        "source_file = /l//en.json\n"
+    )
+    (resource,) = _resources(_tree(tmp_path, config, ["l/en.json", "l/fr.json"]))
+    assert resource["pattern"] == "l/<lang>.json"
+    assert resource["source_file"] == "l/en.json"
+    assert resource["translations"] == {"en": "l/en.json", "fr": "l/fr.json"}
+
+
+def test_resources_never_enters_a_symlinked_folder_or_git(tmp_path: Path) -> None:
+    import os
+
+    outside = tmp_path / "outside"
+    (outside / "p").mkdir(parents=True)
+    (outside / "p" / "salaries.json").write_text("{}\n")
+    config = (
+        "[o:eval-org:p:app:r:a]\nfile_filter = l/<lang>.json\nsource_file = l/en.json\n\n"
+        "[o:eval-org:p:app:r:b]\nfile_filter = <lang>/x/en.json\nsource_file = en.json\n\n"
+        "[o:eval-org:p:app:r:c]\nfile_filter = <lang>/en.json\nsource_file = en.json\n\n"
+        "[o:eval-org:p:app:r:d]\nfile_filter = <lang>/sub/en.json\nsource_file = en.json\n"
+    )
+    root = _tree(tmp_path / "repo", config, [".git/x/en.json", "real/en.json"])
+    (root / "de").mkdir()
+    try:
+        os.symlink(str(outside / "p"), str(root / "l"), target_is_directory=True)
+        os.symlink(str(root / "real"), str(root / "linked"), target_is_directory=True)
+        os.symlink(
+            str(root / "real"), str(root / "de" / "sub"), target_is_directory=True
+        )
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks cannot be created here")
+    linked, git, folders, below = _resources(root)
+    assert linked["translations"] == {}
+    assert git["translations"] == {}
+    # a path the config names through a symlinked folder is listed, for the
+    # caller to refuse, but nothing under that folder is listed
+    assert folders["translations"] == {
+        "linked": "linked/en.json",
+        "real": "real/en.json",
+    }
+    assert below["translations"] == {"de": "de/sub/en.json"}
 
 
 def test_resources_equals_what_tx_status_recorded(tmp_path: Path) -> None:

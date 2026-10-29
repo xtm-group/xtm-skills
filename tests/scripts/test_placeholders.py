@@ -527,6 +527,20 @@ def test_markup_attribute_quoted_with_escaped_quotes() -> None:
     assert r.tokens[0].attrs == ("href", "title")
 
 
+def test_markup_slash_escaped_as_in_json_text() -> None:
+    # JSON text as PHP's json_encode writes it escapes every `/`
+    r = extract('<b>x<\\/b> <a href=\\"y\\">z<\\/a><br\\/>', "generic")
+    assert markup(r) == [
+        ("b", (), False, False),
+        ("b", (), True, False),
+        ("a", ("href",), False, False),
+        ("a", (), True, False),
+        ("br", (), False, True),
+    ]
+    assert errors(r) == []
+    assert errors(extract("x<\\/b>", "generic")) == [("html_xml", "markup-malformed")]
+
+
 def test_markup_token_positions() -> None:
     text = "a <b>x</b>"
     r = extract(text, "generic")

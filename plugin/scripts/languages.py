@@ -12,9 +12,13 @@ hand. Standard library only; nothing is fetched at run time.
 from __future__ import annotations
 
 import functools
+import re
 from typing import AbstractSet, Dict, FrozenSet, Mapping, Optional, Tuple, TypeVar
 
 _T = TypeVar("_T")
+# a script subtag (`Arab`, `Latn`), and the codes that spell one otherwise
+_SCRIPT = re.compile(r"[A-Z][a-z]{3}")
+_SCRIPT_NAMES = {"latn": "latin"}
 
 
 def key(name: str) -> str:
@@ -49,15 +53,36 @@ def match(name: str, codes: Optional[AbstractSet[str]] = None) -> Optional[str]:
     return found[0] if len(found) == 1 else None
 
 
+def _script(name: str) -> Optional[str]:
+    """The code of a language and script name (`ug-Arab` is `ug@Arab`, `sr-Latn`
+    is `sr@latin`, `zh-Hant-TW` is `zh-Hant`), or None when the name has no
+    script or no code has it."""
+    parts = re.split(r"[-_]", name)
+    if len(parts) < 2 or not _SCRIPT.fullmatch(parts[1]):
+        return None
+    language, script = parts[0], parts[1]
+    for candidate in (
+        f"{language}-{script}",
+        f"{language}@{_SCRIPT_NAMES.get(script.lower(), script)}",
+        f"{language}@{script}",
+    ):
+        found = match(candidate)
+        if found is not None:
+            return found
+    return None
+
+
 def _lookup(table: Mapping[str, _T], name: str) -> Optional[_T]:
     """The entry of `table` for a language name.
 
-    An exact code wins (a `-` reads as `_`), then `match`, then the language
-    alone (`fr_CA` and `sr@latin` read as `fr` and `sr`).
+    An exact code wins (a `-` reads as `_`), then `match`, then the code of its
+    script (`ug-Arab` reads as `ug@Arab`), then the language alone (`fr_CA` and
+    `sr@latin` read as `fr` and `sr`).
     """
     code = name.replace("-", "_")
     listed = match(name)
-    for candidate in (code, listed, (listed or code).split("_")[0].split("@")[0]):
+    base = (listed or code).split("_")[0].split("@")[0]
+    for candidate in (code, listed, _script(name), base):
         if candidate is not None and candidate in table:
             return table[candidate]
     return None

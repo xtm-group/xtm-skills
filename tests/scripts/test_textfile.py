@@ -397,7 +397,7 @@ def test_guard_refuses_a_folder_that_is_a_junction(
 ) -> None:
     # Model an NTFS junction on any platform: `is_symlink` is False for it.
     (tmp_path / "jct").mkdir()
-    monkeypatch.setattr(textfile, "_is_junction", lambda path: path.endswith("jct"))
+    monkeypatch.setattr(textfile, "is_junction", lambda path: path.endswith("jct"))
     with pytest.raises(PathRefused) as info:
         guard_path(tmp_path, "jct/en.json")
     assert info.value.code == "symlinked-folder"
@@ -617,6 +617,12 @@ def test_walk_never_enters_git_or_a_symlinked_folder(tmp_path: Path) -> None:
     _files(tmp_path, [".git/config", "real/en.json"])
     _symlink(tmp_path / "linked", tmp_path / "real", is_dir=True)
     assert list(textfile.walk(tmp_path)) == ["real/en.json"]
+
+
+def test_walk_yields_nothing_for_a_symlinked_start_folder(tmp_path: Path) -> None:
+    _files(tmp_path, ["real/en.json"])
+    _symlink(tmp_path / "linked", tmp_path / "real", is_dir=True)
+    assert list(textfile.walk(tmp_path, "linked")) == []
 
 
 def test_walk_yields_nothing_for_a_refused_or_missing_folder(tmp_path: Path) -> None:

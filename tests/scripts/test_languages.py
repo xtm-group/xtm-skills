@@ -564,6 +564,18 @@ def test_plural_rules_use_the_same_names() -> None:
     assert plural_forms("sr-Latn") == plural_forms("sr")
 
 
+def test_a_script_subtag_finds_the_code_holding_that_script() -> None:
+    # `ug` has `one`; its script codes have only `other`
+    assert categories("ug") == ("one", "other")
+    assert categories("ug-Arab") == categories("ug@Arab") == ("other",)
+    assert categories("ug_Cyrl") == categories("ug@Cyrl")
+    # `Latn` is written `latin` in some codes
+    assert categories("ug-Latn") == categories("ug@Latin")
+    assert plural_forms("ug-Arab") == plural_forms("ug@Arab")
+    # a script with no code of its own falls back to the language
+    assert categories("ug-Grek") == categories("ug")
+
+
 # --- plural categories and forms ---------------------------------------------------
 
 ORDER = ("zero", "one", "two", "few", "many", "other")
