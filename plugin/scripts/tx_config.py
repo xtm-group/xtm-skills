@@ -28,7 +28,14 @@ sys.path[:0] = [str(Path(__file__).resolve().parent)]
 from languages import CODES  # noqa: E402
 from languages import key as blind  # noqa: E402
 from script_result import fail, ok, parse_options, run  # noqa: E402
-from textfile import PathRefused, TextDecodeError, guard_path, read_text  # noqa: E402
+from textfile import (  # noqa: E402
+    PathRefused,
+    TextDecodeError,
+    guard_path,
+    is_git,
+    is_junction,
+    read_text,
+)
 
 _ID = re.compile(r"o:([^:]+):p:([^:]+):r:([^:]+)")
 _HEADER = re.compile(r"^[ \t]*\[(.+)\]", re.MULTILINE)
@@ -157,18 +164,46 @@ def _normalize(path: str) -> str:
     return re.sub(r"^(\./)+", "", path.replace("\\", "/"))
 
 
+def _cli_path(path: str) -> str:
+    """A config path with `/` separators and no empty or `.` part, as the CLI
+    finds it (`l//<lang>.json`, `l/./<lang>.json` and `/l/<lang>.json` are
+    `l/<lang>.json`)."""
+    parts = path.replace("\\", "/").split("/")
+    return "/".join(part for part in parts if part not in ("", "."))
+
+
 def _primary(code: str) -> str:
     return re.split(r"[-_@]", code.strip())[0].lower()
+
+
+def _enters(path: Path, rest: List[str]) -> bool:
+    """False for a `.git` part, or a symlinked folder the search would go
+    through, which the CLI follows but the scripts never read through."""
+    if is_git(path.name):
+        return False
+    return not (rest and (path.is_symlink() or is_junction(str(path))))
+
+
+def _linked(path: Path, rest: List[str]) -> bool:
+    """True for a file at `rest` below a symlinked folder `path`: listed, for
+    the caller to refuse, but never searched."""
+    return not is_git(path.name) and path.joinpath(*rest).is_file()
 
 
 def _search(root: Path, parts: List[str]) -> Dict[str, str]:
     """The files `parts` matches under `root`, keyed by the local code, as the CLI
     searches a `file_filter`: `<lang>` takes the text between the prefix and the
-    suffix of its part, and later parts use the same code."""
+    suffix of its part, and later parts use the same code. No `.git` part and
+    no symlinked folder is entered; a file below a symlinked folder is listed
+    when no `<lang>` is left to match there."""
     if not parts:
         return {"": ""} if root.is_file() else {}
     head, rest = parts[0], parts[1:]
     if "<lang>" not in head:
+        if not _enters(root / head, rest):
+            if any("<lang>" in part for part in rest) or not _linked(root / head, rest):
+                return {}
+            return {"": "/".join(parts)}
         found = _search(root / head, rest)
         return {code: f"{head}/{path}".rstrip("/") for code, path in found.items()}
     left, right = head.split("<lang>", 1)
@@ -184,6 +219,10 @@ def _search(root: Path, parts: List[str]) -> Dict[str, str]:
             continue
         code = name[len(left) : len(name) - len(right)]
         below = [part.replace("<lang>", code) for part in rest]
+        if not _enters(root / name, rest):
+            if _linked(root / name, below):
+                result[code] = "/".join([name, *below])
+            continue
         if "" in _search(root / name, below):
             result[code] = "/".join([name, *below])
     return result
@@ -196,30 +235,33 @@ def resources(
 
     `root` is the folder holding `.tx/`. Per section: `id`, `source_file`,
     `pattern` (the `file_filter`), `type`, `source_lang`, `lang_map` (the
-    section's over `[main]`'s, Transifex code to local code) and `translations`.
-    With `codes`, `translations` maps each given Transifex code to its path,
-    through `lang_map` and the `trans.<local code>` overrides; without, it maps
-    each local code to a file on disk that `file_filter` matches, the overrides
-    included. A malformed `lang_map`, the section's or `[main]`'s, gives
-    `error: lang-map` and only that map is dropped; a `file_filter` with a `..`
-    part gives `error: unsafe-path` and no files.
+    section's over `[main]`'s, Transifex code to local code), `translations`
+    and `overrides` (the `trans.<local code>` paths applied). Values are read
+    as the CLI reads them (`cli_value`). With `codes`, `translations` maps each
+    given Transifex code to its path, through `lang_map` and the overrides;
+    without, it maps each local code to a file on disk that `file_filter`
+    matches, the overrides included. A malformed `lang_map`, the section's or
+    `[main]`'s, gives `error: lang-map` and only that map is dropped; a
+    `file_filter` or override with a `..` part gives `error: unsafe-path` and
+    no files.
     """
     try:
-        main_map = lang_map(parsed["main"].get("lang_map", ""))
+        main_map = lang_map(cli_value(parsed["main"].get("lang_map", "")))
         main_error = False
     except ValueError:
         main_map, main_error = {}, True
     found: List[Dict[str, Any]] = []
     for section in parsed["sections"]:
-        keys = section["keys"]
+        keys = {name: cli_value(value) for name, value in section["keys"].items()}
         item: Dict[str, Any] = {
             "id": section["id"],
-            "source_file": _normalize(keys["source_file"])
+            "source_file": _cli_path(keys["source_file"])
             if "source_file" in keys
             else None,
-            "pattern": _normalize(keys.get("file_filter", "")),
-            "type": keys.get("type"),
-            "source_lang": keys.get("source_lang"),
+            "pattern": _cli_path(keys.get("file_filter", "")),
+            # an empty value, or one that is only a comment, is no value
+            "type": keys.get("type") or None,
+            "source_lang": keys.get("source_lang") or None,
         }
         # a malformed map is dropped alone: the section's own over `[main]`'s
         try:
@@ -231,14 +273,18 @@ def resources(
             item["error"] = "lang-map"
         item["lang_map"] = {**main_map, **own}
         overrides = {
-            name[len("trans.") :]: _normalize(value)
+            name[len("trans.") :]: _cli_path(value)
             for name, value in keys.items()
-            if name.startswith("trans.") and len(name) > len("trans.") and value
+            if name.startswith("trans.")
+            and len(name) > len("trans.")
+            and _cli_path(value)
         }
+        item["overrides"] = overrides
         parts = item["pattern"].split("/") if item["pattern"] else []
         if ".." in parts or any(".." in path.split("/") for path in overrides.values()):
             item["error"] = "unsafe-path"
             item["translations"] = {}
+            item["overrides"] = {}
         elif codes is None:
             on_disk = _search(root, parts) if parts else {}
             item["translations"] = dict(sorted({**on_disk, **overrides}.items()))

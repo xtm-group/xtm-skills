@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import assess_locales
+import json_parser
 import pytest
 from verify_changes import BadRequest, check, parse_request, verify, words
 
@@ -364,14 +364,14 @@ def test_a_parser_running_out_of_stack_fails_parses(
 ) -> None:
     # the parsers turn deep nesting into a parse error; one that escapes still
     # fails the file, never the script
-    parse_text = assess_locales.parse_text
+    parse_text = json_parser.parse_text
 
     def overflow(text: str, fmt: str) -> Any:
         if "Hallo {name}" in text:
             raise RecursionError
         return parse_text(text, fmt)
 
-    monkeypatch.setattr(assess_locales, "parse_text", overflow)
+    monkeypatch.setattr(json_parser, "parse_text", overflow)
     diff, _ = change(repo, DE, "{nmae}", "{name}")
     assert failed(run_check(repo, diff)) == [("parses", DE, 1)]
 
@@ -508,6 +508,10 @@ def test_a_failure_holds_its_rule_file_line_and_detail_only(repo: Path) -> None:
         ("generic", "Hallo {user.name", "Hallo {user.name}"),
         ("generic", "Hallo {first-name", "Hallo {first-name}"),
         ("generic", "<b>ici</b", "<b>ici</b>"),
+        # a `/` escaped as in JSON text
+        ("generic", "<b>ici<\\/b", "<b>ici<\\/b>"),
+        ("generic", "<b>ici<\\/b>", "<b>ici</b>"),
+        ("generic", '<a href=\\"x\\">ici<\\/a', '<a href=\\"x\\">ici<\\/a>'),
     ],
 )
 def test_closing_an_unclosed_token_or_tag_is_no_new_text(

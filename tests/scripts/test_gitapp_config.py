@@ -297,6 +297,26 @@ def test_a_dot_dot_segment_is_refused(tmp_path: Path) -> None:
     assert item["files"] == [] and item["missing"] == []
 
 
+def test_an_unknown_filter_type_gives_the_filter_an_error(tmp_path: Path) -> None:
+    _tree(tmp_path, ["src/locales/en.json"])
+    text = FILE_FILTER.replace("filter_type: file", "filter_type: glob")
+    item = _read(tmp_path, text)["filters"][0]
+    assert item["error"] == "unsupported-type"
+    assert item["files"] == [] and item["missing"] == []
+
+
+def test_a_file_source_guard_path_refuses_gives_the_filter_an_error(
+    tmp_path: Path,
+) -> None:
+    _tree(tmp_path, ["src/locales/.env.json"])
+    text = FILE_FILTER.replace(
+        "source_file: src/locales/en.json", "source_file: src/locales/.env.json"
+    )
+    item = _read(tmp_path, text)["filters"][0]
+    assert item["error"] == "unsafe-path"
+    assert item["files"] == []
+
+
 # `dir` filters
 
 
@@ -495,6 +515,8 @@ def test_a_dir_source_that_is_another_filters_translation_is_not_a_source(
         ("git@ssh.dev.azure.com:v3/org/proj/repo", "ssh.dev.azure.com"),
         ("org@vs-ssh.visualstudio.com:v3/org/proj/repo", "vs-ssh.visualstudio.com"),
         ("https://org.visualstudio.com/proj/_git/repo", "org.visualstudio.com"),
+        # a password holding `@`: the host follows the last one
+        ("https://user:p@ss@github.com/org/repo.git", "github.com"),
     ],
 )
 def test_parse_host_url_forms(url: str, host: str) -> None:
@@ -506,6 +528,7 @@ def test_parse_host_url_forms(url: str, host: str) -> None:
     [
         "file:///srv/repo.git",
         "FILE:///srv/repo.git",
+        "file://server/share/repo.git",
         "/srv/repo.git",
         "../sibling/repo",
         "repo.git",

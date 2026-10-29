@@ -149,6 +149,26 @@ def test_a_bad_lang_map_is_an_error_for_its_section_only(tmp_path: Path) -> None
     assert len(result["groups"]) == 1
 
 
+def test_an_override_names_its_file_s_language(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:w:r:a]\nfile_filter = l/<lang>.json\nsource_file = l/en.json\n"
+        "trans.it = l/de.json\n"
+    )
+    _tree(tmp_path, {".tx/config": config, "l/en.json": "{}", "l/de.json": "{}"})
+    (group,) = inventory.collect(tmp_path, tx_configs=[".tx/config"])["groups"]
+    assert _files(group) == {"l/en.json": "en", "l/de.json": "it"}
+
+
+def test_an_empty_override_names_no_language(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:w:r:a]\nfile_filter = l/<lang>.json\nsource_file = l/en.json\n"
+        "trans.de = l/fr.json\ntrans.fr =\n"
+    )
+    _tree(tmp_path, {".tx/config": config, "l/en.json": "{}", "l/fr.json": "{}"})
+    (group,) = inventory.collect(tmp_path, tx_configs=[".tx/config"])["groups"]
+    assert _files(group) == {"l/en.json": "en", "l/fr.json": "de"}
+
+
 def test_a_gitapp_config_gives_one_group_per_source_file(tmp_path: Path) -> None:
     config = (
         "git:\n  filters:\n"
@@ -325,6 +345,67 @@ def test_files_a_config_declares_never_join_a_glob_group(tmp_path: Path) -> None
     assert [g["declared_by"] for g in result["groups"]] == [".tx/config"]
 
 
+def test_a_default_glob_group_of_one_file_with_no_language_is_skipped(
+    tmp_path: Path,
+) -> None:
+    _tree(tmp_path, {"src/i18n/config.json": '{"a": "A"}'})
+    result = inventory.collect(tmp_path)
+    assert result["groups"] == []
+    assert result["skipped"] == {
+        "count": 1,
+        "reasons": {"no-language": 1},
+        "sample": ["src/i18n/config.json"],
+    }
+
+
+def test_a_default_glob_group_of_files_with_no_language_is_kept(
+    tmp_path: Path,
+) -> None:
+    names = ("english", "french", "german")
+    _tree(tmp_path, {f"lang/{name}.json": _json(a="A") for name in names})
+    (group,) = inventory.collect(tmp_path)["groups"]
+    assert group["pattern"] == "lang/<lang>.json"
+    assert (group["source"], group["translations"]) == (None, [])
+    assert group["unmatched"] == [
+        {"path": f"lang/{name}.json", "reason": "no-language"} for name in names
+    ]
+
+
+def test_a_given_glob_group_with_no_language_is_kept(tmp_path: Path) -> None:
+    _tree(tmp_path, {"src/i18n/config.json": '{"a": "A"}'})
+    result = inventory.collect(tmp_path, globs=["src/i18n/<lang>.json"])
+    (group,) = result["groups"]
+    assert group["unmatched"] == [
+        {"path": "src/i18n/config.json", "reason": "no-language"}
+    ]
+    assert result["skipped"]["count"] == 0
+
+
+@pytest.mark.parametrize("declared", ["gitapp", "tx"])
+def test_a_given_glob_with_a_declared_pattern_hands_its_files_over(
+    tmp_path: Path, declared: str
+) -> None:
+    gitapp = (
+        "filters:\n  - filter_type: file\n    file_format: KEYVALUEJSON\n"
+        "    source_language: en\n    source_file: l/en.json\n"
+        "    translation_files_expression: 'l/<lang>.json'\n"
+        "settings:\n  language_mapping:\n    pt_BR: pt-BR\n"
+    )
+    config = (
+        "[o:o:p:p:r:r]\nfile_filter = l/<lang>.json\nsource_file = l/en.json\n"
+        "trans.pt_BR = l/brazil.json\n"
+    )
+    files = {f"l/{code}.json": _json(a="A") for code in ("en", "fr", "pt_BR")}
+    _tree(tmp_path, {"t.yml": gitapp, ".tx/config": config, **files})
+    _tree(tmp_path, {"l/brazil.json": _json(a="A"), "l/package.json": "{}"})
+    gitapps, configs = (["t.yml"], []) if declared == "gitapp" else ([], [".tx/config"])
+    result = inventory.collect(tmp_path, configs, gitapps, ["l/<lang>.json"])
+    (group,) = result["groups"]
+    assert group["declared_by"] != "glob"
+    assert {"path": "l/pt_BR.json", "reason": "not-in-config"} in group["unmatched"]
+    assert result["skipped"]["reasons"] == {"tooling": 1}
+
+
 # scope and safety
 
 
@@ -375,6 +456,33 @@ def test_gitattributes_vendored_and_generated_paths_are_never_listed(
     assert not [p for p in entered if "third_party" in p]
 
 
+def test_a_gitattributes_attribute_set_to_false_excludes_nothing(
+    tmp_path: Path,
+) -> None:
+    _tree(
+        tmp_path,
+        {
+            ".gitattributes": "gen/** linguist-generated=false\n",
+            "gen/en.json": "{}",
+        },
+    )
+    result = inventory.collect(tmp_path, globs=["gen/<lang>.json"])
+    assert _patterns(result) == ["gen/<lang>.json"]
+
+
+def test_a_gitattributes_folder_pattern_leaves_the_files_inside(tmp_path: Path) -> None:
+    # as in git, `dir/` matches the folder only, never the paths inside it
+    _tree(
+        tmp_path,
+        {
+            ".gitattributes": "src/locales/ linguist-generated\n",
+            "src/locales/en.json": "{}",
+        },
+    )
+    result = inventory.collect(tmp_path, globs=["src/locales/<lang>.json"])
+    assert _patterns(result) == ["src/locales/<lang>.json"]
+
+
 def test_secret_symlinked_and_large_files_are_skipped_never_opened(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -404,6 +512,67 @@ def test_secret_symlinked_and_large_files_are_skipped_never_opened(
     assert _files(result["groups"][0]) == {"locales/en.json": "en"}
     assert result["skipped"]["reasons"] == {"secret": 2, "too-large": 1}
     assert not [p for p in opened if p.endswith((".env.json", "fr.json", "de.json"))]
+
+
+def test_a_symlink_out_of_the_repo_is_an_unsafe_path(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}")
+    repo = _tree(tmp_path / "repo", {"locales/en.json": "{}"})
+    try:
+        os.symlink(outside, repo / "locales" / "fr.json")
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks cannot be created here")
+    result = inventory.collect(repo, globs=["locales/<lang>.json"])
+    assert _files(result["groups"][0]) == {"locales/en.json": "en"}
+    assert result["skipped"]["reasons"] == {"unsafe-path": 1}
+
+
+def test_a_path_that_is_not_utf_8_is_an_unsafe_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _tree(tmp_path, {"locales/en.json": "{}"})
+    # a name the file system gives back undecoded, whatever this OS allows
+    listed = ["locales/en.json", "locales/fr\udcff.json"]
+    monkeypatch.setattr(inventory, "walk", lambda *args: iter(listed))
+    result = inventory.collect(tmp_path, globs=["locales/<lang>.json"])
+    assert _files(result["groups"][0]) == {"locales/en.json": "en"}
+    assert result["skipped"]["reasons"] == {"unsafe-path": 1}
+
+
+def test_a_config_path_through_a_symlinked_folder_is_skipped_not_missing(
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "salaries.json").write_text("{}")
+    config = "[o:o:p:p:r:r]\nfile_filter = l/<lang>.json\nsource_file = l/en.json\n"
+    repo = _tree(tmp_path / "repo", {".tx/config": config})
+    try:
+        os.symlink(outside, repo / "l", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks cannot be created here")
+    result = inventory.collect(repo, tx_configs=[".tx/config"])
+    (group,) = result["groups"]
+    assert group["missing"] == []
+    assert result["skipped"]["reasons"] == {"unsafe-path": 1}
+    assert "salaries" not in json.dumps(result)
+
+
+def test_a_symlinked_language_folder_is_skipped_not_lost(tmp_path: Path) -> None:
+    config = (
+        "[o:o:p:p:r:r]\nfile_filter = loc/<lang>/m.json\nsource_file = loc/en/m.json\n"
+    )
+    files = {".tx/config": config, "loc/en/m.json": "{}", "shared/fr/m.json": "{}"}
+    repo = _tree(tmp_path, files)
+    try:
+        os.symlink("../shared/fr", repo / "loc" / "fr", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks cannot be created here")
+    result = inventory.collect(repo, tx_configs=[".tx/config"])
+    (group,) = result["groups"]
+    assert (group["translations"], group["missing"]) == ([], [])
+    assert result["skipped"]["reasons"] == {"unsafe-path": 1}
+    assert result["skipped"]["sample"] == ["loc/fr/m.json"]
 
 
 @pytest.mark.parametrize(
@@ -550,7 +719,28 @@ def test_a_lang_map_value_is_a_language_with_no_flag(tmp_path: Path) -> None:
     _tree(tmp_path, {".tx/config": config, "l/en.json": "{}", "l/brazil.json": "{}"})
     (group,) = inventory.collect(tmp_path, tx_configs=[".tx/config"])["groups"]
     assert [_named(t) for t in group["translations"]] == [
-        {"path": "l/brazil.json", "language": "brazil", "flags": []}
+        {
+            "path": "l/brazil.json",
+            "language": "brazil",
+            "flags": [],
+            "transifex_code": "pt_BR",
+        }
+    ]
+
+
+def test_a_lang_map_value_and_its_transifex_code_are_flagged_as_one_language(
+    tmp_path: Path,
+) -> None:
+    config = (
+        "[o:eval-org:p:w:r:a]\nfile_filter = l/<lang>.json\nsource_file = l/en.json\n"
+        "lang_map = pt_BR: pt-br\n"
+    )
+    files = {"l/en.json": "{}", "l/pt-br.json": "{}", "l/pt_BR.json": "{}"}
+    _tree(tmp_path, {".tx/config": config, **files})
+    (group,) = inventory.collect(tmp_path, tx_configs=[".tx/config"])["groups"]
+    assert [(t["path"], t["flags"]) for t in group["translations"]] == [
+        ("l/pt-br.json", ["language-duplicate"]),
+        ("l/pt_BR.json", ["language-duplicate"]),
     ]
 
 
@@ -622,6 +812,32 @@ def test_a_pot_and_an_xliff_with_no_target_are_sources(
     _tree(tmp_path, {source: content})
     (group,) = inventory.collect(tmp_path, globs=[glob])["groups"]
     assert group["source"]["path"] == source
+
+
+def test_an_xliff_with_no_target_whose_path_names_a_language_is_a_translation(
+    tmp_path: Path,
+) -> None:
+    files = {
+        "src/locale/messages.xlf": _xliff(),
+        "src/locale/messages.fr.xlf": _xliff(),
+    }
+    _tree(tmp_path, files)
+    (group,) = inventory.collect(tmp_path, globs=["src/locale/messages.<lang>.xlf"])[
+        "groups"
+    ]
+    assert _files(group) == {
+        "src/locale/messages.xlf": None,
+        "src/locale/messages.fr.xlf": "fr",
+    }
+
+
+def test_an_xliff_with_no_target_is_the_source_when_its_name_is_no_language(
+    tmp_path: Path,
+) -> None:
+    _tree(tmp_path, {"i18n/messages.xlf": _xliff(), "i18n/fr.xlf": _xliff("fr")})
+    (group,) = inventory.collect(tmp_path, globs=["i18n/<lang>.xlf"])["groups"]
+    assert group["source"]["path"] == "i18n/messages.xlf"
+    assert group["unmatched"] == []
 
 
 @pytest.mark.parametrize(
@@ -799,9 +1015,7 @@ def test_the_file_holding_every_key_is_the_source(tmp_path: Path) -> None:
         tmp_path,
         {"l/en.json": _json(a="A", b="B", c="C"), "l/fr.json": _json(a="A", b="B")},
     )
-    # the evidence comes before a given language
-    result = inventory.collect(tmp_path, globs=["l/<lang>.json"], source_language="fr")
-    (group,) = result["groups"]
+    (group,) = inventory.collect(tmp_path, globs=["l/<lang>.json"])["groups"]
     assert group["source"]["path"] == "l/en.json"
     assert group["source_language"] == {
         "code": "en",
@@ -838,6 +1052,46 @@ def test_a_given_source_language_picks_among_full_files(tmp_path: Path) -> None:
         "code": "fr",
         "status": "given",
         "candidates": ["fr"],
+    }
+
+
+def test_a_given_source_language_wins_over_the_file_holding_every_key(
+    tmp_path: Path,
+) -> None:
+    _tree(
+        tmp_path,
+        {"l/de.json": _json(a="A", b="B", c="C"), "l/en.json": _json(a="A", b="B")},
+    )
+    (group,) = inventory.collect(
+        tmp_path, globs=["l/<lang>.json"], source_language="en"
+    )["groups"]
+    assert group["source"]["path"] == "l/en.json"
+    assert group["source_language"] == {
+        "code": "en",
+        "status": "given",
+        "candidates": ["en"],
+    }
+
+
+def test_po_files_whose_header_names_a_language_stay_candidates(
+    tmp_path: Path,
+) -> None:
+    files = {
+        f"app/locale/{code}/LC_MESSAGES/django.po": PO.replace(
+            'charset=UTF-8\\n"', f'charset=UTF-8\\n"\n"Language: {code}\\n"'
+        ).replace('msgstr ""\n', 'msgstr "X"\n', 2)
+        for code in ("de", "fr")
+    }
+    _tree(tmp_path, files)
+    (group,) = inventory.collect(
+        tmp_path, globs=["app/locale/<lang>/LC_MESSAGES/django.po"]
+    )["groups"]
+    # Django's source PO names its language too, so the header rules out none
+    assert group["source"] is None
+    assert group["source_language"] == {
+        "code": None,
+        "status": "unclear",
+        "candidates": ["de", "fr"],
     }
 
 
@@ -902,6 +1156,24 @@ def test_a_given_locale_form_prefers_its_transifex_spelling(tmp_path: Path) -> N
         "status": "given",
         "candidates": ["en_US"],
     }
+
+
+def test_a_given_language_takes_its_one_locale_file(tmp_path: Path) -> None:
+    files = {"l/EN-us.json": _json(a="A", b="B"), "l/fr.json": _json(a="A")}
+    _tree(tmp_path, files)
+    (group,) = inventory.collect(
+        tmp_path, globs=["l/<lang>.json"], source_language="En"
+    )["groups"]
+    assert group["source"]["path"] == "l/EN-us.json"
+    assert group["source_language"]["code"] == "EN-us"
+    assert group["flags"] == []
+    # two locales of that language: none is picked
+    _tree(tmp_path, {"l/en_GB.json": _json(a="A", b="B")})
+    (group,) = inventory.collect(
+        tmp_path, globs=["l/<lang>.json"], source_language="en"
+    )["groups"]
+    assert group["source"] is None
+    assert group["flags"] == ["no-source"]
 
 
 def test_a_source_with_no_language_takes_the_given_code(tmp_path: Path) -> None:
@@ -993,6 +1265,42 @@ def test_a_placeholder_inside_a_tag_is_cut_once(tmp_path: Path) -> None:
     _tree(tmp_path, {"l/en.json": _json(a='<a href="{url}">Read more</a>')})
     (group,) = inventory.collect(tmp_path, globs=["l/<lang>.json"])["groups"]
     assert group["source"]["words"] == 2
+
+
+def test_an_icu_plural_or_select_counts_its_other_branch(tmp_path: Path) -> None:
+    values = _json(
+        a="{count, plural, one {# item} other {# items in the cart}}",
+        b="{gender, select, male {He replied} other {They replied}}",
+    )
+    _tree(tmp_path, {"l/en.json": values})
+    (group,) = inventory.collect(tmp_path, globs=["l/<lang>.json"])["groups"]
+    assert group["source"]["words"] == 6
+
+
+@pytest.mark.parametrize(
+    ("value", "words"),
+    [
+        ("You have {count, plural, one {# item} other {# items in your cart}}", 6),
+        ("{n, plural, one {one} other {two {name} <b>three</b>}} left", 3),
+        ("Total: {count, number}", 1),
+        ("{a, select, x {{n, plural, other {one red apple}}} other {any word}}", 2),
+        ("{n, plural, one {one red apple} few {no}} left", 4),
+        # a message that does not parse is counted as text
+        ("You have {count, plural, one {# item} other {# items}", 8),
+    ],
+)
+def test_an_icu_message_counts_its_text_and_each_other_branch(
+    tmp_path: Path, value: str, words: int
+) -> None:
+    _tree(tmp_path, {"l/en.json": _json(a=value)})
+    (group,) = inventory.collect(tmp_path, globs=["l/<lang>.json"])["groups"]
+    assert group["source"]["words"] == words
+
+
+def test_a_newline_or_tab_escape_separates_words(tmp_path: Path) -> None:
+    _tree(tmp_path, {"l/en.json": '{"a": "Line one\\nLine two\\tend"}'})
+    (group,) = inventory.collect(tmp_path, globs=["l/<lang>.json"])["groups"]
+    assert group["source"]["words"] == 5
 
 
 def test_a_pot_counts_its_msgids_and_a_plural_once(tmp_path: Path) -> None:
@@ -1103,6 +1411,50 @@ def test_with_no_group_argument_root_configs_are_used(tmp_path: Path) -> None:
         "tx.yml",
     ]
     assert result["errors"] == []
+
+
+def test_with_no_group_argument_files_a_root_config_leaves_out_are_unmatched(
+    tmp_path: Path,
+) -> None:
+    gitapp = (
+        "filters:\n  - filter_type: file\n    file_format: KEYVALUEJSON\n"
+        "    source_language: en\n    source_file: locales/en.json\n"
+        "    translation_files_expression: 'locales/<lang>.json'\n"
+        "settings:\n  language_mapping:\n    pt_BR: pt-BR\n"
+    )
+    files = {f"locales/{code}.json": _json(a="A") for code in ("en", "fr", "pt_BR")}
+    _tree(tmp_path, {"transifex.yml": gitapp, **files})
+    result = inventory.collect(tmp_path)
+    (group,) = result["groups"]
+    assert group["declared_by"] == "transifex.yml"
+    assert _files(group) == {"locales/en.json": "en", "locales/fr.json": "fr"}
+    assert group["unmatched"] == [
+        {"path": "locales/pt_BR.json", "reason": "not-in-config"}
+    ]
+
+
+def test_with_no_group_argument_another_layout_under_a_config_folder_is_its_own_group(
+    tmp_path: Path,
+) -> None:
+    gitapp = (
+        "filters:\n  - filter_type: file\n    file_format: KEYVALUEJSON\n"
+        "    source_language: en\n    source_file: src/en.json\n"
+        "    translation_files_expression: 'src/<lang>.json'\n"
+    )
+    files = {
+        "src/en.json": _json(a="A"),
+        "src/admin/locales/en.json": _json(a="A", b="B"),
+        "src/admin/locales/fr.json": _json(a="A"),
+    }
+    _tree(tmp_path, {"transifex.yml": gitapp, **files})
+    declared, admin = inventory.collect(tmp_path)["groups"]
+    assert declared["unmatched"] == []
+    assert admin["declared_by"] == "glob"
+    assert admin["pattern"] == "src/admin/locales/<lang>.json"
+    assert _files(admin) == {
+        "src/admin/locales/en.json": "en",
+        "src/admin/locales/fr.json": "fr",
+    }
 
 
 @pytest.mark.parametrize("name", ["pnpm-lock.yaml", "big.yml"])

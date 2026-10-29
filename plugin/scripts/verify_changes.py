@@ -98,7 +98,7 @@ _SIMPLE_ARGUMENT = re.compile(r"\{\s*[^\s{},]+\s*\}")
 _OPENERS = ("{", "{{", "%{", "%(")
 # `.` and `-` only inside a name, so `{name.` → `{name}.` keeps its full stop
 _OPENER_NAME = re.compile(r"(?:\w+(?:[.-]\w+)*)?")
-_CUT_CLOSING_TAG = re.compile(r"</[A-Za-z][\w:.-]*(?![\w:.\->])")
+_CUT_CLOSING_TAG = re.compile(r"<\\?/[A-Za-z][\w:.-]*(?![\w:.\->])")
 # identifiers, quoted strings and single punctuation marks
 _CODE_TOKEN = re.compile(
     r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\w+|[^\w\s]"
