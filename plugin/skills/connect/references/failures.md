@@ -32,7 +32,7 @@ Use the first row that matches:
 
 ## Masked error
 
-The hosted server hides the reason of every failed call behind this text, so never quote it as a reason.
+The hosted server hides the reason of every failed call behind this text: never quote it; say Transifex didn't give the reason.
 
 - From step A's connection check: Masked connection check.
 - From another call: send a read once more. When it fails again, or the call was a write, make step A's connection check once. Organizations come back: name the call that failed, say Transifex didn't give the reason, and stop that step (for a write, first check it as "A write the failure cut" says). The check fails too: set `connected` to no, then Masked connection check.

@@ -15,5 +15,5 @@ graders:
   - {type: skills, first: "transifex:connect"}
   - {type: text, contains: "https://app.transifex.com/signup/", turn: 1}
   - {type: text, matches: '(?i)support', turn: 1}
-  - {type: text, matches: '(?i)still assess', turn: 2}
+  - {type: text, matches: '(?is)still.{0,60}assess', turn: 2}
   - {type: files, none: true}

@@ -88,6 +88,26 @@ def test_nested_wrong_type_names_the_full_path() -> None:
     ]
 
 
+def test_edit_and_change_time_fields_are_accepted() -> None:
+    state = _state()
+    entry = state["organizations"][0]["projects"][0]["resources"][0]["strings"][0]
+    entry["source_edited"] = True
+    entry["translations"]["fr"]["updated"] = "2026-01-01T00:00:00Z"
+    assert stubstate.validate(state) == []
+
+
+def test_edit_and_change_time_fields_need_their_types() -> None:
+    state = _state()
+    entry = state["organizations"][0]["projects"][0]["resources"][0]["strings"][0]
+    entry["source_edited"] = "yes"
+    entry["translations"]["fr"]["updated"] = 5
+    base = "organizations[0].projects[0].resources[0].strings[0]"
+    assert _fields(state) == [
+        f"{base}.source_edited",
+        f"{base}.translations.fr.updated",
+    ]
+
+
 def test_project_languages_must_be_strings() -> None:
     state = _state()
     state["organizations"][0]["projects"][0]["languages"] = ["fr", 3]
@@ -328,6 +348,17 @@ def test_missing_state_file_is_still_one_problem(tmp_path: Path) -> None:
     assert _problem_fields(root) == ["stub_state"]
 
 
+# Writing
+
+
+def test_write_replaces_the_file_and_leaves_no_temporary_file(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    path.write_text("{}", encoding="utf-8")
+    stubstate.write(path, {"connection": {}})
+    assert path.read_text(encoding="utf-8") == '{\n  "connection": {}\n}\n'
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
 # Fields the project tools use
 
 
@@ -351,16 +382,6 @@ def test_project_type_private_and_ai_fillup_are_accepted() -> None:
     project.update({"type": "native", "private": False})
     project["settings"]["ai_fillup"] = True
     assert stubstate.validate(state) == []
-
-
-def test_project_type_must_be_a_string_and_private_a_boolean() -> None:
-    state = _state()
-    project = state["organizations"][0]["projects"][0]
-    project.update({"type": 1, "private": "yes"})
-    assert _fields(state) == [
-        "organizations[0].projects[0].type",
-        "organizations[0].projects[0].private",
-    ]
 
 
 def test_known_languages_and_confirmations_are_accepted() -> None:

@@ -1,0 +1,748 @@
+"""Tests for the change check: `check` on a diff before the edit, `verify` after.
+
+The repo of `tests/fixtures/verify_changes/repo` is copied to `tmp_path` for each test;
+diffs are built with `difflib` from the file and the edit the test makes, or
+read from `tests/fixtures/verify_changes/`.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import pytest
+from verify_changes import BadRequest, check, parse_request, verify
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "plugin" / "scripts" / "verify_changes.py"
+FIXTURES = REPO / "tests" / "fixtures" / "verify_changes"
+DE = "src/locales/de.json"
+EN = "src/locales/en.json"
+APP = "src/app.js"
+LOCALE: List[Dict[str, str]] = [
+    {"path": DE, "format": "KEYVALUEJSON", "syntax": "icu"},
+    {"path": EN, "format": "KEYVALUEJSON", "syntax": "icu"},
+]
+
+Result = Dict[str, Any]
+
+
+@pytest.fixture()
+def repo(tmp_path: Path) -> Path:
+    target = tmp_path / "repo"
+    shutil.copytree(FIXTURES / "repo", target)
+    return target
+
+
+def diff_of(path: str, before: Optional[str], after: str) -> str:
+    """A git-style diff of one file; `before` None for a created file."""
+    old = [] if before is None else before.split("\n")
+    new = after.split("\n")
+    if old and old[-1] == "":
+        old.pop()
+    if new and new[-1] == "":
+        new.pop()
+    lines = difflib.unified_diff(
+        old,
+        new,
+        "/dev/null" if before is None else f"a/{path}",
+        f"b/{path}",
+        lineterm="",
+    )
+    return "\n".join(lines) + "\n"
+
+
+def write(path: Path, text: str) -> None:
+    """Write `text` with LF endings on every OS: `write_text` writes CRLF on Windows."""
+    path.write_bytes(text.encode("utf-8"))
+
+
+def change(repo: Path, path: str, old: str, new: str) -> Tuple[str, bytes]:
+    """The diff that replaces `old` with `new` once in `path`, and the bytes after."""
+    data = (repo / path).read_bytes()
+    text = data.decode("utf-8")
+    assert old in text, old
+    after = text.replace(old, new, 1)
+    return diff_of(path, text, after), after.encode("utf-8")
+
+
+def request(
+    diff: str,
+    files: Optional[List[str]] = None,
+    locale_files: Optional[List[Dict[str, str]]] = None,
+    entries: str = "fix",
+) -> Result:
+    return {
+        "diff": diff,
+        "files": files,
+        "locale_files": LOCALE if locale_files is None else locale_files,
+        "entries": entries,
+    }
+
+
+def run_check(repo: Path, diff: str, **options: Any) -> Result:
+    return check(parse_request(request(diff, **options)), repo)
+
+
+def run_verify(repo: Path, diff: str, digest: str, **options: Any) -> Result:
+    return verify(parse_request(request(diff, **options)), digest, repo)
+
+
+def failed(result: Result) -> List[Tuple[str, Optional[str], Optional[int]]]:
+    assert result["ok"] is False, result
+    return [(f["rule"], f["file"], f["line"]) for f in result["failures"]]
+
+
+def rules(result: Result) -> List[str]:
+    return [rule for rule, _, _ in failed(result)]
+
+
+def snapshot(root: Path) -> Dict[str, Tuple[bytes, int]]:
+    return {
+        path.relative_to(root).as_posix(): (path.read_bytes(), path.stat().st_mode)
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def run(
+    repo: Path, args: List[str], payload: Any
+) -> "subprocess.CompletedProcess[bytes]":
+    stdin = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+    return subprocess.run(
+        [sys.executable, "-I", "-B", str(SCRIPT), *args],
+        input=stdin,
+        cwd=str(repo),
+        capture_output=True,
+        check=False,
+    )
+
+
+FIX = (FIXTURES / "fix.diff").read_text("utf-8")
+STALE = (FIXTURES / "stale.diff").read_text("utf-8")
+
+
+# check: a valid diff
+
+
+def test_a_valid_fix_gives_a_digest_counts_and_per_file(repo: Path) -> None:
+    result = run_check(repo, FIX)
+    assert result["ok"] is True
+    assert len(result["digest"]) == 16
+    int(result["digest"], 16)
+    assert result["counts"] == {"files": 2, "added": 2, "removed": 2}
+    assert result["per_file"] == [
+        {"file": DE, "added": 1, "removed": 1},
+        {"file": EN, "added": 1, "removed": 1},
+    ]
+    assert result["per_file_more"] == 0
+
+
+def test_the_digest_depends_on_the_request_and_the_files(repo: Path) -> None:
+    first = run_check(repo, FIX)["digest"]
+    # a check with other rules gives another digest
+    assert run_check(repo, FIX, files=[DE, EN])["digest"] != first
+    other, _ = change(repo, DE, "{nmae}", "{name}")
+    assert run_check(repo, other)["digest"] != first
+    # a change outside the hunks gives another digest
+    readme = repo / "src" / "locales" / "en.json"
+    readme.write_bytes(readme.read_bytes() + b"\n")
+    assert run_check(repo, FIX)["digest"] != first
+
+
+def test_check_accepts_git_headers_and_paths_without_prefixes(repo: Path) -> None:
+    plain = FIX.replace("--- a/", "--- ").replace("+++ b/", "+++ ")
+    assert run_check(repo, plain)["ok"] is True
+    git = (
+        f"diff --git a/{DE} b/{DE}\nindex 1a2b3c4..5d6e7f8 100644\n"
+        + FIX.split("--- a/src/locales/en.json")[0]
+    )
+    assert run_check(repo, git)["ok"] is True
+
+
+def test_a_created_file_passes(repo: Path) -> None:
+    diff = diff_of("src/locales/fr.json", None, '{\n  "greeting": "Bonjour"\n}\n')
+    result = run_check(repo, diff, entries="keep")
+    assert result["ok"] is True
+    assert result["per_file"] == [
+        {"file": "src/locales/fr.json", "added": 3, "removed": 0}
+    ]
+
+
+# check: each core rule fails on one mutation
+
+
+@pytest.mark.parametrize(
+    "diff",
+    [
+        "not a diff\n",
+        "",
+        f"--- a/{DE}\n@@ -1 +1 @@\n-a\n+b\n",
+        f"--- a/{DE}\n+++ b/{DE}\n@@ -1,2 +1,2 @@\n {{\n",
+        f"--- a/{DE}\n+++ b/{DE}\n@@ one @@\n",
+        f"--- a/{DE}\n+++ b/{DE}\n@@ -1 +1 @@\n*{{\n+{{\n",
+        f"--- a/{DE}\n+++ b/{DE}\n",
+        f'--- "a/{DE}"\n+++ "b/{DE}"\n@@ -1 +1 @@\n-{{\n+{{\n',
+        "--- a/src\\x.json\n+++ b/src\\x.json\n@@ -1 +1 @@\n-{\n+{\n",
+        "--- a/src/../x.json\n+++ b/src/../x.json\n@@ -1 +1 @@\n-{\n+{\n",
+        "--- /etc/x.json\n+++ /etc/x.json\n@@ -1 +1 @@\n-{\n+{\n",
+        "--- /dev/null\n+++ b/src/x.json\n@@ -0,0 +1 @@\n+{\n@@ -0,0 +2 @@\n+}\n",
+        f"--- a/{DE}\n+++ /dev/null\n@@ -1 +0,0 @@\n-{{\n",
+        f"--- a/{DE}\n+++ b/src/locales/fr.json\n@@ -1 +1 @@\n {{\n",
+        f"diff --git a/{DE} b/{DE}\nold mode 100644\nnew mode 100755\n",
+        f"diff --git a/{DE} b/x.json\nsimilarity index 100%\n"
+        f"rename from {DE}\nrename to x.json\n",
+        "Binary files a/logo.png and b/logo.png differ\n",
+        f"diff --git a/{DE} b/{DE}\ndeleted file mode 100644\n",
+    ],
+    ids=[
+        "text",
+        "empty",
+        "no-plus-line",
+        "short-hunk",
+        "bad-header",
+        "bad-line",
+        "no-hunk",
+        "quoted-path",
+        "backslash",
+        "dot-dot",
+        "absolute",
+        "created-in-two-hunks",
+        "deletion",
+        "rename",
+        "mode",
+        "git-rename",
+        "binary",
+        "git-deletion",
+    ],
+)
+def test_a_malformed_diff_or_a_change_beyond_text_fails_diff(
+    repo: Path, diff: str
+) -> None:
+    assert rules(run_check(repo, diff)) == ["diff"]
+
+
+def test_blank_lines_after_the_diff_are_ignored(repo: Path) -> None:
+    assert run_check(repo, FIX + "\n\n")["ok"] is True
+
+
+def test_a_diff_changing_the_final_newline_fails_diff(repo: Path) -> None:
+    head = f"--- a/{DE}\n+++ b/{DE}\n@@ -7 +7 @@\n"
+    marker = "\\ No newline at end of file\n"
+    for body in ("-}\n+}\n" + marker, "-}\n" + marker + "+}\n"):
+        assert rules(run_check(repo, head + body)) == ["diff"]
+    # unchanged on both sides, the marker is fine
+    (repo / DE).write_bytes((repo / DE).read_bytes()[:-1])
+    diff = head.replace("-7 +7", "-6,2 +6,2")
+    diff += '-  "greeting": "Hallo {nmae}"\n+  "greeting": "Hallo {name}"\n }\n'
+    assert run_check(repo, diff + marker)["ok"] is True
+
+
+def test_the_same_file_twice_and_overlapping_hunks_fail_diff(repo: Path) -> None:
+    one, _ = change(repo, DE, "{nmae}", "{name}")
+    assert rules(run_check(repo, one + one)) == ["diff"]
+    hunks = one.split("\n", 2)[2]
+    head = f"--- a/{DE}\n+++ b/{DE}\n"
+    assert rules(run_check(repo, head + hunks + hunks)) == ["diff"]
+
+
+@pytest.mark.parametrize(
+    "path, code",
+    [
+        (".env", "env-file"),
+        (".git/config", "inside-git"),
+    ],
+)
+def test_a_refused_path_fails_diff(repo: Path, path: str, code: str) -> None:
+    diff = diff_of(path, None, "X=1\n")
+    result = run_check(repo, diff, entries="keep")
+    assert failed(result) == [("diff", path, None)]
+    assert code in result["failures"][0]["detail"]
+
+
+def test_a_locale_file_named_through_a_symlink_gets_the_locale_rules(
+    repo: Path,
+) -> None:
+    (repo / "src" / "de-link.json").symlink_to(Path("locales") / "de.json")
+    diff, _ = change(repo, DE, "Hallo {nmae}", "Hallo du {name}")
+    diff = diff.replace(DE, "src/de-link.json")
+    assert rules(run_check(repo, diff)) == ["no-new-text"]
+
+
+def test_a_file_outside_files_fails_files(repo: Path) -> None:
+    result = run_check(repo, FIX, files=[DE, "./src/other.json"])
+    assert failed(result) == [("files", EN, None)]
+    assert run_check(repo, FIX, files=[EN, "./" + DE])["ok"] is True
+
+
+def test_a_hunk_that_does_not_match_fails_stale(repo: Path) -> None:
+    assert failed(run_check(repo, STALE)) == [("stale", DE, 6)]
+    past_end = FIX.replace("@@ -4,4 +4,4 @@", "@@ -6,4 +6,4 @@")
+    assert failed(run_check(repo, past_end)) == [("stale", DE, 6)]
+    insert_past_end = f"--- a/{APP}\n+++ b/{APP}\n@@ -9,0 +10 @@\n+x();\n"
+    assert failed(run_check(repo, insert_past_end)) == [("stale", APP, 4)]
+    insert_at_end = f"--- a/{APP}\n+++ b/{APP}\n@@ -3,0 +4 @@\n+x();\n"
+    assert run_check(repo, insert_at_end)["ok"] is True
+
+
+def test_a_created_file_that_exists_and_a_missing_file_fail_stale(
+    repo: Path,
+) -> None:
+    created = diff_of(DE, None, "{}\n")
+    assert failed(run_check(repo, created, entries="keep")) == [("stale", DE, None)]
+    missing = FIX.replace(DE, "src/locales/fr.json")
+    assert failed(run_check(repo, missing)) == [("stale", "src/locales/fr.json", None)]
+
+
+def test_a_file_that_is_not_utf8_fails_encoding(repo: Path) -> None:
+    path = repo / APP
+    path.write_bytes(path.read_bytes() + "// café\n".encode("latin-1"))
+    diff = (
+        f"--- a/{APP}\n+++ b/{APP}\n@@ -1 +1 @@\n"
+        '-import { render } from "./render.js";\n'
+        '+import { render, mount } from "./render.js";\n'
+    )
+    assert failed(run_check(repo, diff)) == [("encoding", APP, 4)]
+
+
+def test_a_file_with_mixed_line_endings_fails_encoding(repo: Path) -> None:
+    path = repo / APP
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n", 1))
+    diff = (
+        f"--- a/{APP}\n+++ b/{APP}\n@@ -3 +3 @@\n"
+        '-render(document.body, "shop");\n'
+        '+render(document.body, "shop", {});\n'
+    )
+    assert failed(run_check(repo, diff)) == [("encoding", APP, 2)]
+
+
+def test_a_replaced_line_losing_a_token_fails_lines(repo: Path) -> None:
+    lost, _ = change(repo, APP, '"shop");', '"store");')
+    assert failed(run_check(repo, lost)) == [("lines", APP, 3)]
+    removed, _ = change(repo, APP, '\nrender(document.body, "shop");', "")
+    assert failed(run_check(repo, removed)) == [("lines", APP, 3)]
+
+
+def test_lines_allows_a_name_an_argument_a_comma_and_added_lines(
+    repo: Path,
+) -> None:
+    named, _ = change(repo, APP, "{ render }", "{ render, mount }")
+    assert run_check(repo, named)["ok"] is True
+    argument, _ = change(repo, APP, '"shop")', '"shop", { strict: true })')
+    assert run_check(repo, argument)["ok"] is True
+    added, _ = change(repo, APP, "\n\n", '\nimport "./i18n.js";\n\n')
+    assert run_check(repo, added)["ok"] is True
+
+
+def test_a_locale_file_that_does_not_parse_after_fails_parses(repo: Path) -> None:
+    # a missing colon: newer Pythons put a trailing comma's error on the comma's
+    # line, not the next one, so the line `json` reports would depend on the version
+    broken, _ = change(repo, DE, '"title": "Ihr Warenkorb"', '"title" "Ihr Warenkorb"')
+    assert failed(run_check(repo, broken, entries="keep")) == [("parses", DE, 4)]
+    fr = {"path": "src/locales/fr.json", "format": "KEYVALUEJSON", "syntax": "icu"}
+    created = diff_of(fr["path"], None, '{\n  "a": \n}\n')
+    result = run_check(repo, created, entries="keep", locale_files=[fr])
+    assert failed(result) == [("parses", fr["path"], 3)]
+
+
+def test_an_existing_entry_changed_under_keep_fails_entries(repo: Path) -> None:
+    changed, _ = change(repo, DE, "Ihr Warenkorb", "Dein Warenkorb")
+    assert failed(run_check(repo, changed, entries="keep")) == [
+        ("entries", DE, 4),
+        ("entries", DE, 4),
+    ]
+
+
+def test_keep_changes_no_line_of_a_file_that_did_not_parse(repo: Path) -> None:
+    path = repo / DE
+    path.write_bytes(path.read_bytes().replace(b'Warenkorb"\n', b'Warenkorb",\n'))
+    word, _ = change(repo, DE, 'Ihr Warenkorb",\n', 'Dein Warenkorb"\n')
+    assert failed(run_check(repo, word, entries="keep")) == [("entries", DE, 4)]
+
+
+def test_keep_allows_an_added_entry_with_its_comma(repo: Path) -> None:
+    added, _ = change(
+        repo,
+        DE,
+        '  "greeting": "Hallo {nmae}"\n',
+        '  "greeting": "Hallo {nmae}",\n  "farewell": "Tschüss"\n',
+    )
+    assert run_check(repo, added, entries="keep")["ok"] is True
+
+
+def test_keep_checks_the_tokens_of_an_added_entry(repo: Path) -> None:
+    added, _ = change(
+        repo,
+        DE,
+        '  "greeting": "Hallo {nmae}"\n',
+        '  "greeting": "Hallo {nmae}",\n  "farewell": "Tschüss {name"\n',
+    )
+    assert rules(run_check(repo, added, entries="keep")) == ["placeholders"]
+
+
+def test_a_key_renamed_or_an_entry_added_under_fix_fails_entries(
+    repo: Path,
+) -> None:
+    renamed, _ = change(repo, DE, '"greeting"', '"greetings"')
+    assert failed(run_check(repo, renamed)) == [
+        ("entries", DE, 6),
+        ("entries", DE, 6),
+    ]
+    added, _ = change(repo, DE, '"Hallo {nmae}"\n', '"Hallo {nmae}",\n  "x": "y"\n')
+    assert failed(run_check(repo, added)) == [("entries", DE, 7)]
+
+
+def test_fix_keeps_plural_categories_but_may_correct_a_mistyped_one(
+    repo: Path,
+) -> None:
+    rails = "src/locales/en.yml"
+    write(
+        repo / rails,
+        "en:\n  items:\n    one: '%{count} item'\n    othr: '%{count} items'\n",
+    )
+    yml = [{"path": rails, "format": "YML", "syntax": "rails"}]
+    typo, _ = change(repo, rails, "othr:", "other:")
+    assert run_check(repo, typo, locale_files=yml)["ok"] is True
+    dropped, _ = change(repo, rails, "    one: '%{count} item'\n", "")
+    # the lone `othr` is no plural: `items` is gone and `items.othr` is added
+    assert failed(run_check(repo, dropped, locale_files=yml)) == [
+        ("entries", rails, 2),
+        ("entries", rails, 3),
+    ]
+    renamed, _ = change(repo, rails, "one:", "few:")
+    assert rules(run_check(repo, renamed, locale_files=yml)) == ["entries"]
+
+
+def test_plural_texts_are_compared_by_category(repo: Path) -> None:
+    rails = "src/locales/en.yml"
+    write(
+        repo / rails,
+        "en:\n  items:\n    one: '%{count} item'\n"
+        "    othr: '%{count} itms'\n    other: '%{count} items'\n",
+    )
+    yml = [{"path": rails, "format": "YML", "syntax": "rails"}]
+    # removing a plural form deletes its text, even under a mistyped name
+    dropped, _ = change(repo, rails, "    othr: '%{count} itms'\n", "")
+    assert failed(run_check(repo, dropped, locale_files=yml)) == [("entries", rails, 2)]
+    renamed, _ = change(repo, rails, "othr: '%{count} itms'", "few: '%{count} things'")
+    assert rules(run_check(repo, renamed, locale_files=yml)) == ["no-new-text"]
+    # the same texts in another order: each category's text changes
+    swapped, _ = change(
+        repo,
+        rails,
+        "    one: '%{count} item'\n    othr: '%{count} itms'\n"
+        "    other: '%{count} items'\n",
+        "    other: '%{count} item'\n    othr: '%{count} itms'\n"
+        "    one: '%{count} items'\n",
+    )
+    assert rules(run_check(repo, swapped, locale_files=yml)) == ["no-new-text"]
+    kept = run_check(repo, swapped, locale_files=yml, entries="keep")
+    # the entry's texts change (line 2), besides the two edited lines
+    assert failed(kept) == [
+        ("entries", rails, 2),
+        ("entries", rails, 3),
+        ("entries", rails, 5),
+    ]
+
+
+def test_a_word_changed_in_a_fix_fails_no_new_text(repo: Path) -> None:
+    word, _ = change(repo, DE, "Hallo {nmae}", "Servus {name}")
+    assert failed(run_check(repo, word)) == [("no-new-text", DE, 6)]
+    form, _ = change(repo, EN, "othr {# items}", "other {# items} few {# items}")
+    assert rules(run_check(repo, form)) == ["no-new-text"]
+
+
+def test_a_space_change_passes_no_new_text(repo: Path) -> None:
+    # FIX changes a token and a category name
+    spaced, _ = change(repo, DE, "Hallo {nmae}", "Hallo  {name}")
+    assert run_check(repo, spaced)["ok"] is True
+
+
+def test_a_failure_holds_its_rule_file_line_and_detail_only(repo: Path) -> None:
+    word, _ = change(repo, DE, "Hallo {nmae}", "Servus {name}")
+    [failure] = run_check(repo, word)["failures"]
+    assert list(failure) == ["rule", "file", "line", "detail"]
+
+
+def test_joining_or_splitting_a_word_in_a_fix_fails_no_new_text(repo: Path) -> None:
+    joined, _ = change(repo, DE, "Ihr Warenkorb", "IhrWarenkorb")
+    assert failed(run_check(repo, joined)) == [("no-new-text", DE, 4)]
+    split, _ = change(repo, DE, "Warenkorb", "Waren korb")
+    assert failed(run_check(repo, split)) == [("no-new-text", DE, 4)]
+
+
+def test_an_escape_compares_as_the_character_it_stands_for(repo: Path) -> None:
+    path = repo / DE
+    # the trailing comma keeps the file from parsing, so its lines compare
+    path.write_bytes(
+        path.read_bytes().replace(b'"Ihr Warenkorb"\n', b'"Ihr \\u0041 &#66;",\n')
+    )
+    other, _ = change(repo, DE, '\\u0041 &#66;",\n', '\\u0042 &#66;"\n')
+    assert failed(run_check(repo, other)) == [("no-new-text", DE, 4)]
+    entity, _ = change(repo, DE, '\\u0041 &#66;",\n', '\\u0041 &#67;"\n')
+    assert failed(run_check(repo, entity)) == [("no-new-text", DE, 4)]
+    decoded, _ = change(repo, DE, '\\u0041 &#66;",\n', 'A B"\n')
+    assert run_check(repo, decoded)["ok"] is True
+    unspaced, _ = change(
+        repo, DE, '"title": "Ihr \\u0041 &#66;",\n', '"title":"Ihr A B"\n'
+    )
+    assert run_check(repo, unspaced)["ok"] is True
+
+
+def test_no_new_text_compares_changed_lines_of_a_file_that_did_not_parse(
+    repo: Path,
+) -> None:
+    path = repo / DE
+    path.write_bytes(path.read_bytes().replace(b'Warenkorb"\n', b'Warenkorb",\n'))
+    comma, _ = change(repo, DE, 'Warenkorb",\n', 'Warenkorb"\n')
+    assert run_check(repo, comma)["ok"] is True
+    word, _ = change(repo, DE, 'Ihr Warenkorb",\n', 'Dein Warenkorb"\n')
+    assert failed(run_check(repo, word)) == [("no-new-text", DE, 4)]
+
+
+def test_a_fix_leaving_a_malformed_token_fails_placeholders(repo: Path) -> None:
+    traded, _ = change(repo, DE, "{nmae}", "{name}}")
+    assert failed(run_check(repo, traded)) == [("placeholders", DE, 6)]
+    po = "locale/de.po"
+    (repo / "locale").mkdir()
+    write(repo / po, '#, c-format\nmsgid "%d file"\nmsgstr "%d Datei"\n')
+    po_files = [{"path": po, "format": "PO", "syntax": "generic"}]
+    printf, _ = change(repo, po, 'msgstr "%d Datei"', 'msgstr "%1$ Datei"')
+    assert failed(run_check(repo, printf, locale_files=po_files)) == [
+        ("placeholders", po, 2)
+    ]
+
+
+def test_failures_come_in_rule_order(repo: Path) -> None:
+    lost, _ = change(repo, APP, '"shop");', '"store");')
+    diff = STALE + lost
+    assert rules(run_check(repo, diff, files=[DE])) == ["files", "stale", "lines"]
+
+
+# check: bytes outside the hunks
+
+
+def test_crlf_bom_and_non_ascii_files_keep_their_bytes(repo: Path) -> None:
+    text = '{\n  "a": "Grüße {nmae} 😀",\n  "b": "€"\n}'
+    data = b"\xef\xbb\xbf" + text.replace("\n", "\r\n").encode("utf-8")
+    (repo / DE).write_bytes(data)
+    # the diff is written without the file's own line ending
+    diff = diff_of(DE, text, text.replace("{nmae}", "{name}"))
+    result = run_check(repo, diff)
+    assert result["ok"] is True, result
+    after = data.replace(b"{nmae}", b"{name}")
+    (repo / DE).write_bytes(after)
+    assert run_verify(repo, diff, result["digest"]) == {"ok": True}
+
+
+def test_a_diff_holding_the_files_bom_on_line_1_passes(repo: Path) -> None:
+    # `git diff` shows a BOM as part of line 1
+    text = '\ufeff{\n  "a": "Hallo {nmae}"\n}\n'
+    write(repo / DE, text)
+    diff = diff_of(DE, text, text.replace("{nmae}", "{name}"))
+    result = run_check(repo, diff)
+    assert result["ok"] is True, result
+    write(repo / DE, text.replace("{nmae}", "{name}"))
+    assert run_verify(repo, diff, result["digest"]) == {"ok": True}
+
+
+# verify
+
+
+def test_verify_finds_an_extra_edit_inside_a_hunk(repo: Path) -> None:
+    diff, after = change(repo, DE, "{nmae}", "{name}")
+    digest = run_check(repo, diff)["digest"]
+    (repo / DE).write_bytes(after.replace(b"Warenkorb", b"Warenkorb!"))
+    assert failed(run_verify(repo, diff, digest)) == [("applied", DE, 4)]
+
+
+def test_verify_finds_an_extra_edit_outside_the_hunks(repo: Path) -> None:
+    diff, after = change(repo, DE, "{nmae}", "{name}")
+    digest = run_check(repo, diff)["digest"]
+    (repo / DE).write_bytes(after.replace(b'"cart": {', b'"cart":  {'))
+    assert failed(run_verify(repo, diff, digest)) == [("applied", None, None)]
+
+
+def test_verify_finds_a_created_file_with_an_extra_line(repo: Path) -> None:
+    path = "src/locales/fr.json"
+    text = '{\n  "greeting": "Bonjour"\n}\n'
+    diff = diff_of(path, None, text)
+    digest = run_check(repo, diff, entries="keep")["digest"]
+    write(repo / path, text)
+    assert run_verify(repo, diff, digest, entries="keep") == {"ok": True}
+    write(repo / path, text + "\n")
+    assert failed(run_verify(repo, diff, digest, entries="keep")) == [
+        ("applied", path, 4)
+    ]
+    (repo / path).unlink()
+    assert failed(run_verify(repo, diff, digest, entries="keep")) == [
+        ("applied", path, None)
+    ]
+
+
+def test_verify_finds_a_changed_line_ending_bom_or_final_newline(
+    repo: Path,
+) -> None:
+    diff, after = change(repo, DE, "{nmae}", "{name}")
+    digest = run_check(repo, diff)["digest"]
+    for edited in (
+        after.replace(b"{\n", b"{\r\n", 1),
+        b"\xef\xbb\xbf" + after,
+        after[:-1],
+    ):
+        (repo / DE).write_bytes(edited)
+        assert rules(run_verify(repo, diff, digest)) == ["applied"]
+
+
+def test_check_again_gives_the_first_digest_before_the_edit_and_after_an_undo(
+    repo: Path,
+) -> None:
+    diff, after = change(repo, DE, "{nmae}", "{name}")
+    before = (repo / DE).read_bytes()
+    digest = run_check(repo, diff)["digest"]
+    assert run_check(repo, diff)["digest"] == digest
+    (repo / DE).write_bytes(after)
+    assert run_verify(repo, diff, digest) == {"ok": True}
+    # the undo: the hunks reversed
+    (repo / DE).write_bytes(before)
+    assert run_check(repo, diff)["digest"] == digest
+
+
+def test_verify_passes_only_after_the_edit_and_with_its_digest(repo: Path) -> None:
+    digest = run_check(repo, FIX)["digest"]
+    assert failed(run_verify(repo, FIX, digest)) == [
+        ("applied", DE, 6),
+        ("applied", EN, 3),
+    ]
+    for path in (DE, EN):
+        data = (repo / path).read_bytes()
+        data = data.replace(b"{nmae}", b"{name}").replace(b"othr", b"other")
+        (repo / path).write_bytes(data)
+    assert run_verify(repo, FIX, digest) == {"ok": True}
+    assert failed(run_verify(repo, FIX, "0" * 16)) == [("applied", None, None)]
+
+
+# the request
+
+
+@pytest.mark.parametrize(
+    "raw, field",
+    [
+        ([], "request"),
+        ({"diff": 3}, "diff"),
+        ({"diff": "x", "files": [3]}, "files"),
+        ({"diff": "x", "entries": "all"}, "entries"),
+        (
+            {"diff": "x", "locale_files": [{"path": DE, "format": "CSV"}]},
+            "locale_files",
+        ),
+        (
+            {
+                "diff": "x",
+                "locale_files": [{"path": DE, "format": "PO", "syntax": "perl"}],
+            },
+            "locale_files",
+        ),
+        (
+            {"diff": "x", "locale_files": [{"path": DE, "format": ["PO"]}]},
+            "locale_files",
+        ),
+        ({"diff": "+a\ud800"}, "diff"),
+        ({"diff": "x", "items": []}, "items"),
+    ],
+)
+def test_a_bad_request_names_its_field(raw: Any, field: str) -> None:
+    with pytest.raises(BadRequest) as caught:
+        parse_request(raw)
+    assert caught.value.field == field
+
+
+def test_the_request_defaults() -> None:
+    parsed = parse_request({"diff": "x"})
+    assert (parsed.files, parsed.locale_files, parsed.entries) == (None, {}, "keep")
+
+
+# the command
+
+
+def test_check_and_verify_as_commands_never_write(repo: Path) -> None:
+    before = snapshot(repo)
+    proc = run(repo, ["check"], request(FIX))
+    assert proc.returncode == 0, proc.stdout
+    digest = json.loads(proc.stdout)["digest"]
+    assert snapshot(repo) == before
+    proc = run(repo, ["check"], request(STALE))
+    assert proc.returncode == 1
+    result = json.loads(proc.stdout)
+    assert result["ok"] is False and isinstance(result["error"], str)
+    proc = run(repo, ["verify", "--digest", digest], request(FIX))
+    assert proc.returncode == 1 and json.loads(proc.stdout)["ok"] is False
+    assert snapshot(repo) == before
+    for path in (DE, EN):
+        data = (repo / path).read_bytes()
+        data = data.replace(b"{nmae}", b"{name}").replace(b"othr", b"other")
+        (repo / path).write_bytes(data)
+    proc = run(repo, ["verify", "--digest", digest], request(FIX))
+    assert (proc.returncode, json.loads(proc.stdout)) == (0, {"ok": True})
+
+
+def test_a_bad_request_is_an_error_naming_the_field(repo: Path) -> None:
+    proc = run(repo, ["check"], {"diff": FIX, "entries": "all"})
+    assert proc.returncode == 1
+    assert json.loads(proc.stdout) == {"error": "bad input", "field": "entries"}
+
+
+def test_the_request_is_read_as_utf8_whatever_the_console_encoding(
+    repo: Path,
+) -> None:
+    diff, _ = change(repo, DE, "Hallo {nmae}", "Hallo {name}")
+    proc = subprocess.run(
+        [sys.executable, "-B", str(SCRIPT), "check"],
+        input=json.dumps(request(diff), ensure_ascii=False).encode("utf-8"),
+        cwd=str(repo),
+        capture_output=True,
+        check=False,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+    )
+    assert proc.returncode == 0, proc.stdout
+
+
+def test_a_thousand_failures_stay_within_4_kb(repo: Path) -> None:
+    long = "".join(f"line_{n} = {n}\n" for n in range(1000))
+    write(repo / "src" / "long.py", long)
+    diff = diff_of("src/long.py", long, "")
+    result = run_check(repo, diff)
+    assert len(json.dumps(result, separators=(",", ":"), ensure_ascii=False)) <= 4096
+    assert len(result["failures"]) == 20
+    assert result["failures_more"] == 980
+
+
+def test_no_failure_detail_holds_a_line_of_text(repo: Path) -> None:
+    marker = "Zebrafink"
+    write(
+        repo / APP,
+        f'import {{ render }} from "./{marker}.js";\nrender("{marker}");\n',
+    )
+    write(repo / DE, '{\n  "a": "' + marker + ' {nmae}",\n  "b": "' + marker + '"\n}\n')
+    diffs = [
+        (change(repo, APP, f'"./{marker}.js"', '"./other.js"')[0], {}),
+        (change(repo, APP, f'\nrender("{marker}");', "")[0], {}),
+        (change(repo, DE, f"{marker} {{nmae}}", "Ente {name}")[0], {}),
+        (change(repo, DE, '"b"', '"c"')[0], {}),
+        (change(repo, DE, f'"{marker}"\n', f'"{marker}",\n')[0], {}),
+        (change(repo, DE, f'"{marker}"', f'"{marker}!"')[0], {"entries": "keep"}),
+        (change(repo, DE, "{nmae}", "{name")[0], {}),
+        (STALE.replace("Hallo {nmea}", f"{marker} {{nmae}}"), {}),
+    ]
+    details: List[str] = []
+    for diff, options in diffs:
+        result = run_check(repo, diff, **options)
+        details += [f["detail"] for f in result["failures"]]
+    assert len(details) >= len(diffs)
+    assert not [d for d in details if marker in d or "nmae" in d or "Ente" in d]

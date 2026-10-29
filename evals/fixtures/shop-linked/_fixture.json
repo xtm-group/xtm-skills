@@ -1,0 +1,9 @@
+{
+  "note": [
+    "The React app with react-intl already linked to Transifex, for a developer who pushes and pulls.",
+    "Valid locale files: src/locales/en.json (8 keys, ICU plural cart.items, greeting with {name}), fr.json and de.json; every plural has the language's full Transifex set (fr one, many, other; de one, other).",
+    ".tx/config links o:eval-org:p:web-app:r:en-json, file_filter src/locales/<lang>.json, type KEYVALUEJSON.",
+    "Stub shop-linked: web-app (en to de, fr), resource en-json with the 8 strings; fr all translated, app.title and greeting reviewed; de 6 of 8 (checkout.title and checkout.submit untranslated, the local de.json holds their source text).",
+    "fr checkout.title was translated in Transifex at 2026-01-01T01:00:00Z, after the local file, which still has the source text at src/locales/fr.json:8."
+  ]
+}

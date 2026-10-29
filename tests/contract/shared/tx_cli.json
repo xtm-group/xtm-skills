@@ -1,0 +1,10 @@
+[
+  {"args": ["detect", "--repo", "evals/fixtures/empty"], "expect": "ok"},
+  {"args": ["outcome", "--exit", "1", "--log", "tests/fixtures/tx_cli/not-made-by-detect.log"], "expect": "error"},
+  {"args": ["outcome", "--exit", "1", "--log", "tests/fixtures/tx_cli/missing.log"], "expect": "error"},
+  {"args": ["outcome", "--exit", "x", "--log", "tests/fixtures/tx_cli/not-made-by-detect.log"], "expect": "error"},
+  {"args": ["outcome", "--exit", "1"], "expect": "error"},
+  {"args": ["detect", "--bogus"], "expect": "error"},
+  {"args": ["bogus"], "expect": "error"},
+  {"args": [], "expect": "error"}
+]

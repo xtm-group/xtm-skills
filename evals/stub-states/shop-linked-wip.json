@@ -1,0 +1,183 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": true,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "user": {
+    "username": "eval-user"
+  },
+  "organizations": [
+    {
+      "slug": "eval-org",
+      "name": "Eval Org",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "web-app",
+          "name": "Web App",
+          "access": true,
+          "source_language": "en",
+          "type": "file_based",
+          "private": true,
+          "languages": [
+            "de",
+            "fr"
+          ],
+          "resources": [
+            {
+              "slug": "en-json",
+              "name": "en.json",
+              "i18n_format": "KEYVALUEJSON",
+              "updated": "2025-12-31T00:00:00Z",
+              "strings": [
+                {
+                  "key": "app.title",
+                  "source": "Web Shop",
+                  "updated": "2025-12-31T00:00:00Z",
+                  "translations": {
+                    "fr": {
+                      "text": "Boutique en ligne",
+                      "reviewed": true,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    },
+                    "de": {
+                      "text": "Webshop",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    }
+                  }
+                },
+                {
+                  "key": "nav.home",
+                  "source": "Home page",
+                  "updated": "2026-01-01T03:00:00Z",
+                  "translations": {
+                    "fr": {
+                      "text": "Accueil",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    },
+                    "de": {
+                      "text": "Startseite",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    }
+                  },
+                  "source_edited": true
+                },
+                {
+                  "key": "nav.cart",
+                  "source": "Cart",
+                  "updated": "2025-12-31T00:00:00Z",
+                  "translations": {
+                    "fr": {
+                      "text": "Panier",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    },
+                    "de": {
+                      "text": "Warenkorb",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    }
+                  }
+                },
+                {
+                  "key": "greeting",
+                  "source": "Hello, {name}!",
+                  "updated": "2025-12-31T00:00:00Z",
+                  "translations": {
+                    "fr": {
+                      "text": "Bonjour, {name} !",
+                      "reviewed": true,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    },
+                    "de": {
+                      "text": "Hallo, {name}!",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    }
+                  }
+                },
+                {
+                  "key": "cart.items",
+                  "source": "{count, plural, one {# item} other {# items}}",
+                  "updated": "2025-12-31T00:00:00Z",
+                  "translations": {
+                    "fr": {
+                      "text": "{count, plural, one {# article} many {# d'articles} other {# articles}}",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    },
+                    "de": {
+                      "text": "{count, plural, one {# Artikel} other {# Artikel}}",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    }
+                  }
+                },
+                {
+                  "key": "cart.empty",
+                  "source": "Your cart is empty.",
+                  "updated": "2025-12-31T00:00:00Z",
+                  "translations": {
+                    "fr": {
+                      "text": "Votre panier est vide.",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    },
+                    "de": {
+                      "text": "Ihr Warenkorb ist leer.",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    }
+                  }
+                },
+                {
+                  "key": "checkout.title",
+                  "source": "Checkout",
+                  "updated": "2025-12-31T00:00:00Z",
+                  "translations": {
+                    "fr": {
+                      "text": "Paiement",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2026-01-01T01:00:00Z"
+                    }
+                  }
+                },
+                {
+                  "key": "checkout.submit",
+                  "source": "Place order",
+                  "updated": "2025-12-31T00:00:00Z",
+                  "translations": {
+                    "fr": {
+                      "text": "Passer la commande",
+                      "reviewed": false,
+                      "proofread": false,
+                      "updated": "2025-12-31T00:00:00Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

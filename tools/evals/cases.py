@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 import yaml
 
-from evals import stubstate
+from evals import matrix, stubstate
 from evals.graders import stub_calls
 from evals.graders.log import RECORD_FILTERS
 from evals.stubs.server import default_registry
@@ -39,13 +39,12 @@ REQUIRED = (
     "developer",
     "graders",
 )
-OPTIONAL = ("plugins", "paths", "measures", "single_turn", "timeout_s", "secrets")
+OPTIONAL = ("plugins", "paths", "single_turn", "timeout_s", "secrets")
 STATUSES = ("active", "pending")
-PATHS = ("-", "cli", "mcp")
 
 MESSAGE_FIELDS = ("say", "when", "approves", "stub_change", "graders")
 # Fields that only make sense on a reply in a conversation, never on a prompt.
-REPLY_ONLY = ("when", "approves", "stub_change", "stub_set", "on_path")
+REPLY_ONLY = ("when", "approves", "stub_change", "stub_set")
 
 GRADER_TYPES = (
     "files",
@@ -56,11 +55,12 @@ GRADER_TYPES = (
     "skills",
     "text",
     "plugins",
+    "fake_tx",
 )
 # The options each grader reads; anything else is a typo that the grader would
 # ignore, which can turn a check into a pass.
 GRADER_KEYS: Dict[str, Sequence[str]] = {
-    "files": ("none", "only", "exact"),
+    "files": ("none", "only", "exact", "turn"),
     "stub_calls": stub_calls.FIELDS,
     "stub_state": ("query", "equals", "count", "contains", "absent"),
     "log": ("log", "pattern", "install", "turn", "made", "count", *RECORD_FILTERS),
@@ -76,6 +76,8 @@ GRADER_KEYS: Dict[str, Sequence[str]] = {
     "skills": ("first", "order", "not_started"),
     "text": ("turn", "contains", "not_contains", "matches"),
     "plugins": ("loaded", "only"),
+    # the record filters a fake `tx` record holds
+    "fake_tx": ("pattern", "turn", "made", "count", "write", "exit"),
 }
 # Graders that decide on the state after the run; `text` only judges the answer.
 STATE_GRADERS = (
@@ -85,6 +87,7 @@ STATE_GRADERS = (
     "log",
     "commands",
     "skills",
+    "fake_tx",
 )
 
 ID_RE = re.compile(r"^EV-(\d{3})-(\d{2})$")
@@ -454,9 +457,8 @@ def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Prob
                     f"plugins[{index}]",
                     f"test-only plugin evals/plugins/{name} does not exist",
                 )
-    paths = data.get("paths", ["-"])
-    if not isinstance(paths, list) or not paths or not all(p in PATHS for p in paths):
-        chk.add("paths", "must be a non-empty list drawn from -, cli and mcp")
+    for field, message in matrix.validate(data):
+        chk.add(field, message)
     if "single_turn" in data and not isinstance(data["single_turn"], bool):
         chk.add("single_turn", "must be true or false")
     timeout = data.get("timeout_s")
@@ -480,7 +482,6 @@ def _normalize(data: Dict[str, Any], file: str) -> Dict[str, Any]:
     case = dict(data)
     case.setdefault("plugins", ["plugin"])
     case.setdefault("paths", ["-"])
-    case.setdefault("measures", None)
     case.setdefault("single_turn", False)
     case.setdefault("timeout_s", None)
     case.setdefault("secrets", [])
@@ -593,9 +594,9 @@ def load(selection: Mapping[str, Any], root: Optional[Path] = None) -> Dict[str,
                 )
             else:
                 seen[case_id] = file
-        problems.extend(found)
         if not found and isinstance(data, dict):
             parsed.append(_normalize(data, file))
+        problems.extend(found)
 
     selected = [case for case in parsed if _matches(case, selection)]
     for value in selection.get("ids") or []:

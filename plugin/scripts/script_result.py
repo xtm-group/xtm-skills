@@ -3,7 +3,8 @@
 Every entry-point script prints one JSON line on stdout and nothing else.
 `ok` prints a result and exits 0, `fail` prints `{"error": ...}` and exits 1,
 `run` wraps a script's main function so an uncaught exception becomes `fail`
-(unless a result was already printed). Standard library only; no network access.
+(unless a result was already printed), and `parse_options` reads `--name value`
+arguments. Standard library only; no network access.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import os
 import sys
 import tempfile
 import traceback
-from typing import Any, Callable, Dict, NoReturn, Optional
+from typing import Any, Callable, Dict, List, NoReturn, Optional, Tuple
 
 MAX_BYTES = 4096
 _printed = False
@@ -79,6 +80,18 @@ def fail(message: str, **details: Any) -> NoReturn:
         payload = {"error": message, "file": path, "bytes": size}
     _print(payload)
     _exit(1)
+
+
+def parse_options(args: List[str], names: Tuple[str, ...]) -> Dict[str, str]:
+    """Parse `--name value` pairs; any other word, or a repeated name, is `fail("usage")`."""
+    if len(args) % 2:
+        fail("usage")
+    found: Dict[str, str] = {}
+    for option, value in zip(args[::2], args[1::2]):
+        if option not in names or option in found:
+            fail("usage", option=option[:40])
+        found[option] = value
+    return found
 
 
 def run(main: Callable[[], Any]) -> None:

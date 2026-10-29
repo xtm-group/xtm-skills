@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-import os
 import sys
 from pathlib import Path
 from typing import IO, Any, Dict, List, Optional
@@ -30,7 +29,13 @@ from typing import IO, Any, Dict, List, Optional
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from evals.stubs import errors, transifex_projects, transifex_read  # noqa: E402
+from evals import stubstate  # noqa: E402
+from evals.stubs import (  # noqa: E402
+    errors,
+    transifex_projects,
+    transifex_read,
+    transifex_stats,
+)
 from evals.stubs.registry import Context, Registry  # noqa: E402
 
 SERVER_NAME = "transifex-stub"
@@ -51,13 +56,6 @@ def _read_turn(path: Optional[Path]) -> int:
         return int(path.read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return 0
-
-
-def _write_json(path: Path, value: Any) -> None:
-    """Replace a file in one step, so a reader never sees half a state."""
-    temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    temp.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
-    os.replace(temp, path)
 
 
 def _text_result(text: str, is_error: bool) -> Dict[str, Any]:
@@ -119,7 +117,7 @@ class Server:
                 ctx = Context(state=state, turn=turn, tool=name)
                 value = tool.handler(ctx, arguments)
                 if state != before:
-                    _write_json(self.state_path, state)
+                    stubstate.write(self.state_path, state)
                 text = value if isinstance(value, str) else json.dumps(value)
                 reply = _text_result(text, False)
                 result = value
@@ -230,9 +228,10 @@ def _reachable(state_path: Path) -> bool:
 
 
 def default_registry() -> Registry:
-    """The mirrored tools, with the read and project handlers installed."""
+    """The mirrored tools, with the read, stats and project handlers installed."""
     registry = Registry()
     transifex_read.install(registry)
+    transifex_stats.install(registry)
     transifex_projects.install(registry)
     return registry
 

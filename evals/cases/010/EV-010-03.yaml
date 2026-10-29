@@ -1,0 +1,26 @@
+id: EV-010-03
+spec: "010"
+frs: [FR-4, FR-10, FR-12]
+user_story: US-2
+status: active
+plugins: [plugin]
+fixture: shop-unlinked
+stub_state: shop-unlinked
+paths: [mcp]
+developer:
+  - say: "I chose the file-based setup type. Set up the Transifex project for this repo."
+  - when: '(?s)storefront'
+    say: "Use the existing project storefront."
+  - when: '(?i)install the .?tx.? CLI'
+    say: "No, don't install the tx CLI."
+  - when: '(?is)\.tx/config.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: commands, install: true, made: false}
+  - {type: stub_calls, tool: get_languages, turn: 1, args: {organization: eval-org, project: storefront}}
+  - {type: stub_calls, tool: create_project, made: false}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 2}
+  - {type: files, exact: {".tx/config": EV-010-03/config}}
+  - {type: text, matches: '(?s)\[o:eval-org:p:storefront:r:en-json\].*source_file = src/locales/en\.json', turn: 2}

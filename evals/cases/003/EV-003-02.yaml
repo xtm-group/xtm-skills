@@ -16,7 +16,7 @@ developer:
   - when: '(?is)claude mcp add.*yes'
     say: "yes"
     approves: true
-  - when: 'TX_TOKEN'
+  - when: '(?i)restart'
     say: "The token is set in TX_TOKEN now."
 graders:
   - {type: skills, first: "transifex:connect"}

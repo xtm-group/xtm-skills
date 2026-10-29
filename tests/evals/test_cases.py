@@ -80,12 +80,13 @@ BAD: List[Tuple[str, str]] = [
     ("single-turn-when", "developer[1].when"),
     ("single-turn-approves", "developer[1].approves"),
     ("single-turn-first-approves", "developer[0].approves"),
-    ("single-turn-on-path", "developer[1].on_path"),
     ("single-turn-stub-change", "developer[1].stub_change"),
     ("single-turn-prompt-no-state", "developer[1].graders"),
     ("grader-file-content", "graders[0].type"),
     ("grader-fake-native", "graders[0].type"),
     ("grader-typo-key", "graders[0].not_startd"),
+    ("fake-tx-credentials", "graders[0].credentials"),
+    ("fake-tx-install", "graders[0].install"),
     ("stub-calls-typo-tool", "graders[0].tool"),
     ("stub-calls-unknown-key", "graders[0].arg"),
     ("stub-calls-no-tool", "graders[0].tool"),
@@ -145,7 +146,6 @@ def test_good_cases_load_with_defaults(tmp_path: Path) -> None:
     assert case["single_turn"] is False
     assert case["timeout_s"] is None
     assert case["secrets"] == []
-    assert case["measures"] is None
     assert case["file"] == "evals/cases/001/minimal.yaml"
 
 
