@@ -5,7 +5,8 @@ line numbers the same for `\\n` and `\\r\\n` endings. `read_and_parse` decodes a
 parses in one step. `guard_path` resolves a repo-relative path, reads no file,
 and refuses paths that leave the repo. `walk` lists the files under a folder,
 skipping `SKIP_FOLDERS`. `find_program` walks PATH for a program outside the
-repo, and `inside` tells whether a resolved path is under a folder.
+repo, `is_program` tells whether a path is one, `real` resolves a path, and
+`inside` tells whether a resolved path is under a folder.
 Standard library only; no network access.
 """
 
@@ -239,12 +240,17 @@ def inside(path: str, folder: str) -> bool:
         return False
 
 
-def _real(path: str) -> Optional[str]:
+def real(path: str) -> Optional[str]:
     """`os.path.realpath(path)`, or None when the path cannot be resolved."""
     try:
         return os.path.realpath(path)
     except OSError:  # includes a current folder that no longer exists
         return None
+
+
+def is_program(path: str) -> bool:
+    """Whether `path` is a file this process may run."""
+    return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
 def find_program(names: List[str], repo: str, path_env: str) -> Optional[str]:
@@ -258,28 +264,28 @@ def find_program(names: List[str], repo: str, path_env: str) -> Optional[str]:
     inside the repo is skipped too, so a symlink into the repo is no way in.
     Unlike `shutil.which` on Windows, the current folder is never searched.
     """
-    root = _real(repo)
+    root = real(repo)
     if root is None:
         return None
     try:
-        cwd = _real(os.getcwd())
+        cwd = real(os.getcwd())
     except OSError:
         cwd = None
     here = None if cwd is None else os.path.normcase(cwd)
     for entry in path_env.split(os.pathsep):
         if not entry or not os.path.isabs(entry):
             continue
-        resolved = _real(entry)
+        resolved = real(entry)
         if resolved is None or inside(resolved, root):
             continue
         if here is not None and os.path.normcase(resolved) == here:
             continue
         for name in names:
             candidate = os.path.join(entry, name)
-            if not (os.path.isfile(candidate) and os.access(candidate, os.X_OK)):
+            if not is_program(candidate):
                 continue
-            real = _real(candidate)
-            if real is not None and not inside(real, root):
+            target = real(candidate)
+            if target is not None and not inside(target, root):
                 return candidate
     return None
 
@@ -377,10 +383,10 @@ def guard_path(
     # Last check: what the operating system resolves, such as a junction or a
     # short name, must still be under the repo and outside `.git`.
     try:
-        real = os.path.realpath(root / relative)
+        resolved = os.path.realpath(root / relative)
     except (OSError, RuntimeError):
         raise PathRefused("outside-repo", "path is outside the repo") from None
-    real_parts = _parts_under(str(root), real)
+    real_parts = _parts_under(str(root), resolved)
     if real_parts is None:
         raise PathRefused("outside-repo", "path is outside the repo")
     if any(is_git(part) for part in real_parts):

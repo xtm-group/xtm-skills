@@ -169,6 +169,50 @@ def test_an_empty_override_names_no_language(tmp_path: Path) -> None:
     assert _files(group) == {"l/en.json": "en", "l/fr.json": "de"}
 
 
+def test_a_file_filter_with_no_lang_keeps_the_file_it_names(tmp_path: Path) -> None:
+    # no built-in glob takes that file as a group of its own
+    config = (
+        "[o:eval-org:p:w:r:a]\nfile_filter = locale/fr.json\n"
+        "source_file = locale/en.json\nsource_lang = en\ntype = KEYVALUEJSON\n"
+    )
+    _tree(
+        tmp_path,
+        {
+            ".tx/config": config,
+            "locale/en.json": '{"a": "x"}',
+            "locale/fr.json": '{"a": "y"}',
+        },
+    )
+    result = inventory.collect(tmp_path, tx_configs=[".tx/config"])
+    (group,) = result["groups"]
+    assert group["source"]["path"] == "locale/en.json"
+    assert group["source_language"]["status"] == "declared"
+    assert group["unmatched"] == [{"path": "locale/fr.json", "reason": "no-language"}]
+    assert [e["error"] for e in result["errors"]] == ["no-lang"]
+
+
+def test_a_file_filter_with_no_lang_never_displaces_the_source(tmp_path: Path) -> None:
+    config = (
+        "[o:eval-org:p:w:r:a]\nfile_filter = l/messages.xlf\n"
+        "source_file = l/source.xlf\ntype = XLIFF\n"
+        "[o:eval-org:p:w:r:b]\nfile_filter = other/fr.json\nsource_file = other/en.json\n"
+    )
+    _tree(
+        tmp_path,
+        {
+            ".tx/config": config,
+            "l/source.xlf": _xliff(),
+            "l/messages.xlf": _xliff(),
+            "other/en.json": "{}",
+        },
+    )
+    first, second = inventory.collect(tmp_path, tx_configs=[".tx/config"])["groups"]
+    assert first["source"]["path"] == "l/source.xlf"
+    assert first["unmatched"] == [{"path": "l/messages.xlf", "reason": "no-language"}]
+    # a path `tx add` refuses is never a declared file
+    assert second["missing"] == []
+
+
 def test_a_gitapp_config_gives_one_group_per_source_file(tmp_path: Path) -> None:
     config = (
         "git:\n  filters:\n"
@@ -482,6 +526,24 @@ def test_a_gitattributes_folder_pattern_leaves_the_files_inside(tmp_path: Path) 
     )
     result = inventory.collect(tmp_path, globs=["src/locales/<lang>.json"])
     assert _patterns(result) == ["src/locales/<lang>.json"]
+
+
+def test_a_gitattributes_bare_folder_pattern_leaves_the_files_inside(
+    tmp_path: Path,
+) -> None:
+    # as in git, only `dir/**` marks the paths inside a folder
+    _tree(
+        tmp_path,
+        {
+            ".gitattributes": "public/locales/fr linguist-generated\n",
+            "public/locales/en/common.json": "{}",
+            "public/locales/fr/common.json": "{}",
+        },
+    )
+    result = inventory.collect(tmp_path, source_language="en")
+    (group,) = result["groups"]
+    assert [t["language"] for t in group["translations"]] == ["fr"]
+    assert result["skipped"]["gitattributes"] == []
 
 
 def test_secret_symlinked_and_large_files_are_skipped_never_opened(
@@ -1729,6 +1791,106 @@ def test_the_gitattributes_patterns_that_left_files_out_are_named(
     result = inventory.collect(tmp_path)
     assert result["groups"] == []
     assert result["skipped"]["gitattributes"] == ["src/locales/*.json"]
+
+
+def test_a_gitattributes_pattern_that_left_out_a_language_folder_is_named(
+    tmp_path: Path,
+) -> None:
+    _tree(
+        tmp_path,
+        {
+            ".gitattributes": "public/locales/fr/** linguist-generated\n",
+            **{f"public/locales/{c}/common.json": "{}" for c in ("en", "fr", "de")},
+        },
+    )
+    result = inventory.collect(tmp_path, source_language="en")
+    (group,) = result["groups"]
+    assert [t["language"] for t in group["translations"]] == ["de"]
+    assert result["skipped"]["gitattributes"] == ["public/locales/fr/**"]
+
+
+def test_a_gitattributes_pattern_that_left_out_no_locale_file_is_not_named(
+    tmp_path: Path,
+) -> None:
+    _tree(
+        tmp_path,
+        {
+            ".gitattributes": "res/drawable/** linguist-generated\n*.min.js linguist-generated\n",
+            "res/drawable/icon.xml": "<x/>",
+            "public/locales/en/common.json": "{}",
+            "public/locales/en/app.min.js": "x",
+        },
+    )
+    result = inventory.collect(tmp_path, source_language="en")
+    assert result["skipped"]["gitattributes"] == []
+
+
+def test_a_rails_file_whose_path_names_no_language_names_none(tmp_path: Path) -> None:
+    # every file of a locale has the same root key: `models.yml` holding `en:`
+    # is no `en` translation
+    _tree(
+        tmp_path,
+        {
+            "config/locales/en.yml": "en:\n  a: A\n",
+            "config/locales/fr.yml": "fr:\n  a: B\n",
+            "config/locales/models.yml": "en:\n  m: M\n",
+        },
+    )
+    (group,) = inventory.collect(tmp_path, source_language="en")["groups"]
+    assert [t["language"] for t in group["translations"]] == ["fr"]
+    assert group["unmatched"] == [
+        {"path": "config/locales/models.yml", "reason": "no-language"}
+    ]
+
+
+def test_a_rails_root_key_names_the_language_of_its_folder(tmp_path: Path) -> None:
+    _tree(
+        tmp_path,
+        {f"config/locales/{c}/models.yml": f"{c}:\n  a: A\n" for c in ("en", "fr")},
+    )
+    result = inventory.collect(tmp_path, source_language="en")
+    found = {t["language"] for g in result["groups"] for t in g["translations"]}
+    sources = {g["source"]["path"] for g in result["groups"] if g["source"]}
+    assert (found, sources) == ({"fr"}, {"config/locales/en/models.yml"})
+    assert result["skipped"]["count"] == 0
+
+
+def test_a_file_whose_lang_is_no_language_stays_in_its_group(tmp_path: Path) -> None:
+    _tree(
+        tmp_path,
+        {f"custom/messages.{c}.yml": f"{c}:\n  a: A\n" for c in ("en", "fr", "foo")},
+    )
+    result = inventory.collect(
+        tmp_path, globs=["custom/*.<lang>.yml"], source_language="en"
+    )
+    group = next(
+        g for g in result["groups"] if g["pattern"] == "custom/messages.<lang>.yml"
+    )
+    assert [t["language"] for t in group["translations"]] == ["fr"]
+    assert group["unmatched"] == [
+        {"path": "custom/messages.foo.yml", "reason": "no-language"}
+    ]
+
+
+def test_a_file_whose_lang_is_no_language_is_never_the_source(tmp_path: Path) -> None:
+    _tree(
+        tmp_path,
+        {
+            "translations/messages.en.xlf": _xliff("en"),
+            "translations/messages.fr.xlf": _xliff("fr"),
+            "translations/messages.old.xlf": _xliff(),
+            "src/app.config.json": "{}",
+        },
+    )
+    result = inventory.collect(
+        tmp_path, globs=["src/**/*.<lang>.json"], source_language="en"
+    )
+    # a file named for no language joins only a group a language names
+    (group,) = result["groups"]
+    assert group["source"]["path"] == "translations/messages.en.xlf"
+    assert group["unmatched"] == [
+        {"path": "translations/messages.old.xlf", "reason": "no-language"}
+    ]
 
 
 def test_a_path_that_is_not_utf8_is_printable(

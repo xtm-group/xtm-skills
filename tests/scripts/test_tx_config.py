@@ -1058,6 +1058,8 @@ def test_a_file_filter_with_no_lang_is_a_section_error(tmp_path: Path) -> None:
     [
         "file_filter = C:\\x\\<lang>.json",
         "file_filter = l/<lang>.json\ntrans.fr = c:/x/fr.json",
+        # a drive in a later part replaces the path built so far too
+        "file_filter = l/D:/x/<lang>.json",
     ],
 )
 def test_a_drive_in_a_path_is_unsafe(tmp_path: Path, lines: str) -> None:

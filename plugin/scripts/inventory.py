@@ -409,6 +409,15 @@ def _tx_groups(repo: Path, rel: str, errors: List[Dict[str, Any]]) -> List[Group
             if local not in by_path or code in resource["overrides"]:
                 by_path[local] = code
         source = resource["source_file"]
+        # the one file a `file_filter` with no `<lang>` names stays here, named
+        # for no language, so no glob takes it as a group of its own
+        filtered = resource["pattern"]
+        if (
+            resource.get("error") == "no-lang"
+            and filtered != source
+            and not _missing(repo, prefix + filtered)
+        ):
+            by_path.setdefault(filtered, "")
         files: List[Tuple[str, Optional[str]]] = [
             (prefix + p, code) for p, code in sorted(by_path.items())
         ]
@@ -507,7 +516,7 @@ def _glob_groups(
     grouped: Dict[Tuple[str, ...], List[Tuple[str, Optional[str]]]] = {}
     # a form named only `*` (`*.yml` for `*.<lang>.yml`) joins only a group its
     # wildcards name (`app.json` for `app.<lang>.json`); a `.pot` always does
-    loose: List[Tuple[Tuple[str, ...], str]] = []
+    loose: List[Tuple[Tuple[str, ...], str, Optional[str]]] = []
     for path in listed[folder, depth]:
         if path in claimed:
             continue
@@ -523,11 +532,18 @@ def _glob_groups(
         if lang is None or _language(lang, {}) is None:
             for form, pattern in forms:
                 found = pattern.fullmatch(path)
-                if found is not None:
+                if found is None:
+                    continue
+                name = form.rsplit("/", 1)[-1]
+                joins = not _ANY_NAME.fullmatch(name) or name.endswith(".pot")
+                if joins or match is None:
                     match, lang = found, None
-                    name = form.rsplit("/", 1)[-1]
-                    joins = not _ANY_NAME.fullmatch(name) or name.endswith(".pot")
-                    break
+                else:
+                    # a `*` form never takes a file the pattern matched
+                    # (`messages.foo.yml`): it joins that group, named for no
+                    # language
+                    lang = ""
+                break
         if match is None:
             continue
         # in pattern order, as `_fill` puts them back (`w10` after `w9`)
@@ -535,10 +551,10 @@ def _glob_groups(
         if joins:
             grouped.setdefault(values, []).append((path, lang))
         else:
-            loose.append((values, path))
-    for values, path in loose:
+            loose.append((values, path, lang))
+    for values, path, lang in loose:
         if values in grouped:
-            grouped[values].append((path, None))
+            grouped[values].append((path, lang))
     return sorted((_fill(glob, values), files) for values, files in grouped.items())
 
 
@@ -785,6 +801,10 @@ def _shape(
             unmatched.append({"path": path, "reason": "not-locale"})
             continue
         formats.append(fmt)
+        # `""`: a file named for no language, never the source
+        if lang == "":
+            unmatched.append({"path": path, "reason": "no-language"})
+            continue
         # an XLIFF with a target language is a translation by its content
         target = fmt == "XLIFF" and bool(named)
         found = {"path": path, "entries": entries, "target": target}
@@ -803,7 +823,11 @@ def _shape(
             source = {**found, "language": lang or named}
             continue
         info = _language(lang, group["lang_map"]) if lang else None
-        if info is None and named:
+        # a Rails root key is shared by every file of its locale: it names the
+        # file's language only when a folder does (`en/models.yml`), so
+        # `models.yml` holding `en:` is no `en` translation
+        rails = fmt in ("YML", "YAML_GENERIC")
+        if info is None and named and (not rails or named in path.split("/")[:-1]):
             info = _language(named, group["lang_map"])
         if info is None:
             unmatched.append({"path": path, "reason": "no-language"})
@@ -985,8 +1009,8 @@ def collect(
     group of a `globs` glob is kept even when no file names a language; a
     default glob's group of one such file, or of files no parser accepts whose
     paths name no language, is no group: its files are `skipped`. `skipped.gitattributes` lists the
-    `.gitattributes` patterns that left out a file a glob matches, or a locale
-    folder.
+    `.gitattributes` patterns that left out a file a glob matches, a locale
+    folder or a language folder in one.
     Raises `PathRefused` for a config path outside the repo.
     """
     root = Path(repo)
@@ -1029,11 +1053,23 @@ def collect(
 
     def exclude(path: str) -> bool:
         """Whether `.gitattributes` leaves `path` out; a pattern that leaves out
-        a file a glob matches, or a locale folder, is kept for the output."""
-        spec = next((spec for spec, p in patterns if p.fullmatch(path)), None)
+        a file a glob matches, a locale folder or a language folder in one
+        (`public/locales/fr`) is kept for the output. As in git, only `dir/**`
+        leaves out a folder's files."""
+        matched = [spec for spec, p in patterns if p.fullmatch(path)]
+        if not matched:
+            return False
+        folder = os.path.isdir(root / path)
+        spec = next((s for s in matched if not folder or s.endswith("/**")), None)
+        parent, _, name = path.rpartition("/")
         if spec is not None and (
             any(m.fullmatch(path) for m in matchers)
-            or path.rsplit("/", 1)[-1].lower() in folders
+            or folder
+            and (
+                name.lower() in folders
+                or parent.rsplit("/", 1)[-1].lower() in folders
+                and _language(name, {}) is not None
+            )
         ):
             left_out.add(spec)
         return spec is not None
