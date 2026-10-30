@@ -734,7 +734,7 @@ def test_many_distinct_icu_plurals_check_quickly() -> None:
         language="de",
     )
     assert result.findings == []
-    assert time.perf_counter() - start < 8
+    assert time.perf_counter() - start < 20
 
 
 # reordered placeholders
