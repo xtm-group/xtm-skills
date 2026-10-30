@@ -29,7 +29,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
@@ -94,8 +94,9 @@ _SDK_CALL = re.compile(
 # A word of its own, after `_` (`TRANSIFEX_TOKEN_PROD`) or in camel case
 # (`transifexToken`, `nativeTokens`), so `tokenizer` and `tokenUrl` aren't one.
 _TOKEN = re.compile(r"(?i:(?:\b|_)tokens?(?=\b|_|\d))|(?<=[a-z0-9])Tokens?(?![a-z])")
-# `name = {`, or `name: Type = {` with no `,`, `;` or `=` in the type
-_ASSIGNED_OBJECT = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::[^=\n,;]+)?=\s*\{")
+# `name = {`, or `name: Type = {` with no `,`, `;`, `=` or `:` in the type; a
+# type that ran past `:` made a long line of `a:` quadratic
+_ASSIGNED_OBJECT = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::[^=\n,;:]+)?=\s*\{")
 _NAME_ONLY = re.compile(r"\s*([A-Za-z_$][\w$]*)\s*")
 _INIT_SECRET = re.compile(
     r"""(?<![A-Za-z0-9_$])(["']?)secret\1[ \t]*[:=]""" + _GAP + _VALUE
@@ -125,9 +126,9 @@ def _bracket_ends(
 
     One pass over the file. Brackets inside quotes or comments don't count:
     `comment` runs to the line's end, and with `//` a `/* */` is one too, but a
-    `//` right after `\\` is a regex's (`\\//`). A `'` or `"` string ends at its
-    line, so an apostrophe in a comment can't hide the rest of the file; with
-    `#` (Python), a tripled quote runs to its closing one.
+    `//` or `/*` right after `\\` is a regex's (`\\//`, `\\/*`). A `'` or `"`
+    string ends at its line, so an apostrophe in a comment can't hide the rest
+    of the file; with `#` (Python), a tripled quote runs to its closing one.
     """
     ends: Dict[int, int] = {}
     comments: List[Tuple[int, int]] = []
@@ -153,8 +154,13 @@ def _bracket_ends(
             comments.append((i, end))
             i = end
             continue
-        elif comment == "//" and text.startswith("/*", i) and i + 2 <= last_close:
-            # an unclosed `/*` is a regex's (`/a/*`), not a comment
+        elif (
+            comment == "//"
+            and text.startswith("/*", i)
+            and text[i - 1 : i] != "\\"
+            and i + 2 <= last_close
+        ):
+            # an unclosed `/*`, or one after `\`, is a regex's (`/a/*`, `/\/*/`)
             end = text.index("*/", i + 2) + 2
             comments.append((i, end))
             i = end
@@ -202,6 +208,7 @@ def _sdk_arguments(text: str, comment: str) -> List[Tuple[int, int]]:
     for found in _ASSIGNED_OBJECT.finditer(text):
         assigned.setdefault(found.group(1), []).append(found.end())
     spans = []
+    done: Set[Tuple[str, bool]] = set()
     for call in _SDK_CALL.finditer(text):
         end = end_of(call.end() - 1)
         if end is None:
@@ -209,6 +216,11 @@ def _sdk_arguments(text: str, comment: str) -> List[Tuple[int, int]]:
         candidates = [(call.end(), end)]
         name = _NAME_ONLY.fullmatch(text, call.end(), end - 1)
         if name and name.group(1) in assigned:
+            # every call given this name gets the same objects: add them once
+            key = (name.group(1), call.group("init") is None)
+            if key in done:
+                continue
+            done.add(key)
             objects = [(start, end_of(start - 1)) for start in assigned[name.group(1)]]
             candidates = [(s, e) for s, e in objects if e is not None] or candidates
         for span in candidates:

@@ -1160,8 +1160,20 @@ def test_a_word_holding_token_is_not_a_token(
             f'session({{ secret: "{SENTINEL}" }});\n',
             [(1, "secret")],
         ),
+        (
+            "dist/app.min.js",
+            f's.replace(/"/g,"");tx.init({{token:T,secret:"{SENTINEL}"}});\n',
+            [(1, "secret")],
+        ),
     ],
-    ids=["js-comment-close", "py-comment-close", "js-comment-open", "block", "escape"],
+    ids=[
+        "js-comment-close",
+        "py-comment-close",
+        "js-comment-open",
+        "block",
+        "escape",
+        "regex-quote",
+    ],
 )
 def test_a_bracket_in_a_comment_or_string_does_not_count(
     literals: Callable[..., Result],
@@ -1175,12 +1187,23 @@ def test_a_bracket_in_a_comment_or_string_does_not_count(
     assert _found(literals(rel)) == [(rel, n, k) for n, k in rows]
 
 
-@pytest.mark.parametrize("unit", ["x.init((;", "n.init(e);", "n.init(v{});"])
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "x.init((;",
+        "n.init(e);",
+        "n.init(v{});",
+        "e={{token:1}};n.init(e);",
+        "e={{a:1}};n.init(e);",
+        "a:",
+    ],
+)
 def test_a_2_mb_file_of_calls_is_checked_in_under_10_seconds(
     literals: Callable[..., Result], tmp_path: Path, unit: str
 ) -> None:
     count = 2 * 1024 * 1024 // len(unit) - 1
-    # `{}` takes a new name per call, so no lookup is cached
+    # `{}` takes a new name per call, so no lookup is cached; `e` is one name
+    # that every call passes
     (tmp_path / "gen.js").write_text("".join(unit.format(i) for i in range(count)))
     started = time.monotonic()
 
@@ -1317,6 +1340,20 @@ def test_every_object_assigned_to_the_name_counts(
     assert _found(literals("src/push.ts")) == [("src/push.ts", 2, "secret")]
 
 
+def test_an_init_given_the_name_first_does_not_hide_the_sdk_call(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "src/push.js",
+        f"const opts = {{ secret: '{SENTINEL}' }};\n"
+        "foo.init(opts);\n"
+        "const tx = createNativeInstance(opts);\n",
+    )
+
+    assert _found(literals("src/push.js")) == [("src/push.js", 1, "secret")]
+
+
 @pytest.mark.parametrize(
     "rel, text, rows",
     [
@@ -1345,8 +1382,29 @@ def test_every_object_assigned_to_the_name_counts(
             f"const tx = createNativeInstance({{ token: 't', secret: '{SENTINEL}' }});\n",
             [(2, "secret")],
         ),
+        (
+            "src/i18n.js",
+            "const p = s.replace(/^\\/*/, '');\n"
+            f"createNativeInstance({{ token: T, secret: '{SENTINEL}' }});\n"
+            "/** Strips the path. */\n",
+            [(2, "secret")],
+        ),
+        (
+            "src/i18n.js",
+            "const glob = /src\\/*.js/;\n"
+            f"createNativeInstance({{ token: T, secret: '{SENTINEL}' }});\n"
+            "/** Matches the sources. */\n",
+            [(2, "secret")],
+        ),
     ],
-    ids=["commented-call", "js-regex-slashes", "py-triple-quote", "js-regex-star"],
+    ids=[
+        "commented-call",
+        "js-regex-slashes",
+        "py-triple-quote",
+        "js-regex-star",
+        "js-regex-star-then-comment",
+        "js-glob-star-then-comment",
+    ],
 )
 def test_comment_marks_in_code_and_calls_in_comments(
     literals: Callable[..., Result],
