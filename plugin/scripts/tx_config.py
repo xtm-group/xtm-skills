@@ -226,8 +226,9 @@ def _search(root: Path, parts: List[str]) -> Dict[str, str]:
 
 
 def _unsafe(parts: List[str]) -> bool:
-    """A `..` part, or a drive (`C:`), which on Windows replaces the repo root."""
-    return ".." in parts or bool(parts and _DRIVE.match(parts[0]))
+    """A `..` part, or a drive (`C:`) in any part, which on Windows replaces
+    the path built so far."""
+    return ".." in parts or any(_DRIVE.match(part) for part in parts)
 
 
 def _through_link(root: Path, parts: List[str]) -> bool:

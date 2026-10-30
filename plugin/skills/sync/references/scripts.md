@@ -19,6 +19,6 @@ Do it before the first script and reuse the result for the session.
 ## Run
 
 - Run each script as `<interpreter> -I -B <path> <args>`. Never read a script into context.
-- Quote every argument that holds `<`, `>`, `*` or a space with single quotes. Never pass a path or name from the repo that holds a quote, `$` or a backtick: name it in one line and skip it.
+- Quote `<path>` and every argument with single quotes, each `'` in `<path>` written as `'\''`. A command line a reference writes out in full (`--exit $?`) is run as written there. Never pass a path or name from the repo that holds a single quote: name it in one line and skip it.
 - Build `<path>` as an absolute path from this skill's base directory, the folder holding its `SKILL.md`: `scripts/<name>` for this skill's scripts, `../../scripts/<name>` for shared ones. Never run a script relative to the working directory.
 - Each script prints exactly one JSON value of at most 4 KB. A larger result goes to a file, and the script prints the file's path and counts. On failure it prints a JSON value with `error` and exits non-zero.

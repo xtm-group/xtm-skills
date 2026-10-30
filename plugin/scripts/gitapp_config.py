@@ -34,6 +34,7 @@ from textfile import (  # noqa: E402
     guard_path,
     is_env_file,
     read_text,
+    real,
     walk,
 )
 from yaml_reader import Map, Scalar, Seq  # noqa: E402
@@ -513,14 +514,6 @@ def _git_names(system: str = os.name, pathext: Optional[str] = None) -> List[str
     return ["git" + ext for ext in (".exe", ".cmd") if ext in wanted]
 
 
-def _real(path: str) -> Optional[str]:
-    """`os.path.realpath(path)`, or None when the path cannot be resolved."""
-    try:
-        return os.path.realpath(path)
-    except OSError:  # includes a current folder that no longer exists
-        return None
-
-
 def _find_git(
     root: str, path_env: Optional[str] = None, names: Optional[List[str]] = None
 ) -> Optional[str]:
@@ -553,7 +546,7 @@ def remotes(repo: PathLike) -> Dict[str, Any]:
 
     With no `git`, or outside a repo, the list is empty and `reason` says why.
     """
-    root = _real(os.fspath(repo))
+    root = real(os.fspath(repo))
     git = None if root is None else _find_git(root)
     if root is None or git is None:
         return {"remotes": [], "reason": "no-git"}

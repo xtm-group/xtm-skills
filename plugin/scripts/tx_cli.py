@@ -32,6 +32,7 @@ from textfile import (  # noqa: E402
     find_program,
     guard_path,
     inside,
+    is_program,
     read_text,
 )
 from tx_config import cli_value, read_ini  # noqa: E402
@@ -131,10 +132,6 @@ def _home_file(home: _PathLike, *parts: str) -> Optional[Path]:
     return Path(home, *parts)
 
 
-def _is_program(path: str) -> bool:
-    return os.path.isfile(path) and os.access(path, os.X_OK)
-
-
 def _find_tx(
     repo: _PathLike, home: _PathLike, env: Mapping[str, str]
 ) -> Tuple[Optional[str], bool]:
@@ -155,7 +152,7 @@ def _find_tx(
         # where the install command puts `tx`, when the shell profile that adds
         # it to PATH has not been read yet
         local = _home_file(home, ".local", "bin", "tx")
-        if local is not None and _is_program(str(local)):
+        if local is not None and is_program(str(local)):
             resolved = os.path.realpath(local)
             if not inside(resolved, root):
                 return resolved, False
