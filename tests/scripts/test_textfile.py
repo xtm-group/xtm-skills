@@ -383,6 +383,11 @@ def test_guard_asks_is_env_file_for_the_path_and_a_symlink_target(
         "app.env",
         "config/PROD.ENV",
         "config\\local.Env",
+        # Windows drops trailing dots and spaces
+        "config/app.env.",
+        "app.env ",
+        "server.key.",
+        "id.pem ",
     ],
 )
 def test_is_env_file_refuses_env_and_key_files(path: str) -> None:
