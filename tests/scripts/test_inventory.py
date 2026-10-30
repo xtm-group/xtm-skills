@@ -1624,8 +1624,9 @@ def test_a_declared_type_is_read_in_any_case(tmp_path: Path) -> None:
     assert group["translations"][0]["flags"] == []
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs mkfifo")
 def test_a_fifo_is_never_read(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("needs named pipes")
     _tree(tmp_path, {"locales/en.json": "{}"})
     os.mkfifo(tmp_path / "locales" / "fr.json")
     result = inventory.collect(tmp_path, globs=["locales/<lang>.json"])
