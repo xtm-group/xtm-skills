@@ -1,0 +1,12 @@
+id: EV-001-19
+spec: '001'
+frs: [FR-1]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: empty
+local_browser: {dir: '.cache\..\..\x', playwright: '1.2.3', browsers: chromium-1}
+developer:
+- {say: hello}
+graders:
+- {type: files, none: true}

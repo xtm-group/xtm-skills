@@ -240,17 +240,184 @@ def test_selector_matching_two_elements_fails_naming_the_path() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    ["", "a..b", "a[", "a[]", "a[x]", "a[-1]", "a[slug=]", "[0]", "a.", ".a", "a[0]b"],
+    [
+        "",
+        "a..b",
+        "a[",
+        "a[]",
+        "a[x]",
+        "a[-1]",
+        "a[slug=]",
+        "[0]",
+        "a.",
+        ".a",
+        "a[0]b",
+        'a.["b"]',
+        '["a"',
+        '["a"]b',
+        '["a"b"]',
+    ],
 )
 def test_malformed_query_is_an_error(path: str) -> None:
     with pytest.raises(stubstate.QueryError):
         stubstate.query(_state(), path)
 
 
-def test_selector_on_another_field_is_not_supported_yet() -> None:
+def test_quoted_key_reaches_a_key_with_dots_or_brackets() -> None:
+    state = {"a.b": 1, "x": {"c]d": [{"e": 2}]}, "": 3}
+    assert stubstate.query(state, '["a.b"]') == 1
+    assert stubstate.query(state, 'x["c]d"][0].e') == 2
+    assert stubstate.query(state, '[""]') == 3
+
+
+def test_selector_works_on_any_scalar_field() -> None:
+    state = _state()
+    assert stubstate.query(state, f"{PROJECT}.resources[name=en.json].slug") == (
+        "en-json"
+    )
+    strings = f"{PROJECT}.resources[slug=en-json].strings"
+    assert stubstate.query(state, f"{strings}[key=hello].source") == "Hello"
+    assert stubstate.query(state, "organizations[can_create_projects=true].slug") == (
+        "eval-org"
+    )
+    assert stubstate.query(state, f"{PROJECT}.languages[0]") == "fr"
+    assert stubstate.query({"a": [{"n": 2, "x": 1}, {"n": 3}]}, "a[n=3]") == {"n": 3}
+    assert stubstate.query({"a": [{"n": None}]}, "a[n=null]") == {"n": None}
+
+
+def test_selector_on_null_does_not_match_an_element_without_the_field() -> None:
+    state = {"l": [{"k": 1}, {"j": 2}]}
+    with pytest.raises(stubstate.QueryError, match="no element"):
+        stubstate.query(state, "l[k=null]")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "organizations[Slug=eval-org]",  # field names are case sensitive
+        "organizations[slug=EVAL-ORG]",
+        f"{PROJECT}[languages=fr]",  # a list is not a scalar
+        f"{PROJECT}[settings=tm_fillup]",
+        "organizations[projects=x]",
+    ],
+)
+def test_selector_does_not_match_a_value_that_is_not_a_scalar_equal_to_it(
+    path: str,
+) -> None:
     with pytest.raises(stubstate.QueryError) as error:
-        stubstate.query(_state(), f"{PROJECT}.resources[name=en.json]")
-    assert "slug" in str(error.value)
+        stubstate.query(_state(), path)
+    assert path in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("written", "value"),
+    [
+        ("true", True),
+        ('"true"', "true"),
+        ("1", 1),
+        ('"1"', "1"),
+        ("null", None),
+        ('"null"', "null"),
+    ],
+)
+def test_selector_matches_a_value_of_the_same_json_type_only(
+    written: str, value: Any
+) -> None:
+    state = {"a": [{"k": v} for v in (True, "true", 1, "1", None, "null")]}
+    assert stubstate.query(state, f"a[k={written}]") == {"k": value}
+
+
+def test_selector_does_not_match_a_float_for_an_integer() -> None:
+    with pytest.raises(stubstate.QueryError, match="no element"):
+        stubstate.query({"a": [{"k": 1.0}]}, "a[k=1]")
+
+
+def test_selector_on_a_field_two_elements_share_fails_naming_the_path() -> None:
+    state = {"strings": [{"key": "a", "t": "x"}, {"key": "b", "t": "x"}, {"key": 1}]}
+    with pytest.raises(stubstate.QueryError) as error:
+        stubstate.query(state, "strings[t=x].key")
+    assert "strings[t=x].key" in str(error.value) and "matches 2" in str(error.value)
+
+
+def test_an_index_made_of_non_ascii_digits_is_an_error_not_a_crash() -> None:
+    with pytest.raises(stubstate.QueryError):
+        stubstate.query(_state(), "organizations[\u00b2]")
+
+
+# Setting a path (stub_set, stub_state.set)
+
+STRINGS = f"{PROJECT}.resources[slug=en-json].strings"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("source", "Hi"), ("translations.de", {"text": "Hallo"})],
+)
+def test_set_changes_or_adds_a_field_inside_an_array_element(
+    field: str, value: Any
+) -> None:
+    path = f"{STRINGS}[key=hello].{field}"
+    after = stubstate.set_path(_state(), path, value)
+    assert stubstate.query(after, path) == value
+    assert stubstate.validate(after) == []
+
+
+def test_set_creates_the_missing_objects_on_the_way() -> None:
+    assert stubstate.set_path({"a": {}}, "a.b.c", 1) == {"a": {"b": {"c": 1}}}
+    assert stubstate.set_path({}, "a", 0) == {"a": 0}
+
+
+def test_set_with_null_deletes_the_field_and_a_missing_field_stays_missing() -> None:
+    state = {"a": {"b": 1, "c": 2}}
+    assert stubstate.set_path(state, "a.b", None) == {"a": {"c": 2}}
+    assert stubstate.set_path(state, "a.z", None) == state
+    assert stubstate.set_path(state, "x.y.z", None) == state
+    assert stubstate.set_path({"a": {"b": 1}}, "a.b", False) == {"a": {"b": False}}
+
+
+def test_set_through_a_null_field_fails_naming_what_is_there() -> None:
+    with pytest.raises(stubstate.QueryError) as error:
+        stubstate.set_path({"a": None}, "a.b.c", 1)
+    assert error.value.message == "no object to hold b, found null"
+
+
+def test_set_with_an_index_last_replaces_that_element() -> None:
+    after = stubstate.set_path(_state(), f"{PROJECT}.languages[1]", "es")
+    assert stubstate.query(after, f"{PROJECT}.languages") == ["fr", "es"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "organizations[slug=nope].name",  # a selector that matches nothing
+        "organizations[4].name",  # an index past the end
+        "organizations[4]",
+        "organizations[0].projects[0].nope[0].x",  # a list that is missing
+        "user[0]",  # an index on an object
+        "user.username.deeper",  # a field of a string
+        "organizations.slug",  # a field of a list
+        "organizations[slug=eval-org]",  # a selector last
+        "organizations[0].slug.",
+        "",
+    ],
+)
+def test_set_on_a_path_that_does_not_resolve_names_the_path(path: str) -> None:
+    with pytest.raises(stubstate.QueryError) as error:
+        stubstate.set_path(_state(), path, 1)
+    assert error.value.path == path
+
+
+def test_set_does_not_change_its_input() -> None:
+    state = _state()
+    before = copy.deepcopy(state)
+    stubstate.set_path(state, f"{PROJECT}.name", "x")
+    assert state == before
+
+
+def test_set_with_null_on_an_index_is_refused_not_guessed() -> None:
+    with pytest.raises(stubstate.QueryError) as error:
+        stubstate.set_path({"a": [1, 2]}, "a[0]", None)
+    assert error.value.path == "a[0]"
 
 
 # Resolving a case's stub state
@@ -271,6 +438,43 @@ def test_resolve_a_name_and_a_base_with_patch(tmp_path: Path) -> None:
         {"base": "empty", "patch": {"connection": {"authorized": False}}}, root
     )
     assert problems == [] and state["connection"]["authorized"] is False
+
+
+def test_resolve_applies_set_after_patch(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    state, problems = stubstate.resolve(
+        {
+            "base": "empty",
+            "patch": {"user": {"username": "first"}},
+            "set": [{"path": "user.username", "value": "second"}],
+        },
+        root,
+    )
+    assert problems == [] and state["user"]["username"] == "second"
+
+
+def test_resolve_reports_a_set_that_does_not_resolve_naming_its_field(
+    tmp_path: Path,
+) -> None:
+    root = _root(tmp_path)
+    _, problems = stubstate.resolve(
+        {
+            "base": "empty",
+            "set": [{"path": "user.a", "value": 1}, {"path": "x[0].y", "value": 1}],
+        },
+        root,
+    )
+    assert [p["field"] for p in problems] == ["stub_state.set[1].path"]
+    assert problems[0]["message"] == "no field x"
+
+
+def test_resolve_reports_a_set_that_breaks_the_schema(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    _, problems = stubstate.resolve(
+        {"base": "empty", "set": [{"path": "connection.authorized", "value": "yes"}]},
+        root,
+    )
+    assert [p["field"] for p in problems] == ["stub_state.connection.authorized"]
 
 
 def test_resolve_reports_a_broken_state_file(tmp_path: Path) -> None:
@@ -454,3 +658,65 @@ def test_two_confirmations_may_not_share_an_id() -> None:
     state = _state()
     state["confirmations"] = [_confirmation(), _confirmation(tool="other")]
     assert _fields(state) == ["confirmations[1].id"]
+
+
+# Transfer fields
+
+
+def _transfer_state() -> Dict[str, Any]:
+    state = _state()
+    state["connection"]["auth"] = "api_token"
+    state["limits"] = {"upload_bytes": 100, "download_bytes": 200}
+    state["organizations"][0]["projects"][0]["resources"][0]["stub_upload"] = {
+        "status": "failed",
+        "parse_errors": [{"line": 3, "detail": "Unexpected token"}],
+    }
+    state["transfers"] = [
+        {"transfer_id": "tr_1", "kind": "source", "status": "awaiting_bytes"}
+    ]
+    state["tickets"] = [
+        {"ticket_id": "t", "kind": "source", "transfer_id": "tr_1", "used": False}
+    ]
+    return state
+
+
+def test_transfer_fields_are_accepted() -> None:
+    assert stubstate.validate(_transfer_state()) == []
+
+
+def test_a_ticket_must_name_a_transfer_of_the_state() -> None:
+    state = stubstate.set_path(_transfer_state(), "tickets[0].transfer_id", "tr_9")
+    assert _fields(state) == ["tickets[0].transfer_id"]
+    del state["transfers"]
+    assert _fields(state) == ["tickets[0].transfer_id"]
+
+
+RESOURCE = "organizations[0].projects[0].resources[0]"
+
+
+@pytest.mark.parametrize(
+    "path, value, field",
+    [
+        ("connection.auth", "cookie", "connection.auth"),
+        ("limits.upload_bytes", "100", "limits.upload_bytes"),
+        ("limits", [], "limits"),
+        (f"{RESOURCE}.stub_upload.status", "done", f"{RESOURCE}.stub_upload.status"),
+        (
+            f"{RESOURCE}.stub_upload.parse_errors[0].line",
+            "3",
+            f"{RESOURCE}.stub_upload.parse_errors[0].line",
+        ),
+        ("transfers[0].kind", "upload", "transfers[0].kind"),
+        ("transfers[0].status", "sent", "transfers[0].status"),
+        ("transfers[0].transfer_id", None, "transfers[0].transfer_id"),
+        ("tickets[0].kind", "screen", "tickets[0].kind"),
+        ("tickets[0].used", "no", "tickets[0].used"),
+        ("tickets[0].expired", 1, "tickets[0].expired"),
+        ("tickets[0].transfer_id", None, "tickets[0].transfer_id"),
+    ],
+)
+def test_transfer_fields_name_the_field_they_break(
+    path: str, value: Any, field: str
+) -> None:
+    state = stubstate.set_path(_transfer_state(), path, value)
+    assert _fields(state) == [field]

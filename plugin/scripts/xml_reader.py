@@ -1,9 +1,9 @@
 """A small line-aware XML tree for the Android and XLIFF readers.
 
 Built with expat. Each element records its line and column, the span of its raw
-inner text (entities and inline tags as written) and its children. Any DOCTYPE
-is refused, so no entity can expand; a file that does not parse raises
-`ParseError`.
+inner text (entities and inline tags as written), its children and the last
+comment before it among its siblings. Any DOCTYPE is refused, so no entity can
+expand; a file that does not parse raises `ParseError`.
 Standard library only; no network access.
 """
 
@@ -13,7 +13,7 @@ import bisect
 import re
 from array import array
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 from xml.parsers import expat
 
 from locale_entries import LineIndex, ParseError
@@ -35,6 +35,7 @@ class Element:
     inner_start: int = 0
     inner_end: int = 0
     children: List["Element"] = field(default_factory=list)
+    comment: Optional[Tuple[int, str]] = None  # (offset, text)
 
     def find_all(self, tag: str) -> List["Element"]:
         return [child for child in self.children if child.tag == tag]
@@ -100,6 +101,7 @@ def parse(text: str) -> XmlDocument:
     parser = expat.ParserCreate()
     stack: List[Element] = []
     roots: List[Element] = []
+    comments: List[Optional[Tuple[int, str]]] = [None]  # the last one per level
 
     def position() -> Tuple[int, int, int]:
         pos = char_at(parser.CurrentByteIndex)
@@ -110,6 +112,8 @@ def parse(text: str) -> XmlDocument:
         pos, line, col = position()
         element = Element(name.rpartition(":")[2], attrs, line, col, pos)
         element.inner_start = element.inner_end = _tag_end(text, pos)
+        element.comment = comments[-1]
+        comments.append(None)
         if stack:
             stack[-1].children.append(element)
         else:
@@ -118,8 +122,12 @@ def parse(text: str) -> XmlDocument:
 
     def end_element(name: str) -> None:
         element = stack.pop()
+        comments.pop()
         if not text.startswith("/>", element.inner_start - 2):
             element.inner_end = char_at(parser.CurrentByteIndex)
+
+    def comment(data: str) -> None:
+        comments[-1] = (position()[0], data)
 
     def doctype(*rest: object) -> None:
         _, line, col = position()
@@ -127,6 +135,7 @@ def parse(text: str) -> XmlDocument:
 
     parser.StartElementHandler = start_element
     parser.EndElementHandler = end_element
+    parser.CommentHandler = comment
     parser.StartDoctypeDeclHandler = doctype
     try:
         parser.Parse(text, True)

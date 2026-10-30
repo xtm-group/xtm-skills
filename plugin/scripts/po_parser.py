@@ -53,6 +53,8 @@ class _Str:
 class _Entry:
     line: int
     flags: Tuple[str, ...] = ()
+    comments: List[str] = field(default_factory=list)  # the `#.` lines
+    tcomments: List[str] = field(default_factory=list)  # translator comments
     ctxt: Optional[_Str] = None
     msgid: Optional[_Str] = None
     plural: Optional[_Str] = None
@@ -131,8 +133,14 @@ class _Reader:
         self.current: Optional[_Entry] = None
         self.last: Optional[str] = None  # last keyword of the current entry
         self.last_str: Optional[_Str] = None
-        self.flags: Tuple[str, ...] = ()
+        self._reset_pending()
         self.last_target: Tuple[str, Optional[int]] = ("", None)
+
+    def _reset_pending(self) -> None:
+        """Forget the flags and comments read for the next entry."""
+        self.flags: Tuple[str, ...] = ()
+        self.comments: List[str] = []
+        self.tcomments: List[str] = []
 
     def _string(self, content: str, index: int, indent: int) -> _Str:
         line_no = index + 1
@@ -170,8 +178,8 @@ class _Reader:
             self._finish()
             entry = None
         if entry is None:
-            entry = _Entry(line, self.flags)
-            self.flags = ()
+            entry = _Entry(line, self.flags, self.comments, self.tcomments)
+            self._reset_pending()
             self.current = entry
         if word == "msgctxt":
             if entry.ctxt is not None or entry.msgid is not None:
@@ -246,7 +254,7 @@ class _Reader:
             if stripped.startswith("#"):
                 if stripped.startswith("#~"):
                     self._finish()
-                    self.flags = ()
+                    self._reset_pending()
                     continue
                 if self.current is not None and self.last is not None:
                     self._finish()
@@ -255,6 +263,13 @@ class _Reader:
                         name.strip() for name in stripped[2:].split(",") if name.strip()
                     )
                     self.flags = self.flags + names
+                comment = stripped.strip()  # as polib reads comments
+                tokens = comment.split(None, 1)
+                if tokens[0] == "#." and len(tokens) > 1:
+                    self.comments.append(comment[3:])
+                elif tokens[0] == "#" or tokens[0].startswith("##"):
+                    text = comment.lstrip("#")
+                    self.tcomments.append(text[1:] if text[:1] == " " else text)
                 continue
             if stripped.startswith('"'):
                 self._continue(stripped, index, indent)
@@ -339,6 +354,10 @@ def parse_catalog(text: str) -> Tuple[List[Entry], Dict[str, str]]:
             assert entry.msgstr is not None
             text_value = entry.msgstr.text
         first = entry.ctxt if entry.ctxt is not None else entry.msgid
+        note = None
+        if entry.comments or any(entry.tcomments):  # a bare `#` adds ""
+            # Transifex's note: the `#.` lines, a newline, the translator lines.
+            note = "\n".join(entry.comments) + "\n" + "\n".join(entry.tcomments)
         found.append(
             Entry(
                 key=_key(entry),
@@ -349,6 +368,7 @@ def parse_catalog(text: str) -> Tuple[List[Entry], Dict[str, str]]:
                 flags=entry.flags,
                 source=entry.msgid.text,
                 source_plural=entry.plural.text if entry.plural is not None else None,
+                note=note,
             )
         )
     return found, header

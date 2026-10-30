@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import http.client
+import io
 import json
+import socket
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import pytest
-from evals.stubs import errors, registry, server, transifex_read
+from evals.stubs import errors, local_http, registry, server, transifex_read
 
-from evals import stubstate
+from evals import stubstate, workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "tools" / "evals" / "stubs" / "server.py"
@@ -53,7 +57,13 @@ HANDLED = [
 ]
 STATS = ["get_project_language_stats", "get_resource_language_stats"]
 SCHEMA_ONLY = [name for name in MIRRORED if name not in HANDLED + STATS]
-PROJECT_TOOLS = ["create_project"]
+STUB_ONLY_TOOLS = [
+    "create_project",
+    "upload_source",
+    "upload_translation",
+    "get_transfer_status",
+    "download_file",
+]
 
 # A launcher that registers a write tool before it starts the server.
 LAUNCHER = textwrap.dedent(
@@ -86,6 +96,26 @@ LAUNCHER = textwrap.dedent(
         raise errors.ToolError("Visible failure")
 
 
+    def issue(ctx, arguments):
+        return {{
+            "up": ctx.capability(ctx.base_url + "/notes/up", upload=True),
+            "down": ctx.capability(ctx.base_url + "/notes/down", upload=False),
+        }}
+
+
+    def put_note(ctx, request):
+        body = request.rfile.read(int(request.headers["Content-Length"])).decode()
+        ctx.state["user"]["username"] = body
+        ctx.log_pseudo("note", {{"path": request.path}}, {{"saved": body}})
+        return 200, {{"saved": body}}
+
+
+    def post_note(ctx, request):
+        ctx.state["user"]["username"] = "half done"
+        ctx.log_pseudo("not_registered", {{}}, {{}})
+        return 200, {{}}
+
+
     reg = registry.Registry()
     reg.register("json_text", {{"type": "object"}}, handler=json_text)
     reg.register("error_object", {{"type": "object"}}, handler=error_object)
@@ -97,6 +127,12 @@ LAUNCHER = textwrap.dedent(
         handler=rename,
     )
     reg.register("explode", {{"type": "object"}}, handler=boom)
+    reg.register("issue_urls", {{"type": "object"}}, handler=issue)
+    reg.register(
+        "whoami", {{"type": "object"}}, handler=lambda ctx, a: ctx.state["user"]
+    )
+    reg.register_pseudo("note")
+    reg.register_routes("notes", {{"PUT": put_note, "POST": post_note}})
     sys.exit(server.main(sys.argv[1:], reg))
     """
 )
@@ -105,7 +141,14 @@ LAUNCHER = textwrap.dedent(
 class Stub:
     """A stub server child process spoken to over stdio."""
 
-    def __init__(self, state: Path, log: Path, turn: Path, launcher: bool) -> None:
+    def __init__(
+        self,
+        state: Path,
+        log: Path,
+        turn: Path,
+        launcher: bool,
+        http_port: Optional[int] = None,
+    ) -> None:
         self.log = log
         self.turn = turn
         self.state = state
@@ -116,6 +159,8 @@ class Stub:
         else:
             command = [sys.executable, str(SERVER)]
         command += ["--state", str(state), "--log", str(log), "--turn", str(turn)]
+        if http_port is not None:
+            command += ["--http-port", str(http_port)]
         self.proc = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
@@ -129,12 +174,25 @@ class Stub:
         message_id = self.next_id
         self.next_id += 1
         self.write({"jsonrpc": "2.0", "id": message_id, "method": method, **_p(params)})
-        assert self.proc.stdout is not None
-        line = self.proc.stdout.readline()
+        line = self.readline()
         assert line, self.proc.stderr.read() if self.proc.stderr else ""
         reply: Dict[str, Any] = json.loads(line)
         assert reply["id"] == message_id
         return reply
+
+    def readline(self, timeout: float = 60) -> str:
+        """The child's next output line; a silent child fails the test, not the job."""
+        assert self.proc.stdout is not None
+        stdout = self.proc.stdout
+        found: List[str] = []
+        reader = threading.Thread(target=lambda: found.append(stdout.readline()))
+        reader.daemon = True
+        reader.start()
+        reader.join(timeout)
+        if reader.is_alive():
+            self.proc.kill()
+            pytest.fail(f"the stub printed nothing for {timeout} seconds")
+        return found[0]
 
     def write(self, message: Dict[str, Any]) -> None:
         assert self.proc.stdin is not None
@@ -183,7 +241,11 @@ def make_stub(tmp_path: Path) -> Iterator[Any]:
     started: List[Stub] = []
     count = [0]
 
-    def make(source: Path = ONE_PROJECT, launcher: bool = False) -> Stub:
+    def make(
+        source: Path = ONE_PROJECT,
+        launcher: bool = False,
+        http_port: Optional[int] = None,
+    ) -> Stub:
         count[0] += 1
         state = tmp_path / "state.json"
         if not state.exists():
@@ -193,6 +255,7 @@ def make_stub(tmp_path: Path) -> Iterator[Any]:
             tmp_path / "stub-calls.jsonl",
             tmp_path / "turn",
             launcher,
+            http_port,
         )
         # Each process gets its own log file name for the launcher script only.
         started.append(stub)
@@ -271,6 +334,19 @@ def test_register_adds_a_tool_and_rejects_a_duplicate_name() -> None:
         reg.register("get_projects", {"type": "object"})
 
 
+def test_pseudo_tools_and_route_prefixes_are_registered_once() -> None:
+    reg = registry.Registry()
+    reg.register_pseudo("note")
+    reg.register_routes("notes", {})
+    for name in ("note", "get_task"):
+        with pytest.raises(ValueError, match=name):
+            reg.register_pseudo(name)
+    with pytest.raises(ValueError, match="note"):
+        reg.register("note", {"type": "object"})
+    with pytest.raises(ValueError, match="notes"):
+        reg.register_routes("notes", {})
+
+
 def test_registries_do_not_share_registrations() -> None:
     first = registry.Registry()
     first.register("only_here", {"type": "object"})
@@ -302,7 +378,7 @@ def test_ping_and_unknown_method(make_stub: Any) -> None:
     assert reply["error"]["code"] == -32601
 
 
-def test_tools_list_holds_the_mirrored_tools_then_the_project_tools(
+def test_tools_list_holds_the_mirrored_tools_then_the_stub_only_tools(
     make_stub: Any,
 ) -> None:
     stub = make_stub()
@@ -311,7 +387,7 @@ def test_tools_list_holds_the_mirrored_tools_then_the_project_tools(
     mirrored = tools[: len(MIRRORED)]
     assert [tool["name"] for tool in mirrored] == MIRRORED
     assert mirrored == _mirrored_file()
-    assert [tool["name"] for tool in tools[len(MIRRORED) :]] == PROJECT_TOOLS
+    assert [tool["name"] for tool in tools[len(MIRRORED) :]] == STUB_ONLY_TOOLS
 
 
 def test_unregistered_name_is_unstubbed(make_stub: Any) -> None:
@@ -399,6 +475,8 @@ def test_registered_tools_join_the_list(make_stub: Any) -> None:
         "visible_failure",
         "rename_user",
         "explode",
+        "issue_urls",
+        "whoami",
     ]
 
 
@@ -459,33 +537,134 @@ def test_malformed_line_gets_a_parse_error(make_stub: Any) -> None:
     assert stub.proc.stdin is not None and stub.proc.stdout is not None
     stub.proc.stdin.write("not json\n")
     stub.proc.stdin.flush()
-    reply = json.loads(stub.proc.stdout.readline())
+    reply = json.loads(stub.readline())
     assert reply["error"]["code"] == -32700
     assert reply["id"] is None
 
 
-def test_http_port_argument_is_accepted(tmp_path: Path) -> None:
+def _request(
+    port: int, method: str, path: str, body: bytes = b"", host: str = "127.0.0.1"
+) -> Tuple[int, Any]:
+    conn = http.client.HTTPConnection(host, port, timeout=10)
+    try:
+        conn.request(method, path, body=body)
+        response = conn.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        conn.close()
+
+
+def _route_stub(make_stub: Any) -> Tuple[Stub, int]:
+    port = workspace._free_port()
+    stub = make_stub(launcher=True, http_port=port)
+    stub.send("ping")  # the routes listen before stdin is read
+    return stub, port
+
+
+def test_capability_urls_a_handler_issues_are_logged_with_its_call(
+    make_stub: Any,
+) -> None:
+    stub, port = _route_stub(make_stub)
+    stub.call("issue_urls")
+    stub.call("whoami")
+    issued, plain = stub.log_lines()
+    base = f"http://127.0.0.1:{port}"
+    assert issued["result"] == {"up": f"{base}/notes/up", "down": f"{base}/notes/down"}
+    assert issued["capabilities"] == [
+        {"url": f"{base}/notes/up", "upload": True},
+        {"url": f"{base}/notes/down", "upload": False},
+    ]
+    assert "capabilities" not in plain
+
+
+def test_a_route_answers_on_loopback_and_the_next_call_sees_its_state(
+    make_stub: Any,
+) -> None:
+    stub, port = _route_stub(make_stub)
+    assert _request(port, "PUT", "/notes/a", b"from-route") == (
+        200,
+        {"saved": "from-route"},
+    )
+    assert json.loads(_text(stub.call("whoami")))["username"] == "from-route"
+
+
+def test_a_route_request_is_logged_as_its_pseudo_tool_in_the_current_turn(
+    make_stub: Any,
+) -> None:
+    stub, port = _route_stub(make_stub)
+    stub.turn.write_text("2\n")
+    _request(port, "PUT", "/notes/a", b"x")
+    (line,) = stub.log_lines()
+    assert line == {
+        "seq": 1,
+        "turn": 2,
+        "name": "note",
+        "arguments": {"path": "/notes/a"},
+        "_meta": {},
+        "outcome": "ok",
+        "result": {"saved": "x"},
+        "pseudo": True,
+    }
+
+
+def test_only_registered_routes_answer(make_stub: Any) -> None:
+    stub, port = _route_stub(make_stub)
+    assert _request(port, "GET", "/other/a")[0] == 404
+    assert _request(port, "GET", "/notes/a")[0] == 404
+    assert stub.log_lines() == []
+
+
+def test_a_failing_route_answers_500_and_changes_nothing(make_stub: Any) -> None:
+    stub, port = _route_stub(make_stub)
+    before = stub.state.read_text(encoding="utf-8")
+    assert _request(port, "POST", "/notes/a")[0] == 500
+    assert stub.state.read_text(encoding="utf-8") == before
+    assert stub.log_lines() == []
+
+
+def _outside_address() -> str:
+    """This machine's address on its default route; no packet is sent."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+        except OSError:
+            return ""
+        address: str = probe.getsockname()[0]
+    return "" if address.startswith("127.") else address
+
+
+def test_the_route_port_is_closed_on_other_addresses(make_stub: Any) -> None:
+    address = _outside_address()
+    if not address:
+        pytest.skip("this machine has no address other than loopback")
+    _stub, port = _route_stub(make_stub)
+    with pytest.raises(OSError):
+        _request(port, "GET", "/notes/a", host=address)
+
+
+def test_a_later_process_serves_routes_on_the_same_port(make_stub: Any) -> None:
+    first, port = _route_stub(make_stub)
+    _request(port, "PUT", "/notes/a", b"one")
+    first.close()
+    second = Stub(first.state, first.log, first.turn, launcher=True, http_port=port)
+    try:
+        second.send("ping")
+        assert _request(port, "PUT", "/notes/a", b"two")[0] == 200
+    finally:
+        second.close()
+
+
+def test_no_port_is_opened_without_routes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: List[int] = []
+    monkeypatch.setattr(local_http, "start", lambda port, answer: started.append(port))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     state = tmp_path / "state.json"
     state.write_text(EMPTY.read_text(encoding="utf-8"), encoding="utf-8")
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(SERVER),
-            "--state",
-            str(state),
-            "--log",
-            str(tmp_path / "log.jsonl"),
-            "--turn",
-            str(tmp_path / "turn"),
-            "--http-port",
-            "0",
-        ],
-        input="",
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    assert proc.returncode == 0, proc.stderr
+    argv = ["--state", str(state), "--log", str(tmp_path / "log"), "--http-port", "1"]
+    assert server.main(argv, registry.Registry()) == 0
+    assert started == []
 
 
 # Read handlers

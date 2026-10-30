@@ -1,7 +1,10 @@
 """`stub_calls` grader: the stub server's call log.
 
-A spec names a `tool` (`"*"` for any) and narrows the calls with `turn`, `outcome`,
-`args`, `error_contains`, `result` and `result_keys`. `args` and `result` are deep
+A spec names a `tool` (`"*"` for any stub tool, which leaves out pseudo-tool calls;
+a pseudo-tool is named like any other), or takes `write_tools: true` instead: any
+tool registered with `write=True`, a schema-only one included. It narrows the calls
+with `turn`, `outcome`, `args`, `error_contains`, `result` and `result_keys`. `args`
+and `result` are deep
 subset matches: maps by key, lists element by element at equal length, anything else
 by equality (`true` is not `1`). `result_keys` maps a path in the result (`""`,
 dotted fields, `[n]`, `[*]` for every element, and it must match at least one) to the
@@ -17,7 +20,7 @@ import json
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
-from evals import stubstate
+from evals import stubstate, writes
 from evals.graders.base import GraderResult, Run, fail, load_jsonl, ok
 
 __all__ = ["ANY_TOOL", "check", "parse_result_path", "subset"]
@@ -25,7 +28,16 @@ __all__ = ["ANY_TOOL", "check", "parse_result_path", "subset"]
 KIND = "stub_calls"
 ANY_TOOL = "*"
 # With `tool: "*"` there is no tool to read a result from, so only these apply.
-ANY_TOOL_FIELDS = ("type", "tool", "made", "count", "turn", "outcome", "args")
+ANY_TOOL_FIELDS = (
+    "type",
+    "tool",
+    "write_tools",
+    "made",
+    "count",
+    "turn",
+    "outcome",
+    "args",
+)
 FIELDS = (*ANY_TOOL_FIELDS, "error_contains", "result", "result_keys")
 
 Segment = Union[str, int, None]  # a field name, an index, or None for `[*]`
@@ -140,6 +152,8 @@ def _error_text(call: Mapping[str, Any]) -> str:
 
 def _describe(spec: Mapping[str, Any]) -> str:
     tool = str(spec.get("tool"))
+    if spec.get("write_tools") is True:
+        tool = "any write tool"
     parts = ["any stub tool" if tool == ANY_TOOL else tool]
     for key in ("turn", "outcome", "args", "error_contains", "result", "result_keys"):
         if key in spec:
@@ -150,12 +164,17 @@ def _describe(spec: Mapping[str, Any]) -> str:
 
 def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> GraderResult:
     tool = spec.get("tool")
-    if not isinstance(tool, str):
-        return fail(KIND, "stub_calls needs a tool")
+    write_names = writes.write_tools() if spec.get("write_tools") is True else None
+    if write_names is None and not isinstance(tool, str):
+        return fail(KIND, "stub_calls needs a tool or write_tools")
+
+    def wanted(call: Mapping[str, Any]) -> bool:
+        if write_names is not None:
+            return call.get("name") in write_names
+        return call.get("name") == tool or (tool == ANY_TOOL and not call.get("pseudo"))
+
     calls: List[Dict[str, Any]] = [
-        call
-        for call in load_jsonl(run.records / "stub-calls.jsonl")
-        if (tool == ANY_TOOL or call.get("name") == tool) and not call.get("pseudo")
+        call for call in load_jsonl(run.records / "stub-calls.jsonl") if wanted(call)
     ]
     if "turn" in spec:
         calls = [c for c in calls if c.get("turn") == spec["turn"]]
@@ -179,7 +198,7 @@ def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> Grade
     what = _describe(spec)
     if not made:
         if calls:
-            if tool == ANY_TOOL:
+            if tool == ANY_TOOL or write_names is not None:
                 first = calls[0]
                 return fail(
                     KIND,

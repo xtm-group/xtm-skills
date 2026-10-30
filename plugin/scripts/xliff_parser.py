@@ -1,10 +1,11 @@
 """Parser for XLIFF 1.2 and 2.0 bilingual files (`XLIFF`).
 
 `parse_text` returns one entry per `trans-unit` (1.2) or `segment` (2.0): `text`
-is the raw `target`, `source` the raw `source`, the target `state` a flag. A
-missing, empty or whitespace-only target is untranslated; `translate="no"` is
-not an entry. The key is the unit `id`, prefixed with the file's `original` when
-there are several. Malformed XML, a DOCTYPE and a repeated key raise `ParseError`.
+is the raw `target`, `source` the raw `source`, the target `state` a flag, the
+unit's `note` texts the note. A missing, empty or whitespace-only target is
+untranslated; `translate="no"` is not an entry. The key is the unit `id`,
+prefixed with the file's `original` when there are several. Malformed XML, a
+DOCTYPE and a repeated key raise `ParseError`.
 Standard library only; no network access.
 """
 
@@ -106,6 +107,14 @@ def _state(unit: xml_reader.Element) -> Tuple[str, ...]:
     return (state,) if state else ()
 
 
+def _note(document: xml_reader.XmlDocument, unit: xml_reader.Element) -> Optional[str]:
+    notes = unit.find_all("note")  # 1.2; 2.0 holds them in `notes`
+    for holder in unit.find_all("notes"):
+        notes.extend(holder.find_all("note"))
+    texts = [document.inner(note).strip() for note in notes]
+    return "\n".join(text for text in texts if text) or None
+
+
 def parse_catalog(text: str) -> Tuple[List[Entry], Optional[str]]:
     """Parse decoded `text` as XLIFF 1.2 or 2.0: its entries and target language."""
     document = xml_reader.parse(text)
@@ -122,6 +131,7 @@ def parse_catalog(text: str) -> Tuple[List[Entry], Optional[str]]:
                 line=item.unit.line,
                 flags=item.flags,
                 source=document.inner(sources[0]) if sources else None,
+                note=_note(document, item.unit),
             )
         )
     return entries, language

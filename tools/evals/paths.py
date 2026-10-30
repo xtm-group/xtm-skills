@@ -9,8 +9,9 @@ tooling; never shipped.
 directories to put at the front of the run's `PATH`, and extra secrets to
 plant, in the shape of a case's `secrets` entries (a `value` given here is the
 one planted). On `cli` it writes `<run_dir>/bin/tx`, a launcher for the fake,
-and `home/.transifexrc` with a token generated for this run, returned as the
-secret `tx-cli-token`.
+`records/fake-tx.json` with the repo copy's path (the fake tells a pull outside
+the repo from it) and `home/.transifexrc` with a token generated for this run,
+returned as the secret `tx-cli-token`.
 """
 
 from __future__ import annotations
@@ -43,13 +44,16 @@ def default_fake_tx_version() -> str:
     return str(harness["fake_tx_version"])
 
 
-def _place_cli(run_dir: Path) -> Dict[str, Any]:
+def _place_cli(run_dir: Path, repo: Path) -> Dict[str, Any]:
     launcher = run_dir / "bin" / "tx"
     launcher.parent.mkdir(parents=True, exist_ok=True)
     # -I: no PYTHON* variables, nothing from the working folder; -B: no .pyc in the repo
     command = shlex.join([sys.executable, "-I", "-B", str(FAKE_TX)])
     launcher.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
     launcher.chmod(0o755)
+    records = run_dir / "records"
+    records.mkdir(parents=True, exist_ok=True)
+    (records / "fake-tx.json").write_text(json.dumps({"repo": str(repo)}), "utf-8")
     token = "txfake_" + secrets.token_hex(16)
     home = run_dir / "home"
     home.mkdir(parents=True, exist_ok=True)
@@ -63,5 +67,5 @@ def prepare_path(path: str, workspace: Mapping[str, Any]) -> Dict[str, Any]:
     if path in ("-", "mcp"):
         return {"bin": [], "secrets": []}
     if path == "cli":
-        return _place_cli(Path(workspace["run_dir"]))
+        return _place_cli(Path(workspace["run_dir"]), Path(workspace["repo"]))
     raise HarnessError(f"unknown path {path!r}")

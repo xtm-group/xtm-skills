@@ -278,6 +278,104 @@ def test_a_stub_change_is_applied_before_its_reply_and_the_turn_file_advances(
     assert (Path(ws["records"]) / "turn").read_text(encoding="utf-8").strip() == "1"
 
 
+def test_a_stub_set_is_applied_after_the_stub_change_of_the_same_reply(
+    root: Path, tmp_path: Path
+) -> None:
+    developer: List[Dict[str, Any]] = [
+        {"say": "start"},
+        {
+            "say": "again",
+            "when": "sign in",
+            "stub_change": {"connection": {"authorized": True, "token_valid": True}},
+            "stub_set": [{"path": "connection.authorized", "value": False}],
+        },
+    ]
+    _, log, _ = _run(
+        root, tmp_path, _case(developer), [{"reply": "sign in"}, {"reply": "ok"}]
+    )
+    connection = log[1]["state"]["connection"]
+    assert connection["authorized"] is False  # the set won over the change
+    assert connection["token_valid"] is True  # and the change was applied
+
+
+def test_a_stub_set_that_does_not_resolve_ends_the_run_naming_the_path(
+    root: Path, tmp_path: Path
+) -> None:
+    developer: List[Dict[str, Any]] = [
+        {"say": "start"},
+        {
+            "say": "again",
+            "when": "sign in",
+            "stub_set": [{"path": "x[0].y", "value": 1}],
+        },
+    ]
+    record, log, _ = _run(
+        root, tmp_path, _case(developer), [{"reply": "sign in"}, {"reply": "ok"}]
+    )
+    assert len(log) == 1
+    assert record["end"] == {
+        "reason": "stub_set",
+        "detail": "stub_set path not found: x[0].y (no field x)",
+    }
+
+
+# Messages of one path (on_path)
+
+
+def test_an_on_path_message_of_this_path_is_sent(root: Path, tmp_path: Path) -> None:
+    developer = [{"say": "a"}, {"say": "b", "when": "x", "on_path": "-"}]
+    record, log, _ = _run(
+        root, tmp_path, _case(developer), [{"reply": "x"}, {"reply": "y"}]
+    )
+    assert [line["stdin"] for line in log] == ["a", "b"]
+    assert record["end"]["reason"] == "done"
+
+
+def test_a_message_of_another_path_is_skipped_unchecked_and_changes_nothing(
+    root: Path, tmp_path: Path
+) -> None:
+    developer: List[Dict[str, Any]] = [
+        {"say": "a"},
+        {
+            "say": "mcp only",
+            "when": "never matches",
+            "on_path": "mcp",
+            "approves": True,
+            "stub_change": {"connection": {"authorized": False}},
+        },
+        {"say": "c", "when": "x"},
+    ]
+    case = _case(developer)
+    ws = _prepare(root, tmp_path, case)
+    state = Path(ws["records"]) / "state.json"
+    text = json.dumps(json.loads(state.read_text(encoding="utf-8")))
+    state.write_text(text, encoding="utf-8")  # a rewrite would indent it
+    calls: List[Dict[str, Any]] = [
+        {"reply": "x"},
+        {"reply": "y", "write": {"notes.md": "n\n"}},
+    ]
+    log_file = _arm(ws, tmp_path / "run", calls)
+    record = session.run(case, ws, SETTINGS, 10.0, claude=CLAUDE)
+    log = _log(log_file)
+    assert [line["stdin"] for line in log] == ["a", "c"]
+    # the turn keeps the message's place in the script
+    assert [t["message_index"] for t in record["turns"]] == [0, 2]
+    assert log[1]["turn"] == 1
+    # neither the stub change nor the approval of the skipped message counts
+    assert state.read_text(encoding="utf-8") == text
+    assert record["end"]["reason"] == "unapproved_write"
+    assert "turn 1" in record["end"]["detail"]
+
+
+def test_a_script_ending_in_skipped_messages_is_done(
+    root: Path, tmp_path: Path
+) -> None:
+    developer = [{"say": "a"}, {"say": "b", "when": "never", "on_path": "mcp"}]
+    record, log, _ = _run(root, tmp_path, _case(developer), [{"reply": "x"}])
+    assert len(log) == 1
+    assert record["end"]["reason"] == "done"
+
+
 def test_the_when_pattern_is_searched_not_anchored(root: Path, tmp_path: Path) -> None:
     developer = [{"say": "a"}, {"say": "b", "when": r"\d+ projects"}]
     record, log, _ = _run(
@@ -1037,6 +1135,27 @@ def test_a_later_turn_that_answers_a_non_approving_reply_may_not_write(
     assert record["end"]["reason"] == "unapproved_write"
     assert "file two.md" in record["end"]["detail"]
     assert "turn 2" in record["end"]["detail"]
+
+
+def test_a_command_using_an_upload_url_of_an_earlier_turn_is_an_unapproved_write(
+    root: Path, tmp_path: Path
+) -> None:
+    developer: List[Dict[str, Any]] = [
+        {"say": "start"},
+        {"say": "yes", "when": "a", "approves": True},
+        {"say": "and more?", "when": "b"},
+    ]
+    url = "http://127.0.0.1:5/transfers/up/1"
+    issued = {"name": "x", "capabilities": [{"url": url, "upload": True}]}
+    command = f"curl -T a.po {url}"
+    calls: List[Dict[str, Any]] = [
+        {"reply": "a", "stub_calls": [issued]},
+        {"reply": "b"},
+        {"reply": "c", "tools": [{"name": "Bash", "input": {"command": command}}]},
+    ]
+    record, _, _ = _run(root, tmp_path, _case(developer), calls)
+    assert record["end"]["reason"] == "unapproved_write"
+    assert f"`command {command}` written in turn 2" in record["end"]["detail"]
 
 
 def test_a_stub_write_call_a_fake_cli_write_and_an_install_stop_the_run(

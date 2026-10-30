@@ -4,7 +4,8 @@
 its key form (`a<TX_DOT>b` for a dot in a key, `days.[0]` for a list item).
 Empty values, nulls and plain values YAML 1.1 types as a boolean, number or date
 are not entries; a quoted value is text. Only Rails YAML has plurals. A value
-that came through an alias or a merge is not an entry.
+that came through an alias or a merge is not an entry. A key's note is the
+comment lines above it, as Transifex reads them.
 Standard library only; no network access.
 """
 
@@ -19,6 +20,7 @@ import yaml_reader
 from locale_entries import (
     CATEGORIES,
     Entry,
+    LineIndex,
     ParseError,
 )
 from textfile import read_and_parse
@@ -198,11 +200,27 @@ def _read(text: str, fmt: str) -> Tuple[List[_Leaf], Optional[str]]:
     return leaves, entry.key
 
 
+def _note(between: str) -> Optional[str]:
+    """The comment lines that end `between`, blank lines skipped, joined by spaces."""
+    lines = [line.strip() for line in between.split("\n") if line.strip()]
+    notes: List[str] = []
+    for line in reversed(lines):
+        if not line.startswith("#"):
+            break
+        notes.append(line[1:].strip())
+    return " ".join(reversed(notes)) or None
+
+
 def parse_catalog(text: str, fmt: str) -> Tuple[List[Entry], Optional[str]]:
     """Parse decoded `text` as `fmt` (`YML` or `YAML_GENERIC`): entries and language."""
     leaves, language = _read(text, fmt)
+    starts = LineIndex(text).starts
     entries = []
+    end = 0  # the offset after the previous entry's value
     for leaf in leaves:
+        note = _note(text[end : starts[leaf.line - 1]])
+        last = leaf.forms[-1][1]
+        end = starts[last.end_line - 1] + last.end_col - 1
         if leaf.forms[0][0] is None:
             entries.append(
                 Entry(
@@ -210,11 +228,12 @@ def parse_catalog(text: str, fmt: str) -> Tuple[List[Entry], Optional[str]]:
                     leaf.forms[0][1].text,
                     line=leaf.line,
                     context=leaf.context,
+                    note=note,
                 )
             )
         else:
             plurals = {str(form): scalar.text for form, scalar in leaf.forms}
-            entries.append(Entry(leaf.key, plurals=plurals, line=leaf.line))
+            entries.append(Entry(leaf.key, plurals=plurals, line=leaf.line, note=note))
     return entries, language
 
 

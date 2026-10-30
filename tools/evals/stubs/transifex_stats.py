@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional
 
+from evals.fakes.txengine import included
 from evals.stubs import errors
 from evals.stubs.registry import Context, Handler, Registry
 
@@ -22,12 +23,6 @@ TIMES = (
     "last_review_update",
     "last_proofread_update",
 )
-
-
-def _included(translation: Optional[Mapping[str, Any]], kind: str) -> bool:
-    if not translation or not translation.get("text"):
-        return False
-    return kind == "translated" or translation.get(kind) is True
 
 
 def language_stats(
@@ -62,7 +57,7 @@ def language_stats(
             translation = (entry.get("translations") or {}).get(code)
             words = len(entry["source"].split())
             for kind, count in counts.items():
-                if _included(translation, kind):
+                if included(translation, kind):
                     count[0] += 1
                     count[1] += words
         rows.append(

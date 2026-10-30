@@ -18,6 +18,7 @@ __all__ = [
     "fail",
     "load_jsonl",
     "ok",
+    "same_json",
     "tool_uses",
     "turn_text",
 ]
@@ -49,6 +50,21 @@ def ok(kind: str, reason: str = "") -> GraderResult:
 
 def fail(kind: str, reason: str) -> GraderResult:
     return {"type": kind, "ok": False, "reason": reason}
+
+
+def same_json(wanted: Any, actual: Any) -> bool:
+    """Equality that keeps JSON types apart: `true` is not `1`, `1` is not `1.0`."""
+    if type(wanted) is not type(actual):
+        return False
+    if isinstance(wanted, list):
+        return len(wanted) == len(actual) and all(
+            same_json(w, a) for w, a in zip(wanted, actual)
+        )
+    if isinstance(wanted, dict):
+        return wanted.keys() == actual.keys() and all(
+            same_json(value, actual[key]) for key, value in wanted.items()
+        )
+    return bool(wanted == actual)
 
 
 def load_jsonl(path: Path) -> List[Dict[str, Any]]:

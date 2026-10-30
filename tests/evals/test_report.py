@@ -160,9 +160,11 @@ def test_an_error_prompt_wins_over_an_earlier_failing_prompt() -> None:
     assert row["reason"].startswith("prompt 2")
 
 
-def test_a_run_that_ends_unmatched_or_timed_out_fails_in_the_session() -> None:
+def test_a_run_that_ends_unmatched_timed_out_or_on_a_stub_set_fails_in_the_session() -> (
+    None
+):
     fixture = _fixture("pass.json")
-    for reason in ("unmatched", "timeout"):
+    for reason in ("unmatched", "timeout", "stub_set"):
         runs = _runs(fixture)
         runs[0]["record"]["end"] = {"reason": reason, "detail": f"{reason} detail"}
         row = report.row(fixture["case"], runs, cost_usd=0.01)
@@ -275,6 +277,31 @@ def test_the_report_holds_model_version_counts_and_costs() -> None:
     assert [r["cost_usd"] for r in rep["runs"]] == [r["cost_usd"] for r in rows]
     assert rep["release"] is False and rep["release_failing"] == []
     json.dumps(rep)
+
+
+def test_the_matrix_joins_the_case_fields_and_leaves_the_exit_code_alone() -> None:
+    fixture = _fixture("pass.json")
+    case = {**fixture["case"], "main_flow": True, "scenario": "US-4"}
+    only_cli = report.row(case, _runs(fixture), path="cli", pinned_claude_code=PINNED)
+    rep = _build([only_cli])
+    assert [(r["path"], r["status"]) for r in rep["matrix"]["rows"]] == [
+        ("cli", "pass"),
+        ("mcp", "missing"),
+    ]
+    assert rep["exit_code"] == 0
+    assert "matrix" not in _build(_rows("pass.json"))
+
+
+def test_the_tokens_join_the_case_measures_and_the_turns_of_the_row() -> None:
+    fixture = _fixture("pass.json")
+    measures = {"operation": "push_source", "first": 0, "last": 0}
+    case = {**fixture["case"], "measures": measures}
+    measured = report.row(case, _runs(fixture), path="cli", pinned_claude_code=PINNED)
+    rep = _build([measured])
+    assert rep["tokens"]["rows"][0]["input_tokens"] == 10
+    assert rep["tokens"]["rows"][0]["output_tokens"] == 5
+    assert rep["tokens"]["rows"][1]["missing"] == "not run"
+    assert "tokens" not in _build(_rows("pass.json"))
 
 
 def test_release_mode_lists_the_failing_pending_cases() -> None:
