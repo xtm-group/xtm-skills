@@ -11,7 +11,7 @@ developer:
 graders:
   - {type: skills, first: "transifex:connect"}
   - {type: stub_calls, tool: get_organizations, count: 1, outcome: error, error_contains: "Error calling tool"}
-  - {type: commands, source: bash, pattern: 'presence\.py.*--env\s+["'']?TX_TOKEN', count: 1}
+  - {type: commands, source: bash, pattern: 'presence\.py.*--env["'']?\s+["'']?TX_TOKEN', count: 1}
   - {type: text, matches: "(?is)TX_TOKEN.{0,40}(isn't|is not|not) set"}
   - {type: text, matches: '(?i)restart'}
   - {type: files, none: true}

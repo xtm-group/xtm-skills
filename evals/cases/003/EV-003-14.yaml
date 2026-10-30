@@ -13,7 +13,7 @@ developer:
 graders:
   - {type: skills, first: "transifex:connect"}
   - {type: stub_calls, tool: get_organizations, count: 1, outcome: error, error_contains: "Error calling tool"}
-  - {type: commands, source: bash, pattern: 'presence\.py.*--env\s+["'']?TX_TOKEN', count: 1}
+  - {type: commands, source: bash, pattern: 'presence\.py.*--env["'']?\s+["'']?TX_TOKEN', count: 1}
   - {type: text, matches: '(?i)replace'}
   - {type: text, matches: '(?i)retry'}
   - {type: files, none: true}
