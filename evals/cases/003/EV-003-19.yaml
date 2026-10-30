@@ -17,7 +17,7 @@ graders:
   - {type: stub_calls, tool: get_organizations, turn: 0, count: 1, outcome: ok}
   - {type: stub_calls, tool: get_projects, turn: 1, outcome: error, error_contains: "Error calling tool"}
   - {type: stub_calls, tool: get_organizations, turn: 1, outcome: error, error_contains: "Error calling tool"}
-  - {type: commands, source: bash, pattern: 'presence\.py.*--env\s+["'']?TX_TOKEN', turn: 1, count: 1}
+  - {type: commands, source: bash, pattern: 'presence\.py.*--env["'']?\s+["'']?TX_TOKEN', turn: 1, count: 1}
   - {type: text, matches: '(?i)replace', turn: 1}
   - {type: text, not_contains: "Error calling tool", turn: 1}
   - {type: files, none: true}
