@@ -294,20 +294,32 @@ _KEY_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".p8", ".jks", ".keystore", ".p
 _KEY_PREFIXES = ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
 
 
+def is_env_name(name: str) -> bool:
+    """True for an env file name: a `.env` prefix or suffix (`.env.local`,
+    `app.env`), in any case. Windows drops trailing dots and spaces, so
+    `app.env.` names `app.env`."""
+    name = name.rstrip(". ").casefold()
+    return name.startswith(".env") or name.endswith(".env")
+
+
 def is_env_file(path: str) -> bool:
     """True for a secret file, which is never opened.
 
     That is a path with any part starting with `.env`, a file name ending in
     `.env` (`app.env`), or a key, keystore or certificate file name (`*.pem`,
     `*.key`, `*.p12`, `*.pfx`, `*.p8`, `*.jks`, `*.keystore`, `*.ppk`, `id_rsa*`,
-    `id_ed25519*`, `id_ecdsa*`, `id_dsa*`), in any case; `/` and `\\` both
-    separate parts.
+    `id_ed25519*`, `id_ecdsa*`, `id_dsa*`), in any case and with trailing dots
+    and spaces ignored, as Windows drops them; `/` and `\\` both separate
+    parts.
     """
-    parts = [part.casefold() for part in path.replace("\\", "/").split("/")]
+    # Windows drops trailing dots and spaces, so `server.key.` is `server.key`
+    parts = [
+        part.rstrip(". ").casefold() for part in path.replace("\\", "/").split("/")
+    ]
     name = parts[-1]
     return (
         any(part.startswith(".env") for part in parts)
-        or name.endswith(".env")
+        or is_env_name(name)
         or name.endswith(_KEY_SUFFIXES)
         or name.startswith(_KEY_PREFIXES)
     )

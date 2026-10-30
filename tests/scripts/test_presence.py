@@ -242,7 +242,7 @@ def test_an_unreadable_file_is_reported_without_content(
 
 
 @pytest.mark.parametrize(
-    "name", ["README.md", "settings.json", "config.env", "env", "notes.txt"]
+    "name", ["README.md", "settings.json", "envs.json", "env", "notes.txt"]
 )
 def test_a_file_that_is_not_an_env_file_is_refused(
     check: Callable[..., Result], tmp_path: Path, name: str
@@ -252,6 +252,33 @@ def test_a_file_that_is_not_an_env_file_is_refused(
         1,
         {"error": "only .env files can be checked"},
     )
+
+
+@pytest.mark.parametrize("name", ["config.env", "APP.ENV", ".env.local"])
+def test_any_env_file_name_can_be_checked(
+    check: Callable[..., Result], tmp_path: Path, name: str
+) -> None:
+    _dotenv(tmp_path, f"A={SENTINEL}\n", name)
+    assert (
+        _checks(check("--dotenv", name, "--key", "A", cwd=tmp_path))[0]["set"] is True
+    )
+
+
+def test_a_colon_assignment_is_read_as_dotenv_reads_it(
+    check: Callable[..., Result], tmp_path: Path
+) -> None:
+    _dotenv(tmp_path, f"A: {SENTINEL}\nB:\nC:{SENTINEL}\nD : {SENTINEL}\n")
+    rows = _checks(
+        check(
+            "--dotenv", ".env", "--key", "A", "--key", "B", "--key", "D", cwd=tmp_path
+        )
+    )
+    # dotenv reads no blank before the colon
+    assert [(row["name"], row["set"]) for row in rows] == [
+        ("A", True),
+        ("B", False),
+        ("D", False),
+    ]
 
 
 def test_a_file_in_a_folder_named_like_an_env_file_is_refused(

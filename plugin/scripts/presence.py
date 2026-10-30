@@ -1,7 +1,7 @@
 """Presence check: is a credential set, yes or no.
 
-Answers for an environment variable (`--env NAME`) or a key of an `.env*` file
-(`--dotenv PATH --key NAME`). It keeps only whether each name is set (true,
+Answers for an environment variable (`--env NAME`) or a key of an env file, a
+`.env*` or `*.env` name in any case (`--dotenv PATH --key NAME`). It keeps only whether each name is set (true,
 false, or null when the file can't be read): no value, no length, no hash and
 no slice of a value is ever kept, printed or put in an error. Standard library
 only; no network access.
@@ -18,17 +18,19 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
 from script_result import fail, ok, run  # noqa: E402
-from textfile import TextDecodeError, read_text  # noqa: E402
+from textfile import TextDecodeError, is_env_name, read_text  # noqa: E402
 
 _NAME_PATTERN = r"[A-Za-z_][A-Za-z0-9_]{0,127}"
 _NAME = re.compile(_NAME_PATTERN)
-_ASSIGNMENT = re.compile(rf"(?:export\s+)?({_NAME_PATTERN})\s*=(.*)")
+# `KEY=value`, or `KEY: value` as Node's dotenv also reads it (no blank before
+# the colon); shared with native_env.py
+ENV_ASSIGNMENT = re.compile(rf"(?:export\s+)?({_NAME_PATTERN})(?:\s*=|:\s)(.*)")
 _INLINE_COMMENT = re.compile(r"\s#")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
 def _is_assigned(rest: str) -> bool:
-    """Whether the text after `=` holds a value; the value itself is not kept."""
+    """Whether the text after `=` or `:` holds a value; the value itself is not kept."""
     value = rest.lstrip()
     if value[:1] in ("'", '"'):
         end = value.find(value[0], 1)
@@ -42,12 +44,12 @@ def _is_assigned(rest: str) -> bool:
 def keys_set(text: str, names: Sequence[str]) -> Dict[str, bool]:
     """For each name, whether the dotenv `text` sets it to a non-empty value.
 
-    Lines are `[export ]KEY=VALUE`, `#` starts a comment line, a value may be
+    Lines are `[export ]KEY=VALUE` or `KEY: VALUE`, `#` starts a comment line, a value may be
     quoted, an unquoted value ends at ` #`, and the last assignment wins.
     """
     state = dict.fromkeys(names, False)
     for line in _LINE_BREAK.split(text):
-        match = _ASSIGNMENT.match(line.strip())
+        match = ENV_ASSIGNMENT.match(line.strip())
         if match is not None and match.group(1) in state:
             state[match.group(1)] = _is_assigned(match.group(2))
     return state
@@ -94,7 +96,7 @@ def main() -> None:
     for option, operand in zip(args[::2], args[1::2]):
         if option == "--dotenv":
             operand = operand.replace("\\", "/")
-            if not os.path.basename(operand).startswith(".env"):
+            if not is_env_name(os.path.basename(operand)):
                 fail("only .env files can be checked")
             wanted.append((operand, []))
             continue

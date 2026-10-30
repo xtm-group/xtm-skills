@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -405,19 +406,20 @@ def test_every_literal_in_a_formatted_file_counts(
 def test_one_literal_two_patterns_find_gives_one_row(
     literals: Callable[..., Result], tmp_path: Path
 ) -> None:
+    # the assignment and the script form both match at the name
     _write(
         tmp_path,
         "package.json",
         "{\n"
         '  "scripts": {\n'
-        f'    "push": "txjs-cli push src --secret=\'{SENTINEL}\'",\n'
-        '    "setup": "node -e \\"require(\'./tx\').init()\\""\n'
-        "  },\n"
-        '  "dependencies": { "@transifex/native": "^7.0.0" }\n'
+        f'    "push": "APP_TRANSIFEX_SECRET=\'{SENTINEL}\' txjs-cli push"\n'
+        "  }\n"
         "}\n",
     )
 
-    assert _found(literals("package.json")) == [("package.json", 3, "secret")]
+    assert _found(literals("package.json")) == [
+        ("package.json", 3, "APP_TRANSIFEX_SECRET")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -559,7 +561,7 @@ def test_env_large_and_unreadable_files_are_skipped_unread(
         b"// pad\n" * (2 * 1024 * 1024 // 7)
         + f'TRANSIFEX_TOKEN = "{SENTINEL}"\n'.encode()
     )
-    (tmp_path / "bad.js").write_bytes(b"\x80\x81 not text\n")
+    (tmp_path / "bad.js").write_bytes(b"\x80\x00 not text\n")
     (tmp_path / "folder").mkdir()
     read: List[str] = []
     real = textfile.read_text
@@ -591,6 +593,8 @@ def test_env_large_and_unreadable_files_are_skipped_unread(
         {"file": "folder", "reason": "cannot-be-read"},
         {"file": "missing.js", "reason": "cannot-be-read"},
     ]
+    # a file no one checked may hold a literal; an env file is never opened
+    assert value["files"] == ["big.js", "bad.js", "folder", "missing.js"]
     assert not {".env.local", ".env", "app.env", "big.js"} & set(read)
 
 
@@ -1073,3 +1077,312 @@ def test_no_network_or_process_module_is_imported() -> None:
             imported.add(node.module.split(".")[0])
 
     assert not imported & {"socket", "urllib", "http", "ssl", "subprocess", "asyncio"}
+
+
+# -- comments, decoding and speed ---------------------------------------------
+
+
+def test_a_stray_byte_never_hides_a_literal(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    (tmp_path / "app.js").write_bytes(
+        b"// caf\xe9\n" + f'const TRANSIFEX_SECRET = "{SENTINEL}";\n'.encode()
+    )
+
+    assert _found(literals("app.js")) == [("app.js", 2, "TRANSIFEX_SECRET")]
+
+
+def test_a_typed_options_object_counts(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "src/push.ts",
+        'import { createNativeInstance } from "@transifex/native";\n'
+        f'const opts: NativeOptions = {{ token: T, secret: "{SENTINEL}" }};\n'
+        "const tx = createNativeInstance(opts);\n",
+    )
+
+    assert _found(literals("src/push.ts")) == [("src/push.ts", 2, "secret")]
+
+
+def test_a_bare_name_never_assigned_gives_no_row(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "src/push.js",
+        "const tx = createNativeInstance(opts);\n"
+        f'session({{ secret: "{SENTINEL}" }});\n',
+    )
+
+    assert _found(literals("src/push.js")) == []
+
+
+@pytest.mark.parametrize(
+    "call", ["Sentry.init({ dsn: D, tokenizer: t, ", "auth.init({ tokenUrl: u, "]
+)
+def test_a_word_holding_token_is_not_a_token(
+    literals: Callable[..., Result], tmp_path: Path, call: str
+) -> None:
+    _write(tmp_path, "src/app.js", f'{call}secret: "{SENTINEL}" }});\n')
+
+    assert _found(literals("src/app.js")) == []
+
+
+@pytest.mark.parametrize(
+    "rel, text, rows",
+    [
+        (
+            "src/i18n.js",
+            f'tx.init({{\n  token: TOKEN, // see docs :)\n  secret: "{SENTINEL}",\n}});\n',
+            [(3, "secret")],
+        ),
+        (
+            "shop/apps.py",
+            f'init(\n    TRANSIFEX_TOKEN,  # step 1)\n    secret="{SENTINEL}",\n)\n',
+            [(3, "secret")],
+        ),
+        (
+            "src/i18n.js",
+            "tx.init({ token: T, // see (1\n});\n"
+            f'app.use(session({{ secret: "{SENTINEL}" }}));\n',
+            [],
+        ),
+        (
+            "src/i18n.js",
+            f'tx.init({{ token: T, /* ) */ secret: "{SENTINEL}" }});\n',
+            [(1, "secret")],
+        ),
+        (
+            "src/i18n.js",
+            f'tx.init({{ token: T, note: "a\\"b(", secret: "{SENTINEL}" }});\n'
+            f'session({{ secret: "{SENTINEL}" }});\n',
+            [(1, "secret")],
+        ),
+    ],
+    ids=["js-comment-close", "py-comment-close", "js-comment-open", "block", "escape"],
+)
+def test_a_bracket_in_a_comment_or_string_does_not_count(
+    literals: Callable[..., Result],
+    tmp_path: Path,
+    rel: str,
+    text: str,
+    rows: List[Tuple[int, str]],
+) -> None:
+    _write(tmp_path, rel, text)
+
+    assert _found(literals(rel)) == [(rel, n, k) for n, k in rows]
+
+
+@pytest.mark.parametrize("unit", ["x.init((;", "n.init(e);", "n.init(v{});"])
+def test_a_2_mb_file_of_calls_is_checked_in_under_10_seconds(
+    literals: Callable[..., Result], tmp_path: Path, unit: str
+) -> None:
+    count = 2 * 1024 * 1024 // len(unit) - 1
+    # `{}` takes a new name per call, so no lookup is cached
+    (tmp_path / "gen.js").write_text("".join(unit.format(i) for i in range(count)))
+    started = time.monotonic()
+
+    assert _found(literals("gen.js")) == []
+    assert time.monotonic() - started < 10
+
+
+def test_a_file_that_fails_after_its_check_cannot_be_read(
+    literals: Callable[..., Result],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write(tmp_path, "a.js", "x\n")
+    _write(tmp_path, "b.js", "x\n")
+    real_stat = Path.stat
+
+    def stat(self: Path, *args: Any, **kwargs: Any) -> Any:
+        # `is_file` passes, the size check fails
+        if self.name == "a.js" and not kwargs and not args:
+            raise OSError("gone")
+        return real_stat(self, *args, **kwargs)
+
+    def read_text(path: Any, declared: Any = None) -> Tuple[str, str]:
+        raise OSError("gone")
+
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
+    monkeypatch.setattr(native_env, "read_text", read_text)
+
+    code, value = literals("a.js", "b.js")
+
+    assert code == 0
+    assert value["skipped"] == [
+        {"file": "a.js", "reason": "cannot-be-read"},
+        {"file": "b.js", "reason": "cannot-be-read"},
+    ]
+
+
+def test_a_colon_line_is_a_present_key(
+    placeholders: Callable[..., Result], tmp_path: Path
+) -> None:
+    env = tmp_path / ".env"
+    env.write_bytes(b"VITE_TRANSIFEX_TOKEN: pub\n")
+
+    code, value = placeholders("--env-file", ".env", "--keys", "VITE_TRANSIFEX_TOKEN")
+
+    assert (code, value["skipped"]) == (0, ["VITE_TRANSIFEX_TOKEN"])
+    assert env.read_bytes() == b"VITE_TRANSIFEX_TOKEN: pub\n"
+
+
+def test_an_env_file_that_cannot_be_read_cannot_be_written(
+    placeholders: Callable[..., Result],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / ".env").write_bytes(b"A=1\n")
+
+    def read_bytes(self: Path) -> bytes:
+        raise OSError("gone")
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+    code, value = placeholders("--env-file", ".env", "--keys", "TRANSIFEX_TOKEN")
+
+    assert (code, value) == (1, {"error": "cannot be written", "file": ".env"})
+
+
+def test_an_env_file_that_is_not_utf8_is_refused_unchanged(
+    placeholders: Callable[..., Result], tmp_path: Path
+) -> None:
+    env = tmp_path / ".env"
+    env.write_bytes(b"A=\xff\n")
+
+    code, value = placeholders("--env-file", ".env", "--keys", "TRANSIFEX_TOKEN")
+
+    assert (code, value) == (1, {"error": "env file is not UTF-8 text", "file": ".env"})
+    assert env.read_bytes() == b"A=\xff\n"
+
+
+def test_nested_sdk_calls_count_each_secret_once(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "src/i18n.js",
+        "tx.init({ token: T, cache: createNativeInstance({\n"
+        f'  secret: "{SENTINEL}" }}),\n  secret: "{SENTINEL}" }});\n',
+    )
+
+    assert _found(literals("src/i18n.js")) == [
+        ("src/i18n.js", 2, "secret"),
+        ("src/i18n.js", 3, "secret"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "TRANSIFEX_TOKEN_PROD",
+        "TX_TOKEN_V2",
+        "transifexToken",
+        "apiToken",
+        "nativeTokens",
+    ],
+)
+def test_a_token_named_in_any_spelling_counts(
+    literals: Callable[..., Result], tmp_path: Path, token: str
+) -> None:
+    _write(tmp_path, "app.py", f'init({token}, ["el"], secret="{SENTINEL}")\n')
+
+    assert _found(literals("app.py")) == [("app.py", 1, "secret")]
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "function setup(options: NativeOptions = {}) {}\n",
+        "const a = { options: base }, b = {};\n",
+        "// const options = {};\n",
+    ],
+    ids=["default-param", "object-key", "comment"],
+)
+def test_every_object_assigned_to_the_name_counts(
+    literals: Callable[..., Result], tmp_path: Path, before: str
+) -> None:
+    _write(
+        tmp_path,
+        "src/push.ts",
+        before
+        + f'const options = {{ token: T, secret: "{SENTINEL}" }};\n'
+        + "const tx = createNativeInstance(options);\n",
+    )
+
+    assert _found(literals("src/push.ts")) == [("src/push.ts", 2, "secret")]
+
+
+@pytest.mark.parametrize(
+    "rel, text, rows",
+    [
+        (
+            "src/i18n.js",
+            "// call tx.init(token) once at boot\n"
+            "tx.init({ token: process.env.T });\n"
+            f'app.use(session({{ secret: "{SENTINEL}" }}));\n',
+            [],
+        ),
+        (
+            "src/i18n.js",
+            "tx.init({\n  token: T,\n  ok: /^(?:[a-z]+:)?\\/\\//i.test(u),\n"
+            f'  secret: "{SENTINEL}",\n}});\n',
+            [(4, "secret")],
+        ),
+        (
+            "app.py",
+            'init(\n    TRANSIFEX_TOKEN,\n    note="""see #12 (open\nissue""",\n'
+            f'    secret="{SENTINEL}",\n)\n',
+            [(5, "secret")],
+        ),
+        (
+            "src/i18n.js",
+            "const strip = (s) => s.replace(/\\/*$/, '');\n"
+            f"const tx = createNativeInstance({{ token: 't', secret: '{SENTINEL}' }});\n",
+            [(2, "secret")],
+        ),
+    ],
+    ids=["commented-call", "js-regex-slashes", "py-triple-quote", "js-regex-star"],
+)
+def test_comment_marks_in_code_and_calls_in_comments(
+    literals: Callable[..., Result],
+    tmp_path: Path,
+    rel: str,
+    text: str,
+    rows: List[Tuple[int, str]],
+) -> None:
+    _write(tmp_path, rel, text)
+
+    assert _found(literals(rel)) == [(rel, n, k) for n, k in rows]
+
+
+def test_utf16_with_no_bom_is_binary_and_not_read(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    (tmp_path / "u16.js").write_bytes(
+        f'createNativeInstance({{token: "t", secret: "{SENTINEL}"}})\n'.encode(
+            "utf-16-le"
+        )
+    )
+
+    code, value = literals("u16.js")
+
+    assert code == 0
+    assert value["skipped"] == [{"file": "u16.js", "reason": "not-text"}]
+    assert value["files"] == ["u16.js"]
+
+
+def test_a_code_file_under_an_env_folder_is_named_in_files(
+    literals: Callable[..., Result], tmp_path: Path
+) -> None:
+    _write(tmp_path, ".envs/config.js", f'TRANSIFEX_SECRET = "{SENTINEL}"\n')
+
+    code, value = literals(".envs/config.js")
+
+    assert code == 0
+    assert value["skipped"] == [{"file": ".envs/config.js", "reason": "env-file"}]
+    assert value["files"] == [".envs/config.js"]

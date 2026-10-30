@@ -8,8 +8,10 @@ into a `package.json` script. The string may start on the next line,
 where a formatter puts a long one. A public token written in a file is not
 reported: it ships in the app and is not a secret. It reports the file, line
 and key name only: no value, no length, no hash and no slice of a value is
-ever kept, printed or put in an error. Env files, files over 2 MB and files
-that are not text are skipped unread.
+ever kept, printed or put in an error. Env files and files over 2 MB are
+skipped unread, and a file holding a NUL byte is skipped as binary; `files`
+names every file the agent must not read, those with a literal and those it
+couldn't check.
 
 `add-placeholders --env-file <path> --keys <key>...` appends a comment line
 and an empty `KEY=` line for each key the env file doesn't hold yet. It never
@@ -31,11 +33,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
+from presence import ENV_ASSIGNMENT  # noqa: E402
 from script_result import fail, ok, run  # noqa: E402
 from textfile import (  # noqa: E402
     PathRefused,
     TextDecodeError,
     guard_path,
+    is_env_name,
     read_text,
 )
 
@@ -87,7 +91,11 @@ _SDK_CALL = re.compile(
     r"|(?<![A-Za-z0-9_$])createNativeInstance\s*\("
 )
 # The SDK's `init(` takes a token beside its secret; another library's doesn't.
-_TOKEN = re.compile("token", re.IGNORECASE)
+# A word of its own, after `_` (`TRANSIFEX_TOKEN_PROD`) or in camel case
+# (`transifexToken`, `nativeTokens`), so `tokenizer` and `tokenUrl` aren't one.
+_TOKEN = re.compile(r"(?i:(?:\b|_)tokens?(?=\b|_|\d))|(?<=[a-z0-9])Tokens?(?![a-z])")
+# `name = {`, or `name: Type = {` with no `,`, `;` or `=` in the type
+_ASSIGNED_OBJECT = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::[^=\n,;]+)?=\s*\{")
 _NAME_ONLY = re.compile(r"\s*([A-Za-z_$][\w$]*)\s*")
 _INIT_SECRET = re.compile(
     r"""(?<![A-Za-z0-9_$])(["']?)secret\1[ \t]*[:=]""" + _GAP + _VALUE
@@ -103,72 +111,148 @@ _SCRIPT_SECRET = re.compile(
     + _SCRIPT_VALUE
 )
 _KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
-_PRESENT = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
-def _closing(text: str, start: int, close: str) -> int:
-    """The index past the `close` that matches the bracket ending at `start`.
+_OPENING = {")": "(", "}": "{"}
 
-    Brackets inside quotes don't count; a `'` or `"` string ends at its line,
-    so an apostrophe in a comment can't hide the rest of the file.
+
+def _bracket_ends(
+    text: str, comment: str
+) -> Tuple[Dict[int, int], List[Tuple[int, int]]]:
+    """Each `(` and `{` in code, mapped to the index past its match (the end of
+    the file when it never closes), and the spans of the comments.
+
+    One pass over the file. Brackets inside quotes or comments don't count:
+    `comment` runs to the line's end, and with `//` a `/* */` is one too, but a
+    `//` right after `\\` is a regex's (`\\//`). A `'` or `"` string ends at its
+    line, so an apostrophe in a comment can't hide the rest of the file; with
+    `#` (Python), a tripled quote runs to its closing one.
     """
-    opening = {")": "(", "}": "{"}[close]
-    depth, quote, i = 1, "", start
-    while i < len(text) and depth:
+    ends: Dict[int, int] = {}
+    comments: List[Tuple[int, int]] = []
+    open_at: Dict[str, List[int]] = {"(": [], "{": []}
+    quote, i = "", 0
+    last_close = text.rfind("*/")
+    while i < len(text):
         char = text[i]
         if quote:
             if char == "\\":
                 i += 1
+            elif len(quote) == 3:
+                if text.startswith(quote, i):
+                    quote, i = "", i + 3
+                    continue
             elif char == quote or (char in "\r\n" and quote != "`"):
                 quote = ""
+        elif text.startswith(comment, i) and not (
+            comment == "//" and text[i - 1 : i] == "\\"
+        ):
+            newline = text.find("\n", i)
+            end = len(text) if newline < 0 else newline
+            comments.append((i, end))
+            i = end
+            continue
+        elif comment == "//" and text.startswith("/*", i) and i + 2 <= last_close:
+            # an unclosed `/*` is a regex's (`/a/*`), not a comment
+            end = text.index("*/", i + 2) + 2
+            comments.append((i, end))
+            i = end
+            continue
+        elif comment == "#" and text.startswith(('"""', "'''"), i):
+            quote, i = text[i : i + 3], i + 3
+            continue
         elif char in "\"'`":
             quote = char
-        elif char == opening:
-            depth += 1
-        elif char == close:
-            depth -= 1
+        elif char in "({":
+            open_at[char].append(i)
+        elif char in ")}" and open_at[_OPENING[char]]:
+            ends[open_at[_OPENING[char]].pop()] = i + 1
         i += 1
-    return i
+    for opened in open_at.values():
+        ends.update((pos, len(text)) for pos in opened)
+    return ends, comments
 
 
-def _sdk_arguments(text: str) -> List[Tuple[int, int]]:
+def _sdk_arguments(text: str, comment: str) -> List[Tuple[int, int]]:
     """The spans of the SDK initialization's arguments in `text`.
 
     That is each `createNativeInstance(…)`, and each `init(…)` whose arguments
     name a token. A call given one bare name (`createNativeInstance(options)`)
-    takes the object assigned to that name in the file instead.
+    takes each object assigned to that name in the file instead, a type
+    annotation allowed (`options: NativeOptions = {`). A call or an object in a
+    comment doesn't count; `comment` is as in `_bracket_ends`.
     """
+    ends, comments = _bracket_ends(text, comment)
+    comment_starts = [start for start, _ in comments]
+
+    def end_of(bracket: int) -> Optional[int]:
+        """The index past the bracket's match; None for one in a comment, the
+        end of the file for one in a string, where the call may still run."""
+        if bracket in ends:
+            return ends[bracket]
+        index = bisect.bisect_right(comment_starts, bracket) - 1
+        if index >= 0 and bracket < comments[index][1]:
+            return None
+        return len(text)
+
+    tokens = [m.start() for m in _TOKEN.finditer(text)]
+    # one pass: a lookup per call made the check quadratic
+    assigned: Dict[str, List[int]] = {}
+    for found in _ASSIGNED_OBJECT.finditer(text):
+        assigned.setdefault(found.group(1), []).append(found.end())
     spans = []
     for call in _SDK_CALL.finditer(text):
-        span = (call.end(), _closing(text, call.end(), ")"))
-        name = _NAME_ONLY.fullmatch(text, span[0], span[1] - 1)
-        if name:
-            assigned = re.search(
-                r"(?<![\w$.])" + re.escape(name.group(1)) + r"\s*=\s*\{", text
-            )
-            if assigned:
-                span = (assigned.end(), _closing(text, assigned.end(), "}"))
-        if call.group("init") is None or _TOKEN.search(text, *span):
-            spans.append(span)
+        end = end_of(call.end() - 1)
+        if end is None:
+            continue
+        candidates = [(call.end(), end)]
+        name = _NAME_ONLY.fullmatch(text, call.end(), end - 1)
+        if name and name.group(1) in assigned:
+            objects = [(start, end_of(start - 1)) for start in assigned[name.group(1)]]
+            candidates = [(s, e) for s, e in objects if e is not None] or candidates
+        for span in candidates:
+            first = bisect.bisect_left(tokens, span[0])
+            if call.group("init") is None or (
+                first < len(tokens) and tokens[first] < span[1]
+            ):
+                spans.append(span)
     return spans
 
 
-def find_literals(text: str, scripts: bool = False) -> List[Tuple[int, str]]:
+def _merged(spans: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    """`spans` sorted, with overlapping ones joined."""
+    merged: List[Tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def find_literals(
+    text: str, scripts: bool = False, comment: str = "//"
+) -> List[Tuple[int, str]]:
     """Each literal secret in `text` as (line, key) once, in file order.
 
     A `secret` counts only inside the SDK initialization's arguments, however
     the call is split over lines; a session's or another library's `secret`
     elsewhere in the file doesn't. `scripts` adds the command-line forms of a
-    `package.json`. A literal is reported on the line of its name, also when
-    its value starts on the next line.
+    `package.json`; `comment` starts a line comment (`#` in Python). A literal
+    is reported on the line of its name, also when its value starts on the
+    next line.
     """
-    spans = _sdk_arguments(text)
+    spans = _merged(_sdk_arguments(text, comment))
+    span_starts = [start for start, _ in spans]
+
+    def inside(pos: int) -> bool:
+        index = bisect.bisect_right(span_starts, pos) - 1
+        return index >= 0 and pos < spans[index][1]
+
     hits = [(m.start(), m.group(2)) for m in _ASSIGNED.finditer(text)]
     hits += [
-        (m.start(), "secret")
-        for m in _INIT_SECRET.finditer(text)
-        if any(start <= m.start() < end for start, end in spans)
+        (m.start(), "secret") for m in _INIT_SECRET.finditer(text) if inside(m.start())
     ]
     if scripts:
         hits += [
@@ -176,7 +260,7 @@ def find_literals(text: str, scripts: bool = False) -> List[Tuple[int, str]]:
             for m in _SCRIPT_SECRET.finditer(text)
         ]
     starts = [0] + [m.end() for m in _LINE_BREAK.finditer(text)]
-    # two patterns may find one literal (`--secret=` in a Native package.json)
+    # two patterns may find one literal (`APP_TRANSIFEX_SECRET='…'` in a script)
     rows = ((bisect.bisect_right(starts, start), key) for start, key in sorted(hits))
     return list(dict.fromkeys(rows))
 
@@ -191,6 +275,17 @@ def _skip_reason(target: Path) -> Optional[str]:
     except OSError:
         return "cannot-be-read"
     return None
+
+
+def _decoded(target: Path) -> Optional[str]:
+    """The file's text, or None for a binary file: a stray byte never hides a
+    literal. No text of the file is ever printed."""
+    try:
+        text = read_text(target)[0]
+    except TextDecodeError:
+        text = target.read_bytes().decode("utf-8", "replace")
+    # UTF-16 with no BOM also decodes as UTF-8, with a NUL in every character
+    return None if "\x00" in text else text
 
 
 def _guarded(root: str, paths: Sequence[str]) -> List[Tuple[str, Optional[Path]]]:
@@ -220,19 +315,27 @@ def literals(paths: Sequence[str]) -> Dict[str, Any]:
         reason = "env-file" if target is None else _skip_reason(target)
         if target is not None and reason is None:
             try:
-                text, _ = read_text(target)
-            except TextDecodeError:
-                reason = "not-text"
+                text = _decoded(target)
             except OSError:
                 reason = "cannot-be-read"
             else:
-                found = find_literals(text, target.name == "package.json")
-                rows.extend({"file": given, "line": n, "key": k} for n, k in found)
-                if found:
-                    files.append(given)
+                if text is None:
+                    reason = "not-text"
+                else:
+                    comment = "#" if target.suffix.lower() == ".py" else "//"
+                    found = find_literals(text, target.name == "package.json", comment)
+                    rows.extend({"file": given, "line": n, "key": k} for n, k in found)
+                    if found:
+                        files.append(given)
         if reason is not None:
             skipped.append({"file": given, "reason": reason})
-    # `files` names every file with a literal, past the row cap
+            # an env file by name is never opened by anyone; any other skipped
+            # file, a code file under a `.env*` folder too, may hold a literal
+            # no one checked
+            name = os.path.basename(given.replace("\\", "/"))
+            if reason != "env-file" or not is_env_name(name):
+                files.append(given)
+    # `files` names every file the agent must not read, past the row cap
     return {
         "literals": rows[:MAX_LITERALS],
         "literals_more": max(0, len(rows) - MAX_LITERALS),
@@ -260,9 +363,8 @@ def _checked_keys(keys: Sequence[str], prefixes: Sequence[str]) -> List[str]:
 
 
 def _env_target(given: str) -> Path:
-    name = os.path.basename(given.replace("\\", "/")).casefold()
     # the env names `is_env_file` refuses to read; its key files are not env files
-    if not (name.startswith(".env") or name.endswith(".env")):
+    if not is_env_name(os.path.basename(given.replace("\\", "/"))):
         fail("not an env file", file=given)
     try:
         target = guard_path(os.getcwd(), given)
@@ -294,7 +396,7 @@ def add_placeholders(
         fail("env file is not UTF-8 text", file=env_file)
     present = set()
     for line in _LINE_BREAK.split(text):
-        match = _PRESENT.match(line.strip())
+        match = ENV_ASSIGNMENT.match(line.strip())
         if match is not None:
             present.add(match.group(1))
     missing = [key for key in wanted if key not in present]
