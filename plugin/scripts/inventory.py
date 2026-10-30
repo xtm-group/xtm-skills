@@ -6,17 +6,18 @@ GitApp config (`--gitapp`: one per source file) or a glob in `.tx/config`
 name part, `**` for any folders; one group per distinct match of the other
 wildcards). Files a config declares, or an earlier glob lists, never join a
 glob group; a glob group whose pattern is a declared group's is that group's
-`unmatched`. With no group argument, `DEFAULT_GLOBS` and the `.tx/config` and
-GitApp configs at the repo root are used. Each group gets its source language
+`unmatched`. `DEFAULT_GLOBS` always run after the given globs; with no config
+argument, the `.tx/config` and GitApp configs at the repo root are read too. Each
+group gets its source language
 and its counts: strings and words for the source, strings for the
 translations; no string's text is ever output. Only the declared
 paths and the globs' folders are listed (a `**/` glob lists the repo once,
 opening no file): no folder of `textfile.SKIP_FOLDERS` is entered, and a path the repo's `.gitattributes`
 marks vendored or generated is never listed. A matched file that is a secret,
-over 2 MB, not a UTF-8 path, in no locale format or a tooling file is skipped
-with its reason and never opened. A default glob's group of one file that
-names no language is read, then skipped as `no-language`. No process is
-started; no network access.
+over 2 MB, not a regular file, not a UTF-8 path, in no locale format or a
+tooling file is skipped with its reason and never opened. A default glob's
+group of one file that names no language, or of files no parser reads whose
+paths name no language, is read, then skipped. No process is started; no network access.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 from collections import Counter
 from pathlib import Path, PurePosixPath
@@ -105,48 +107,58 @@ LOCALE_EXTENSIONS = (
 _CHROME = re.compile(r"(?:^|/)_locales/[^/]+/messages\.json$")
 _ANDROID = re.compile(r"(?:^|/)values[^/]*/[^/]+\.xml$")
 _ANDROID_REGION = re.compile(r"^([a-z]{2,3})-r([A-Za-z]{2})$")
+# the legacy codes Android Studio and Java still write (`values-iw/`, `iw_IL`)
+_ANDROID_LEGACY = {"iw": "he", "in": "id", "ji": "yi"}
 # a language tag: a language, then regions (two letters or three digits) or scripts
 _TAG = re.compile(r"^[a-z]{2,3}(?:[-_](?:[A-Za-z]{4}|[A-Za-z]{2}|[0-9]{3}))+$")
 
-# each i18n library's usual locale paths, for a run with no group argument
-DEFAULT_GLOBS = (
-    # i18next
-    "public/locales/<lang>/*.json",
-    "src/locales/<lang>.json",
-    "locales/<lang>/*.json",
-    # react-intl
-    "src/lang/<lang>.json",
-    "lang/<lang>.json",
-    # Angular
-    "src/locale/messages.<lang>.xlf",
-    # Django
-    "**/locale/<lang>/LC_MESSAGES/*.po",
-    # Rails
-    "config/locales/**/<lang>.yml",
-    # Android
-    "**/src/main/res/values-<lang>/strings*.xml",
-    # Apple
-    "**/<lang>.lproj/*.strings",
-    # Flutter
-    "lib/l10n/*_<lang>.arb",
-    # WordPress
-    "languages/*-<lang>.po",
-    # Chrome
-    "_locales/<lang>/messages.json",
+LOCALE_FOLDERS = (
+    "locales",
+    "locale",
+    "i18n",
+    "lang",
+    "langs",
+    "languages",
+    "translations",
+    "messages",
+    "l10n",
+    "intl",
+)
+# each i18n library's usual locale paths, at any depth (an app in `apps/web/`)
+DEFAULT_GLOBS = tuple(
+    glob if glob.startswith("**/") else "**/" + glob
+    for glob in (
+        # i18next
+        "public/locales/<lang>/*.json",
+        "src/locales/<lang>.json",
+        "locales/<lang>/*.json",
+        # react-intl
+        "src/lang/<lang>.json",
+        "lang/<lang>.json",
+        # Angular
+        "src/locale/messages.<lang>.xlf",
+        # Django
+        "locale/<lang>/LC_MESSAGES/*.po",
+        # Rails: `devise.en.yml` before `en.yml`
+        "config/locales/**/*.<lang>.yml",
+        "config/locales/**/<lang>.yml",
+        # Symfony
+        "translations/*.<lang>.yml",
+        "translations/*.<lang>.xlf",
+        # Android
+        "src/main/res/values-<lang>/strings*.xml",
+        # Apple
+        "<lang>.lproj/*.strings",
+        # Flutter
+        "lib/l10n/*_<lang>.arb",
+        # WordPress
+        "languages/*-<lang>.po",
+        # Chrome
+        "_locales/<lang>/messages.json",
+    )
 ) + tuple(
     f"**/{folder}/<lang>.{ext}"
-    for folder in (
-        "locales",
-        "locale",
-        "i18n",
-        "lang",
-        "langs",
-        "languages",
-        "translations",
-        "messages",
-        "l10n",
-        "intl",
-    )
+    for folder in LOCALE_FOLDERS
     for ext in ("json", "yml", "po")
 )
 _PLURAL_SUFFIX = re.compile(r"_(?:zero|one|two|few|many|other|plural)$")
@@ -156,6 +168,8 @@ _WORD = re.compile(r"[^\W_]")
 _ESCAPE = re.compile(r"\\(.)")
 
 _TOKEN = re.compile(r"\*\*/|<lang>|\*")
+# a file name of only `*` and an extension, which any file of that type fits
+_ANY_NAME = re.compile(r"\*\.[^./*]+")
 _LINGUIST = {"linguist-vendored", "linguist-generated"}
 
 Group = Dict[str, Any]
@@ -198,7 +212,8 @@ def _source_forms(pattern: str) -> List[str]:
     """The paths a source written with no language takes: `<lang>` and one `.`, `-`
     or `_` next to it dropped (`messages.<lang>.xlf`, `values-<lang>/`),
     `Base.lproj` for `<lang>.lproj`, and a `.pot` for a `.po` pattern. A `<lang>`
-    that is a whole folder or file name has none."""
+    that is a whole folder or file name has none, nor has a form with no
+    extension left."""
     if "<lang>" not in pattern:
         return []
     head, tail = pattern.split("<lang>", 1)
@@ -244,8 +259,9 @@ def _attribute_pattern(spec: str) -> Pattern[str]:
     return re.compile(body if anchored else "(?:.*/)?" + body)
 
 
-def _excluded_by_attributes(repo: Path) -> List[Pattern[str]]:
-    """The path patterns the repo's `.gitattributes` marks vendored or generated."""
+def _excluded_by_attributes(repo: Path) -> List[Tuple[str, Pattern[str]]]:
+    """`(pattern as written, pattern)` for each path pattern the repo's
+    `.gitattributes` marks vendored or generated."""
     try:
         path = guard_path(repo, ".gitattributes", written=False)
         if not path.is_file():
@@ -262,39 +278,57 @@ def _excluded_by_attributes(repo: Path) -> List[Pattern[str]]:
             attr.split("=", 1)[0] for attr in parts[1:] if not attr.endswith("=false")
         }
         if names & _LINGUIST:
-            found.append(_attribute_pattern(parts[0]))
+            found.append((parts[0], _attribute_pattern(parts[0])))
     return found
 
 
 # --- scope -----------------------------------------------------------------------
 
 
-def _skip_reason(repo: Path, path: str, configs: Set[str]) -> Optional[str]:
-    """Why a matched file is left out, read from its name and size only; None to keep it."""
+def _skip_reason(
+    repo: Path,
+    path: str,
+    configs: Set[str],
+    declared: bool = False,
+    lang: Optional[str] = None,
+) -> Optional[str]:
+    """Why a matched file is left out, read from its name, size and file type,
+    never opened; None to keep it. A file a config declares keeps any extension.
+    A config's source file keeps a tooling name, and so does an i18next
+    namespace in a language's place (`public/locales/en/compose.json`)."""
     try:
         path.encode("utf-8")
     except UnicodeEncodeError:
         return "unsafe-path"
     name = path.rsplit("/", 1)[-1]
+    if lang is None:
+        exempt = declared
+    else:
+        namespace = name == "manifest.json" or name.startswith("compose.")
+        exempt = namespace and _language(lang, {}) is not None
     try:
         real = guard_path(repo, path, written=False)
     except PathRefused as exc:
         return "secret" if exc.code == "env-file" else "unsafe-path"
     if (
         path in configs
-        or name in TOOLING_NAMES
-        or name.startswith(TOOLING_PREFIXES)
+        or (not exempt and name in TOOLING_NAMES)
+        or (not exempt and name.startswith(TOOLING_PREFIXES))
         or name.lower().endswith(TOOLING_LOCKS)
         or path.startswith(TOOLING_FOLDERS)
     ):
         return "tooling"
-    if not name.lower().endswith(LOCALE_EXTENSIONS):
+    if not declared and not name.lower().endswith(LOCALE_EXTENSIONS):
         return "not-locale"
     try:
-        if real.stat().st_size > MAX_FILE_BYTES:
-            return "too-large"
+        info = real.stat()
     except OSError:
         return "unsafe-path"
+    # a FIFO, socket or device would block or fail the read
+    if not stat.S_ISREG(info.st_mode):
+        return "not-locale"
+    if info.st_size > MAX_FILE_BYTES:
+        return "too-large"
     return None
 
 
@@ -351,6 +385,9 @@ def _tx_groups(repo: Path, rel: str, errors: List[Dict[str, Any]]) -> List[Group
     base = PurePosixPath(rel).parent.parent.as_posix()
     prefix = "" if base in ("", ".") else base + "/"
     try:
+        # a FIFO or a device would block the read
+        if not path.is_file():
+            raise OSError(rel)
         text, _ = read_text(path)
     except (OSError, TextDecodeError):
         errors.append({"file": rel, "error": "unreadable"})
@@ -466,8 +503,11 @@ def _glob_groups(
     if (folder, depth) not in listed:
         listed[folder, depth] = list(walk(repo, folder, exclude, depth))
     main, short = _compile(glob), _compile(glob, shortest=True)
-    forms = [_compile(form) for form in _source_forms(glob)]
+    forms = [(form, _compile(form)) for form in _source_forms(glob)]
     grouped: Dict[Tuple[str, ...], List[Tuple[str, Optional[str]]]] = {}
+    # a form named only `*` (`*.yml` for `*.<lang>.yml`) joins only a group its
+    # wildcards name (`app.json` for `app.<lang>.json`); a `.pot` always does
+    loose: List[Tuple[Tuple[str, ...], str]] = []
     for path in listed[folder, depth]:
         if path in claimed:
             continue
@@ -479,38 +519,60 @@ def _glob_groups(
         shorter = short.fullmatch(path) if lang is not None else None
         if shorter is not None and _language(shorter.group("lang"), {}) is not None:
             match, lang = shorter, shorter.group("lang")
+        joins = True
         if lang is None or _language(lang, {}) is None:
-            form = next((m for m in (f.fullmatch(path) for f in forms) if m), None)
-            if form is not None:
-                match, lang = form, None
+            for form, pattern in forms:
+                found = pattern.fullmatch(path)
+                if found is not None:
+                    match, lang = found, None
+                    name = form.rsplit("/", 1)[-1]
+                    joins = not _ANY_NAME.fullmatch(name) or name.endswith(".pot")
+                    break
         if match is None:
             continue
-        values = tuple(v for k, v in sorted(match.groupdict().items()) if k != "lang")
-        grouped.setdefault(values, []).append((path, lang))
+        # in pattern order, as `_fill` puts them back (`w10` after `w9`)
+        values = tuple(v for k, v in match.groupdict().items() if k != "lang")
+        if joins:
+            grouped.setdefault(values, []).append((path, lang))
+        else:
+            loose.append((values, path))
+    for values, path in loose:
+        if values in grouped:
+            grouped[values].append((path, None))
     return sorted((_fill(glob, values), files) for values, files in grouped.items())
 
 
 # --- language, role and format ------------------------------------------------------
 
 
+_STRUCTURED_KEYS = {"string", "context", "developer_comment", "character_limit"}
+
+
 def _json_format(data: Any) -> Optional[str]:
-    """`STRUCTURED_JSON` when every leaf object has a `string` key, `KEYVALUEJSON`
-    when the leaves are strings, else None."""
-    kinds: Set[str] = set()
-    stack = [data]
+    """`STRUCTURED_JSON` when every entry is an inner object of Structured JSON
+    keys with a `string`, else `KEYVALUEJSON`, which reads any object; None for
+    a file that is no object. Numbers, booleans and null hold no string: the
+    parsers skip them."""
     if not isinstance(data, dict):
         return None
+    kinds: Set[str] = set()
+    stack = [data]
     while stack:
         node = stack.pop()
-        if isinstance(node, dict) and isinstance(node.get("string"), str):
+        if (
+            isinstance(node, dict)
+            and node is not data
+            and isinstance(node.get("string"), str)
+            and set(node) <= _STRUCTURED_KEYS
+        ):
             kinds.add("structured")
-        elif isinstance(node, (dict, list)):
-            stack.extend(node.values() if isinstance(node, dict) else node)
-        else:
-            kinds.add("text" if isinstance(node, str) else "other")
-    if kinds == {"structured"}:
-        return json_parser.STRUCTURED
-    return json_parser.KEYVALUE if kinds <= {"text"} else None
+        elif isinstance(node, dict):
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, str):
+            kinds.add("text")
+    return json_parser.STRUCTURED if kinds == {"structured"} else json_parser.KEYVALUE
 
 
 def _yaml_format(text: str) -> str:
@@ -539,7 +601,8 @@ def _parse(fmt: str, text: str) -> Tuple[Optional[str], List[Entry]]:
     if fmt in (json_parser.KEYVALUE, json_parser.STRUCTURED):
         return None, json_parser.parse_text(text, fmt)
     if fmt in ("YML", "YAML_GENERIC"):
-        return None, yaml_parser.parse_text(text, fmt)
+        entries, language = yaml_parser.parse_catalog(text, fmt)
+        return language, entries
     if fmt == "PO":
         entries, header = po_parser.parse_catalog(text)
         return header.get("Language") or None, entries
@@ -568,12 +631,15 @@ def _sniff(
     repo: Path, path: str, declared: Optional[str]
 ) -> Tuple[Optional[str], Optional[str], Optional[List[Entry]]]:
     """The file's format (None when no parser accepts it), the language its
-    content names (a PO `Language:` header, an XLIFF target language) and its
+    content names (a PO `Language:` header, an XLIFF target language, a Rails
+    YAML root key) and its
     entries (None for a format no parser reads). A declared format is used as
     declared: parsed when a parser reads it, whatever the file's name or folder,
     else named and not parsed."""
     name = path.rsplit("/", 1)[-1].lower()
     ext = name[name.rfind(".") :] if "." in name else ""
+    # the CLI reads a `type` in any case
+    declared = declared.upper() if declared else None
     if declared is not None and declared not in PARSED_FORMATS:
         return declared, None, None
     if declared is None and ext in UNPARSED:
@@ -615,18 +681,14 @@ def _language(name: str, lang_map: Dict[str, str]) -> Optional[Dict[str, Any]]:
         spelled = f"{region.group(1)}-{region.group(2)}"
     elif name.startswith("b+"):
         spelled = "-".join(name[2:].split("+"))
+    head = re.split(r"[-_]", spelled, maxsplit=1)[0]
+    spelled = _ANDROID_LEGACY.get(head, head) + spelled[len(head) :]
     code = languages.match(spelled)
     if code is not None:
         return {"language": name, "flags": ["needs-lang-map"], "transifex_code": code}
-    base = re.split(r"[-_]", spelled)[0]
-    if _TAG.match(spelled) and base in languages.LANGUAGE_CODES:
+    if _TAG.match(spelled) and languages.base(spelled) in languages.LANGUAGE_CODES:
         return {"language": name, "flags": ["needs-lang-map"]}
     return None
-
-
-def _base(code: str) -> str:
-    """The language of a code, lower case (`en` for `EN-us`)."""
-    return re.split(r"[-_]", code)[0].lower()
 
 
 def _valued(entry: Entry) -> bool:
@@ -680,15 +742,17 @@ def _words(text: str) -> int:
 
 
 def _counts(
-    entries: Optional[List[Entry]], words: bool
+    entries: Optional[List[Entry]], words: bool, source: bool = False
 ) -> Tuple[Optional[int], Optional[int]]:
     """`(strings, words)`: units with a value, a plural once; words of the
-    `other` form, else the first form, when `words`. A bilingual source with
+    `other` form, else the first form, when `words`. A bilingual `source` with
     no value anywhere (a `.pot`, an XLIFF with no targets) counts its source
-    texts, as Transifex does."""
+    texts, as Transifex does; an untranslated translation counts none."""
     if entries is None:
         return None, None
-    by_source = not any(map(_valued, entries)) and any(e.source for e in entries)
+    by_source = (
+        source and not any(map(_valued, entries)) and any(e.source for e in entries)
+    )
     strings = total = 0
     for e in entries:
         if by_source:
@@ -768,11 +832,11 @@ def _shape(
             status, code = ("given", given) if given else ("unclear", None)
     elif given:
         # as given, then its Transifex spelling, then its language (`en-us`)
-        for want in (given, languages.match(given), re.split(r"[-_]", given)[0]):
+        for want in (given, languages.match(given), languages.base(given)):
             if source is None and want:
                 source = take(want)
         # else the one file of its language (`en` takes `en-US.json`)
-        same = [i for i in items if _base(i["language"]) == given.lower()]
+        same = [i for i in items if languages.base(i["language"]) == given.lower()]
         if source is None and len(same) == 1:
             source = same[0]
             items.remove(source)
@@ -786,11 +850,20 @@ def _shape(
             and not i["target"]
             and _keys(i["entries"]) >= every
         ]
-        if len(full) == 1:
+        # PO and XLIFF hold the same source texts in every file, so their keys
+        # decide nothing: each of their files is a candidate (the source PO
+        # often has no translation at all)
+        bilingual = bool(set(formats) & {"PO", "XLIFF"})
+        if len(full) == 1 and not bilingual:
             status, code = "detected", full[0]["language"]
             source = take(code)
         else:
-            status, code, candidates = "unclear", None, full
+            status, code = "unclear", None
+            candidates = (
+                [i for i in items if i["entries"] is not None and not i["target"]]
+                if bilingual
+                else full
+            )
     flags = []
     if status == "unclear":
         flags.append("source-unclear")
@@ -815,7 +888,7 @@ def _shape(
         if seen[item.get("transifex_code", item["language"])] > 1:
             item["flags"].append("language-duplicate")
     if source is not None:
-        strings, words = _counts(source["entries"], True)
+        strings, words = _counts(source["entries"], True, source=True)
         source = {
             "path": source["path"],
             # a declared or given code names a source whose path holds none
@@ -827,7 +900,8 @@ def _shape(
         "id": None,  # numbered once the group is kept
         "declared_by": group["declared_by"],
         "pattern": group["pattern"],
-        "format": group["type"] or (formats[0] if formats else None),
+        # the CLI reads a `type` in any case
+        "format": (group["type"] or "").upper() or (formats[0] if formats else None),
         "source": source,
         "source_language": {
             "code": code,
@@ -860,8 +934,8 @@ def _hand_over(
     owner = next((g for g in declared if g["pattern"] == pattern), None)
     if owner is None:
         return files
-    for path, _ in files:
-        reason = _skip_reason(repo, path, configs)
+    for path, lang in files:
+        reason = _skip_reason(repo, path, configs, lang=lang)
         if reason is not None:
             skipped[path] = reason
         else:
@@ -906,10 +980,13 @@ def collect(
     `unmatched` (`{"path", "reason"}`: `no-language`; `not-in-config`, a file
     a declared group's pattern holds but its config does not take; or
     `not-locale`, a file no parser accepts), `missing` (declared files not on
-    disk) and `flags` (`source-unclear`, `no-source`). With no config argument,
-    `DEFAULT_GLOBS` after any `globs`, and the root's configs. A group of a
-    `globs` glob is kept even when no file names a language; a default glob's
-    group of one such file is no group: it is `skipped` as `no-language`.
+    disk) and `flags` (`source-unclear`, `no-source`). `DEFAULT_GLOBS` run after
+    any `globs`; with no config argument, the root's configs are read too. A
+    group of a `globs` glob is kept even when no file names a language; a
+    default glob's group of one such file, or of files no parser accepts whose
+    paths name no language, is no group: its files are `skipped`. `skipped.gitattributes` lists the
+    `.gitattributes` patterns that left out a file a glob matches, or a locale
+    folder.
     Raises `PathRefused` for a config path outside the repo.
     """
     root = Path(repo)
@@ -922,14 +999,14 @@ def collect(
 
     tx_list = [relative(rel) for rel in tx_configs]
     gitapp_list = [relative(rel) for rel in gitapp_configs]
-    # a glob is read as a `file_filter` is: a backslash is a separator, a
-    # leading `./` or `/` is dropped
-    globs = [re.sub(r"^(?:\./|/)+", "", g.strip().replace("\\", "/")) for g in globs]
+    # a glob is read as a `file_filter` is: a backslash is a separator, and
+    # empty and `.` parts are dropped
+    globs = [tx_config.cli_path(g.strip()) for g in globs]
     given_globs = len(globs)
+    globs += DEFAULT_GLOBS
     defaults = not (tx_list or gitapp_list)
     if defaults:
         tx_list = [".tx/config"] if _exists(root, ".tx/config") else []
-        globs += DEFAULT_GLOBS
     declared = [g for rel in tx_list for g in _tx_groups(root, rel, errors)]
     declared += [g for rel in gitapp_list for g in _gitapp_groups(root, rel, errors)]
     for name in _root_yaml(root) if defaults else []:
@@ -946,7 +1023,21 @@ def collect(
     claimed = {path for group in declared for path, _ in group["files"]}
     listed: Dict[Tuple[str, Optional[int]], List[str]] = {}
     patterns = _excluded_by_attributes(root)
-    exclude = lambda path: any(p.fullmatch(path) for p in patterns)  # noqa: E731
+    matchers = [_compile(g) for glob in globs for g in (glob, *_source_forms(glob))]
+    folders = {name.lower() for name in LOCALE_FOLDERS} | {"_locales", "res"}
+    left_out: Set[str] = set()
+
+    def exclude(path: str) -> bool:
+        """Whether `.gitattributes` leaves `path` out; a pattern that leaves out
+        a file a glob matches, or a locale folder, is kept for the output."""
+        spec = next((spec for spec, p in patterns if p.fullmatch(path)), None)
+        if spec is not None and (
+            any(m.fullmatch(path) for m in matchers)
+            or path.rsplit("/", 1)[-1].lower() in folders
+        ):
+            left_out.add(spec)
+        return spec is not None
+
     skipped: Dict[str, str] = {}
     configs = set(gitapp_list) | set(tx_list)
     found = list(declared)
@@ -962,20 +1053,28 @@ def collect(
     groups: List[Group] = []
     for group in found:
         kept: List[Dict[str, Any]] = []
+        by_config = group["declared_by"] != "glob"
         for path, lang in group["files"]:
-            reason = _skip_reason(root, path, configs)
+            reason = _skip_reason(root, path, configs, by_config, lang)
             if reason is None:
                 kept.append({"path": path, "lang": lang})
             else:
                 skipped[path] = reason
-        if not (kept or group["missing"] or group["declared_by"] != "glob"):
+        if not (kept or group["missing"] or by_config):
             continue
         shaped = _shape(root, group, kept, source_language)
         if group["default"] and not (shaped["source"] or shaped["translations"]):
+            unmatched_reasons = [u["reason"] for u in shaped["unmatched"]]
             # one file of a default glob that names no language and is no
-            # source form (`src/i18n/config.json`): not a locale group
-            if [u["reason"] for u in shaped["unmatched"]] == ["no-language"]:
-                skipped[shaped["unmatched"][0]["path"]] = "no-language"
+            # source form (`src/i18n/config.json`), or files no parser reads
+            # whose paths name no language: not a locale group. A locale file
+            # that fails to parse stays, for the assessment to show
+            named = any(k["lang"] and _language(k["lang"], {}) for k in kept)
+            if unmatched_reasons == ["no-language"] or (
+                set(unmatched_reasons) == {"not-locale"} and not named
+            ):
+                for item in shaped["unmatched"]:
+                    skipped[item["path"]] = item["reason"]
                 continue
         shaped["id"] = f"g{len(groups) + 1}"
         groups.append(shaped)
@@ -986,7 +1085,12 @@ def collect(
         "skipped": {
             "count": len(skipped),
             "reasons": dict(sorted(reasons.items())),
-            "sample": sorted(skipped)[:SAMPLE],
+            # a path that is not UTF-8 can't be printed as it is
+            "sample": [
+                p.encode("utf-8", "backslashreplace").decode("utf-8")
+                for p in sorted(skipped)[:SAMPLE]
+            ],
+            "gitattributes": sorted(left_out),
         },
         "counts": {
             "groups": len(groups),
@@ -1013,6 +1117,8 @@ def main() -> None:
     args = parser.parse_args()
     if not os.path.isdir(args.repo):
         fail("repo is not a folder")
+    if args.source_language and _language(args.source_language, {}) is None:
+        fail("unknown source language", code="unknown-language")
     try:
         result = collect(
             args.repo, args.tx_config, args.gitapp, args.glob, args.source_language

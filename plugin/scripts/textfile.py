@@ -4,7 +4,8 @@
 line numbers the same for `\\n` and `\\r\\n` endings. `read_and_parse` decodes and
 parses in one step. `guard_path` resolves a repo-relative path, reads no file,
 and refuses paths that leave the repo. `walk` lists the files under a folder,
-skipping `SKIP_FOLDERS`.
+skipping `SKIP_FOLDERS`. `find_program` walks PATH for a program outside the
+repo, and `inside` tells whether a resolved path is under a folder.
 Standard library only; no network access.
 """
 
@@ -229,15 +230,70 @@ def is_junction(path: str) -> bool:
         return False
 
 
-_KEY_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
-_KEY_PREFIXES = ("id_rsa", "id_ed25519")
+def inside(path: str, folder: str) -> bool:
+    """Whether the resolved `path` is `folder` or under it."""
+    path, folder = os.path.normcase(path), os.path.normcase(folder)
+    try:
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:  # another drive on Windows
+        return False
+
+
+def _real(path: str) -> Optional[str]:
+    """`os.path.realpath(path)`, or None when the path cannot be resolved."""
+    try:
+        return os.path.realpath(path)
+    except OSError:  # includes a current folder that no longer exists
+        return None
+
+
+def find_program(names: List[str], repo: str, path_env: str) -> Optional[str]:
+    """The path, as PATH spells it, of the first of `names` found by walking
+    `path_env`, or None. A shim that is a symlink keeps its name, which a
+    multi-call program reads.
+
+    Only absolute PATH entries are used: an empty entry, `.` or a relative one
+    would mean the current folder, where a program could be planted, and so is
+    an entry naming the current folder. An entry (or a program) that resolves
+    inside the repo is skipped too, so a symlink into the repo is no way in.
+    Unlike `shutil.which` on Windows, the current folder is never searched.
+    """
+    root = _real(repo)
+    if root is None:
+        return None
+    try:
+        cwd = _real(os.getcwd())
+    except OSError:
+        cwd = None
+    here = None if cwd is None else os.path.normcase(cwd)
+    for entry in path_env.split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        resolved = _real(entry)
+        if resolved is None or inside(resolved, root):
+            continue
+        if here is not None and os.path.normcase(resolved) == here:
+            continue
+        for name in names:
+            candidate = os.path.join(entry, name)
+            if not (os.path.isfile(candidate) and os.access(candidate, os.X_OK)):
+                continue
+            real = _real(candidate)
+            if real is not None and not inside(real, root):
+                return candidate
+    return None
+
+
+_KEY_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".p8", ".jks", ".keystore", ".ppk")
+_KEY_PREFIXES = ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
 
 
 def is_env_file(path: str) -> bool:
     """True for a secret file, which is never opened.
 
-    That is a path with any part starting with `.env`, or a key or certificate
-    file name (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`), in
+    That is a path with any part starting with `.env`, or a key, keystore or
+    certificate file name (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.p8`, `*.jks`,
+    `*.keystore`, `*.ppk`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*`), in
     any case; `/` and `\\` both separate parts.
     """
     parts = [part.casefold() for part in path.replace("\\", "/").split("/")]

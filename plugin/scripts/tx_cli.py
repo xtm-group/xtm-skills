@@ -26,7 +26,14 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
 from script_result import fail, ok, parse_options, run  # noqa: E402
-from textfile import PathRefused, TextDecodeError, guard_path, read_text  # noqa: E402
+from textfile import (  # noqa: E402
+    PathRefused,
+    TextDecodeError,
+    find_program,
+    guard_path,
+    inside,
+    read_text,
+)
 from tx_config import cli_value, read_ini  # noqa: E402
 
 DEFAULT_HOST = "https://app.transifex.com"
@@ -128,23 +135,12 @@ def _is_program(path: str) -> bool:
     return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
-def _inside(path: str, folder: str) -> bool:
-    """Whether the resolved `path` is `folder` or under it."""
-    path, folder = os.path.normcase(path), os.path.normcase(folder)
-    try:
-        return os.path.commonpath([path, folder]) == folder
-    except ValueError:  # another drive on Windows
-        return False
-
-
 def _find_tx(
     repo: _PathLike, home: _PathLike, env: Mapping[str, str]
 ) -> Tuple[Optional[str], bool]:
     """Return `(program, on_path)`: the resolved `tx` to run, and whether PATH found it.
 
-    Only absolute PATH folders outside the repo are searched, and a hit that
-    resolves into the repo is skipped too. Unlike `shutil.which` on Windows,
-    this never looks in the current folder. A `tx` file in the repo is data
+    PATH is searched as `find_program` does. A `tx` file in the repo is data
     and never runs.
     """
     root = os.path.realpath(repo)
@@ -152,22 +148,16 @@ def _find_tx(
     if os.name == "nt":
         extensions = env.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
         names = ["tx" + ext for ext in extensions.split(os.pathsep) if ext]
-    for folder in env.get("PATH", "").split(os.pathsep):
-        if not os.path.isabs(folder) or _inside(os.path.realpath(folder), root):
-            continue
-        for name in names:
-            candidate = os.path.join(folder, name)
-            if _is_program(candidate):
-                resolved = os.path.realpath(candidate)
-                if not _inside(resolved, root):
-                    return resolved, True
+    found = find_program(names, root, env.get("PATH", ""))
+    if found is not None:
+        return os.path.realpath(found), True
     if os.name != "nt":
         # where the install command puts `tx`, when the shell profile that adds
         # it to PATH has not been read yet
         local = _home_file(home, ".local", "bin", "tx")
         if local is not None and _is_program(str(local)):
             resolved = os.path.realpath(local)
-            if not _inside(resolved, root):
+            if not inside(resolved, root):
                 return resolved, False
     return None, False
 

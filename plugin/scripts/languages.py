@@ -1,8 +1,9 @@
 """Transifex language codes and plural rules, and the one rule for matching a name.
 
-`key` and `match` are how every step compares a language name with Transifex's
-codes: case is ignored and `-` reads as `_`, and a near match counts
-only when exactly one code has it. `categories` and `plural_forms` give a
+`base` gives the language of a name (`en` for `EN-us`). `key` and `match` are
+how every step compares a language name with Transifex's codes: case is
+ignored and `-` reads as `_`, and a near match counts only when exactly one
+code has it. `categories` and `plural_forms` give a
 language's plural categories and its gettext `Plural-Forms` value, falling back
 from a region or a variant to the language. The data between the generated
 markers below comes from the Transifex API language list and is never edited by
@@ -27,6 +28,11 @@ def key(name: str) -> str:
     `pt-br`, `pt_BR` and `PT-BR` share a key; `ptbr` does not.
     """
     return name.replace("-", "_").lower()
+
+
+def base(name: str) -> str:
+    """The language of a name, lower case: `en` for `EN-us`, `sr` for `sr@latin`."""
+    return re.split(r"[-_@]", name.strip())[0].lower()
 
 
 @functools.lru_cache(maxsize=4)
@@ -81,8 +87,7 @@ def _lookup(table: Mapping[str, _T], name: str) -> Optional[_T]:
     """
     code = name.replace("-", "_")
     listed = match(name)
-    base = (listed or code).split("_")[0].split("@")[0]
-    for candidate in (code, listed, _script(name), base):
+    for candidate in (code, listed, _script(name), base(listed or code)):
         if candidate is not None and candidate in table:
             return table[candidate]
     return None

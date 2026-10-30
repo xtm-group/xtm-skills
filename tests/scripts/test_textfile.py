@@ -292,6 +292,12 @@ def test_guard_refuses_a_read_through_a_symlink_to_an_env_file(
         "id_rsa",
         ".ssh/id_rsa.pub",
         "id_ed25519",
+        "id_ecdsa",
+        "id_dsa",
+        "AuthKey_ABC123.p8",
+        "app/release.jks",
+        "debug.keystore",
+        "server.ppk",
     ],
 )
 def test_guard_refuses_a_read_of_a_key_file_but_not_a_write(

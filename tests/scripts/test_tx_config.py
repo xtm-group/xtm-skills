@@ -1036,6 +1036,7 @@ def test_resources_never_enters_a_symlinked_folder_or_git(tmp_path: Path) -> Non
         pytest.skip("symlinks cannot be created here")
     linked, git, folders, below = _resources(root)
     assert linked["translations"] == {}
+    assert linked["error"] == "symlinked-folder"
     assert git["translations"] == {}
     # a path the config names through a symlinked folder is listed, for the
     # caller to refuse, but nothing under that folder is listed
@@ -1044,6 +1045,25 @@ def test_resources_never_enters_a_symlinked_folder_or_git(tmp_path: Path) -> Non
         "real": "real/en.json",
     }
     assert below["translations"] == {"de": "de/sub/en.json"}
+
+
+def test_a_file_filter_with_no_lang_is_a_section_error(tmp_path: Path) -> None:
+    config = "[o:o:p:p:r:r]\nfile_filter = l/fr.json\nsource_file = l/en.json\n"
+    (resource,) = _resources(_tree(tmp_path, config, ["l/en.json", "l/fr.json"]))
+    assert (resource["error"], resource["translations"]) == ("no-lang", {})
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        "file_filter = C:\\x\\<lang>.json",
+        "file_filter = l/<lang>.json\ntrans.fr = c:/x/fr.json",
+    ],
+)
+def test_a_drive_in_a_path_is_unsafe(tmp_path: Path, lines: str) -> None:
+    config = f"[o:o:p:p:r:r]\n{lines}\n"
+    (resource,) = _resources(_tree(tmp_path, config, ["l/en.json"]))
+    assert (resource["error"], resource["translations"]) == ("unsafe-path", {})
 
 
 def test_resources_equals_what_tx_status_recorded(tmp_path: Path) -> None:

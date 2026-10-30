@@ -51,16 +51,18 @@ def ok(
     """Print `value` and exit 0; over 4096 bytes, write it to a file and print its path.
 
     The limit counts the line with its newline: the output is at most 4096 bytes.
+    The file holds one key or item per line, so a part of it can be read.
     """
     text = _dumps(value)
     size = len(text.encode("utf-8"))
     if size + 1 <= MAX_BYTES:
         _print(value)
     else:
+        data = json.dumps(value, indent=1, ensure_ascii=False).encode("utf-8")
         fd, path = tempfile.mkstemp(suffix=".json", dir=overflow_dir)
         with os.fdopen(fd, "wb") as handle:
-            handle.write(text.encode("utf-8"))
-        _print({"file": path, "bytes": size, "counts": counts or {}})
+            handle.write(data)
+        _print({"file": path, "bytes": len(data), "counts": counts or {}})
     _exit(0)
 
 

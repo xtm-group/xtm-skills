@@ -78,7 +78,7 @@ def test_ok_output_with_newline_is_at_most_4096_bytes(
     assert code == 0
     printed = json.loads(out)
     assert set(printed) == {"file", "bytes", "counts"}
-    assert printed["bytes"] == 4096
+    assert printed["bytes"] == len(Path(printed["file"]).read_bytes())
     assert len(out.encode("utf-8")) <= 4096
 
 
@@ -100,7 +100,7 @@ def test_ok_over_limit_writes_file(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
     value = {"items": ["é" * 50] * 100}
-    expected = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    expected = json.dumps(value, indent=1, ensure_ascii=False)
     code, out, _ = _run_in_process(
         lambda: ok(value, counts={"items": 100}, overflow_dir=str(tmp_path)), capfd
     )
