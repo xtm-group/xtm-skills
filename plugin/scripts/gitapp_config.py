@@ -30,6 +30,7 @@ from script_result import fail, ok, run  # noqa: E402
 from textfile import (  # noqa: E402
     PathRefused,
     TextDecodeError,
+    find_program,
     guard_path,
     is_env_file,
     read_text,
@@ -41,7 +42,6 @@ PathLike = Union[str, "os.PathLike[str]"]
 
 GIT_TIMEOUT = 10
 
-_REQUIRED = {"filter_type", "translation_files_expression"}
 _COMMON_FIELDS = (
     "file_format",
     "source_language",
@@ -73,7 +73,8 @@ Filter = Dict[str, Any]
 
 
 def _filters(node: Any) -> Optional[Seq]:
-    """The `filters` list of one level of a config, when every item is a filter."""
+    """The `filters` list of one level of a config, when every item has a
+    `filter_type`; `_prepare` refuses an item that lacks another field."""
     if not isinstance(node, Map):
         return None
     for entry in node.entries:
@@ -84,7 +85,7 @@ def _filters(node: Any) -> Optional[Seq]:
             isinstance(value, Seq)
             and value.items
             and all(
-                isinstance(item, Map) and _REQUIRED <= {f.key for f in item.entries}
+                isinstance(item, Map) and "filter_type" in {f.key for f in item.entries}
                 for item in value.items
             )
         ):
@@ -96,8 +97,9 @@ def _filters(node: Any) -> Optional[Seq]:
 def _config_node(root: Any) -> Optional[Any]:
     """The node GitApp reads, or None when `root` is not a GitApp config.
 
-    It is a GitApp config when its root or its `git:` key holds a complete
-    `filters` list. A `git:` key replaces the whole config, wherever it sits.
+    It is a GitApp config when its root or its `git:` key holds a `filters`
+    list of items with a `filter_type`. A `git:` key replaces the whole
+    config, wherever it sits.
     """
     if not isinstance(root, Map):
         return None
@@ -290,7 +292,9 @@ def _prepare(item: Filter) -> Union[str, Dict[str, Any]]:
     # list belongs, makes the filter unusable rather than the reading fail
     for name, value in item.items():
         wanted = list if name in ("ignore_dirs", "ignore_files") else str
-        if name in _DECLARED_FIELDS and not isinstance(value, wanted):
+        # an empty value (`ignore_dirs:`) is no value, as GitApp reads it
+        empty = value in ("", None)
+        if name in _DECLARED_FIELDS and not empty and not isinstance(value, wanted):
             return "invalid-field"
     cleaned = {name: _clean(item.get(name)) for name in _PATH_FIELDS}
     needed = {
@@ -301,6 +305,10 @@ def _prepare(item: Filter) -> Union[str, Dict[str, Any]]:
     for name in needed:
         if item.get(name) is not None and cleaned[name] is None:
             return "unsafe-path"
+        # an empty `source_file_dir` is the repo root; any other needed field
+        # must name a path
+        if cleaned[name] is None or (not cleaned[name] and name != "source_file_dir"):
+            return "missing-field"
     ignore_dirs = [_clean(d) for d in item.get("ignore_dirs") or []]
     ignore_files = [_clean(f) for f in item.get("ignore_files") or []]
     if None in ignore_dirs or None in ignore_files:
@@ -505,14 +513,6 @@ def _git_names(system: str = os.name, pathext: Optional[str] = None) -> List[str
     return ["git" + ext for ext in (".exe", ".cmd") if ext in wanted]
 
 
-def _inside(path: str, folder: str) -> bool:
-    path, folder = os.path.normcase(path), os.path.normcase(folder)
-    try:
-        return os.path.commonpath([path, folder]) == folder
-    except ValueError:  # another drive
-        return False
-
-
 def _real(path: str) -> Optional[str]:
     """`os.path.realpath(path)`, or None when the path cannot be resolved."""
     try:
@@ -521,55 +521,13 @@ def _real(path: str) -> Optional[str]:
         return None
 
 
-def _current_folder() -> Optional[str]:
-    """The current folder, or None when it cannot be read."""
-    try:
-        return os.getcwd()
-    except OSError:
-        return None
-
-
 def _find_git(
     root: str, path_env: Optional[str] = None, names: Optional[List[str]] = None
 ) -> Optional[str]:
-    """The absolute path of `git`, found by walking PATH, or None.
-
-    Only absolute PATH entries are used: an empty entry, `.` or a relative one
-    would mean the current folder, where a program could be planted, and so is an
-    entry naming the current folder. An entry (or a program) that resolves inside
-    the repo is skipped too, so a symlink into the repo is no way in.
-    """
+    """The path of `git`, found by walking PATH as `find_program` does, or None."""
     if path_env is None:
         path_env = os.environ.get("PATH", os.defpath)
-    if names is None:
-        names = _git_names()
-    repo = _real(root)
-    if repo is None:
-        return None
-    folder = _current_folder()
-    cwd = None if folder is None else _real(folder)
-    here: Optional[str] = None if cwd is None else os.path.normcase(cwd)
-    for entry in path_env.split(os.pathsep):
-        if not entry or not os.path.isabs(entry):
-            continue
-        resolved = _real(entry)
-        if resolved is None:
-            continue
-        if _inside(resolved, repo) or (
-            here is not None and os.path.normcase(resolved) == here
-        ):
-            continue
-        for name in names:
-            candidate = os.path.join(entry, name)
-            if not os.path.isfile(candidate):
-                continue
-            if os.name != "nt" and not os.access(candidate, os.X_OK):
-                continue
-            real = _real(candidate)
-            if real is None or _inside(real, repo):
-                continue
-            return candidate
-    return None
+    return find_program(_git_names() if names is None else names, root, path_env)
 
 
 def _git(git: str, root: str, *args: str) -> Optional[str]:

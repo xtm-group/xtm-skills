@@ -355,6 +355,7 @@ def test_a_default_glob_group_of_one_file_with_no_language_is_skipped(
         "count": 1,
         "reasons": {"no-language": 1},
         "sample": ["src/i18n/config.json"],
+        "gitattributes": [],
     }
 
 
@@ -1217,7 +1218,10 @@ def _copy(tmp_path: Path, fixture: str) -> Dict[str, Any]:
     path = tmp_path / target
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes((FORMATS / fixture).read_bytes())
-    groups: List[Dict[str, Any]] = inventory.collect(tmp_path, globs=[glob])["groups"]
+    # a lone PO names no source by its keys: the language is given
+    groups: List[Dict[str, Any]] = inventory.collect(
+        tmp_path, globs=[glob], source_language="en"
+    )["groups"]
     (group,) = groups
     assert group["source"]["path"] == target
     return group
@@ -1514,3 +1518,247 @@ def test_large_output_goes_to_a_file_with_its_counts(tmp_path: Path) -> None:
     full = json.loads(Path(line["file"]).read_text(encoding="utf-8"))
     assert full["counts"] == line["counts"]
     assert line["bytes"] == len(Path(line["file"]).read_bytes())
+
+
+# layouts and formats the defaults must read
+
+
+def _po(**pairs: str) -> str:
+    entries = "".join(f'\nmsgid "{k}"\nmsgstr "{v}"\n' for k, v in pairs.items())
+    return PO.split('\nmsgid "Hi"')[0] + "\n" + entries
+
+
+def test_po_keys_never_decide_the_source(tmp_path: Path) -> None:
+    folder = "app/locale/{}/LC_MESSAGES/django.po"
+    _tree(
+        tmp_path,
+        {
+            folder.format("en"): _po(Hello="", Bye=""),
+            folder.format("de"): _po(Hello="Hallo", Bye="Tschüss"),
+            folder.format("fr"): _po(Hello="", Bye=""),
+        },
+    )
+    (group,) = inventory.collect(tmp_path)["groups"]
+    assert group["source"] is None
+    assert group["source_language"]["status"] == "unclear"
+    counts = {t["language"]: t["strings"] for t in group["translations"]}
+    assert counts == {"de": 2, "en": 0, "fr": 0}
+    (given,) = inventory.collect(tmp_path, source_language="en-us")["groups"]
+    assert given["source"]["path"] == folder.format("en")
+    assert given["source"]["strings"] == 2
+
+
+def test_an_untranslated_xliff_counts_no_string(tmp_path: Path) -> None:
+    _tree(tmp_path, {"l/messages.xlf": _xliff(), "l/messages.fr.xlf": _xliff("fr")})
+    (group,) = inventory.collect(tmp_path, globs=["l/messages.<lang>.xlf"])["groups"]
+    assert group["source"]["strings"] == 1
+    assert [t["strings"] for t in group["translations"]] == [0]
+
+
+def test_the_default_globs_find_apps_below_the_root(tmp_path: Path) -> None:
+    theme = "wp-content/themes/alpha/languages/"
+    _tree(
+        tmp_path,
+        {
+            "apps/web/public/locales/en/common.json": _json(a="A"),
+            "apps/web/public/locales/fr/common.json": _json(a="B"),
+            theme + "alpha.pot": PO,
+            theme + "alpha-fr_FR.po": PO,
+        },
+    )
+    groups = {g["pattern"]: g for g in inventory.collect(tmp_path)["groups"]}
+    assert set(groups) == {
+        "apps/web/public/locales/<lang>/common.json",
+        theme + "alpha-<lang>.po",
+    }
+    assert groups[theme + "alpha-<lang>.po"]["source"]["path"] == theme + "alpha.pot"
+
+
+def test_the_default_globs_run_with_a_config_argument(tmp_path: Path) -> None:
+    config = (
+        "[o:o:p:p:r:r]\nfile_filter = api/l/<lang>.json\nsource_file = api/l/en.json\n"
+    )
+    _tree(
+        tmp_path,
+        {
+            "api/.tx/config": config,
+            "api/api/l/en.json": "{}",
+            "web/locales/en.json": "{}",
+            "web/locales/fr.json": "{}",
+        },
+    )
+    result = inventory.collect(tmp_path, tx_configs=["api/.tx/config"])
+    assert _patterns(result) == ["api/api/l/<lang>.json", "web/locales/<lang>.json"]
+
+
+def test_a_virtualenv_is_never_listed(tmp_path: Path) -> None:
+    venv = ".venv/lib/python3.12/site-packages/django/conf/locale/fr/LC_MESSAGES/"
+    _tree(tmp_path, {venv + "django.po": PO, "locale/fr/LC_MESSAGES/django.po": PO})
+    result = inventory.collect(tmp_path)
+    assert _patterns(result) == ["locale/<lang>/LC_MESSAGES/django.po"]
+    assert result["skipped"]["count"] == 0
+
+
+def test_a_declared_type_no_parser_reads_keeps_its_files(tmp_path: Path) -> None:
+    config = (
+        "[o:o:p:p:r:r]\nfile_filter = lang/<lang>.php\nsource_file = lang/en.php\n"
+        "source_lang = en\ntype = PHP_ARRAY\n"
+    )
+    files = {"lang/en.php": "<?php return [];", "lang/fr.php": "<?php return [];"}
+    _tree(tmp_path, {".tx/config": config, **files})
+    result = inventory.collect(tmp_path)
+    (group,) = result["groups"]
+    assert (group["format"], group["source"]["path"]) == ("PHP_ARRAY", "lang/en.php")
+    assert group["translations"][0]["flags"] == ["unparsed"]
+    assert result["skipped"]["count"] == 0
+
+
+def test_a_declared_type_is_read_in_any_case(tmp_path: Path) -> None:
+    config = (
+        "[o:o:p:p:r:r]\nfile_filter = l/<lang>.po\nsource_file = l/en.po\n"
+        "source_lang = en\ntype = po\n"
+    )
+    _tree(tmp_path, {".tx/config": config, "l/en.po": PO, "l/fr.po": PO})
+    (group,) = inventory.collect(tmp_path)["groups"]
+    assert group["source"]["strings"] == 1
+    assert group["translations"][0]["flags"] == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs mkfifo")
+def test_a_fifo_is_never_read(tmp_path: Path) -> None:
+    _tree(tmp_path, {"locales/en.json": "{}"})
+    os.mkfifo(tmp_path / "locales" / "fr.json")
+    result = inventory.collect(tmp_path, globs=["locales/<lang>.json"])
+    assert result["skipped"]["reasons"] == {"not-locale": 1}
+
+
+@pytest.mark.parametrize(
+    ("text", "fmt", "strings"),
+    [
+        (
+            '{"hello": "Hello", "count": null, "_meta": {"version": 2}}',
+            "KEYVALUEJSON",
+            1,
+        ),
+        ('{"types": {"string": "Text", "number": "Number"}}', "KEYVALUEJSON", 2),
+        ('{"string": "String", "number": "Number"}', "KEYVALUEJSON", 2),
+        (
+            '{"a": {"string": "A", "context": "c", "character_limit": 9}}',
+            "STRUCTURED_JSON",
+            1,
+        ),
+    ],
+    ids=["scalars", "string-key", "root-string-key", "structured"],
+)
+def test_the_json_format_follows_what_the_parsers_read(
+    tmp_path: Path, text: str, fmt: str, strings: int
+) -> None:
+    _tree(tmp_path, {"l/en.json": text})
+    (group,) = inventory.collect(tmp_path, globs=["l/<lang>.json"])["groups"]
+    assert (group["format"], group["source"]["strings"]) == (fmt, strings)
+
+
+def test_a_default_glob_group_no_parser_reads_is_skipped(tmp_path: Path) -> None:
+    _tree(tmp_path, {"src/i18n/a.json": "[1]", "src/i18n/b.json": "[2]"})
+    result = inventory.collect(tmp_path)
+    assert result["groups"] == []
+    assert result["skipped"]["reasons"] == {"not-locale": 2}
+
+
+def test_domain_files_of_rails_and_symfony_name_their_language(tmp_path: Path) -> None:
+    _tree(
+        tmp_path,
+        {
+            "config/locales/en.yml": "en:\n  a: A\n",
+            "config/locales/devise.en.yml": "en:\n  d: D\n",
+            "config/locales/devise.fr.yml": "fr:\n  d: E\n",
+            "translations/messages.en.xlf": _xliff(),
+            "translations/messages.fr.xlf": _xliff("fr"),
+        },
+    )
+    groups = {g["pattern"]: g for g in inventory.collect(tmp_path)["groups"]}
+    assert set(groups) == {
+        "config/locales/<lang>.yml",
+        "config/locales/devise.<lang>.yml",
+        "translations/messages.<lang>.xlf",
+    }
+    assert all(not g["unmatched"] for g in groups.values())
+
+
+def test_android_legacy_codes_are_languages(tmp_path: Path) -> None:
+    res = "app/src/main/res/values{}/strings.xml"
+    _tree(tmp_path, {res.format(s): ANDROID for s in ("", "-iw", "-in")})
+    (group,) = inventory.collect(tmp_path)["groups"]
+    assert {t["language"]: t.get("transifex_code") for t in group["translations"]} == {
+        "in": "id",
+        "iw": "he",
+    }
+    assert group["unmatched"] == []
+
+
+def test_a_tooling_name_in_a_language_folder_is_a_locale_file(tmp_path: Path) -> None:
+    _tree(
+        tmp_path,
+        {
+            f"public/locales/{c}/{n}.json": "{}"
+            for c in ("en", "de")
+            for n in ("inbox", "compose")
+        },
+    )
+    result = inventory.collect(tmp_path, source_language="en")
+    assert _patterns(result) == [
+        "public/locales/<lang>/compose.json",
+        "public/locales/<lang>/inbox.json",
+    ]
+    assert result["skipped"]["count"] == 0
+
+
+def test_the_gitattributes_patterns_that_left_files_out_are_named(
+    tmp_path: Path,
+) -> None:
+    _tree(
+        tmp_path,
+        {
+            ".gitattributes": "src/locales/*.json linguist-generated\n*.min.js -diff linguist-generated\n",
+            "src/locales/en.json": "{}",
+            "src/locales/fr.json": "{}",
+            "src/app.min.js": "x",
+        },
+    )
+    result = inventory.collect(tmp_path)
+    assert result["groups"] == []
+    assert result["skipped"]["gitattributes"] == ["src/locales/*.json"]
+
+
+def test_a_path_that_is_not_utf8_is_printable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _tree(tmp_path, {"l/en.json": "{}"})
+    monkeypatch.setattr(
+        inventory, "walk", lambda *a, **k: iter(["l/en.json", "l/\udcff.json"])
+    )
+    result = inventory.collect(tmp_path, globs=["l/<lang>.json"])
+    assert result["skipped"]["sample"] == ["l/\\udcff.json"]
+    json.dumps(result, ensure_ascii=False).encode("utf-8")
+
+
+def test_the_wildcards_keep_their_order(tmp_path: Path) -> None:
+    folder = "/".join("abcdefghijk")
+    _tree(tmp_path, {f"{folder}/en.json": "{}"})
+    result = inventory.collect(tmp_path, globs=["*/" * 11 + "<lang>.json"])
+    assert _patterns(result) == [f"{folder}/<lang>.json"]
+
+
+def test_a_glob_is_cleaned_as_a_file_filter(tmp_path: Path) -> None:
+    _tree(tmp_path, {"l/en.json": "{}"})
+    result = inventory.collect(tmp_path, globs=["./l//./<lang>.json"])
+    assert _patterns(result) == ["l/<lang>.json"]
+
+
+def test_an_unknown_source_language_fails(tmp_path: Path) -> None:
+    done = _cli(tmp_path, "--repo", ".", "--source-language", "xx;rm")
+    assert done.returncode == 1
+    assert json.loads(done.stdout) == {
+        "error": "unknown source language",
+        "code": "unknown-language",
+    }

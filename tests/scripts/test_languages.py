@@ -812,3 +812,11 @@ def test_categories_and_plural_forms_share_one_lookup() -> None:
 def test_the_language_part_is_case_insensitive(lang: str, same_as: str) -> None:
     assert categories(lang) == categories(same_as) is not None
     assert plural_forms(lang) == plural_forms(same_as)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("EN-us", "en"), ("pt_BR", "pt"), ("sr@latin", "sr"), (" fr ", "fr")],
+)
+def test_base_is_the_language_of_a_name(name: str, expected: str) -> None:
+    assert languages.base(name) == expected

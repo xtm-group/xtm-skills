@@ -13,12 +13,11 @@ Contents:
 - [Source language declarations](#source-language-declarations)
 - [Where a setup sits](#where-a-setup-sits)
 - [Folders to skip](#folders-to-skip)
-- [When to ask](#when-to-ask)
 - [Remote repo](#remote-repo)
 
 ## Apps and workspaces
 
-An app is a folder with an app marker and a localization signal.
+An app is a folder with an app marker and a localization signal. A repo with no localization signal anywhere and no workspace is one app: the root, or the folder holding its single app marker.
 
 | App marker | Stack it points to |
 | --- | --- |
@@ -84,25 +83,25 @@ A member pattern loses a leading `./`.
 | `res/values*/strings*.xml` | `android-resources` | no |
 | `*.lproj/*.strings`, `*.stringsdict`, `*.xcstrings` | `apple-strings` | no |
 | `config/locales/*.yml` in a Rails app | `rails-i18n` | no |
+| `symfony/translation` in `composer.json` | `symfony-translation` | no |
 | `flutter_localizations`, `l10n.yaml` or `.arb` files (`intl` alone is not enough) | `flutter-intl` | no |
 | `.pot` or `.po` under `languages/`, `load_theme_textdomain` | WordPress gettext | no |
 
-Two unrelated libraries in one app, or i18n-looking dependencies that match no row, are the `framework` question: say what was found and ask; never assume one.
+When an app's dependencies match no row, or several, never assume a library: say what was found in the `framework` question (step 7 says when).
 
 ## Locale files
 
-- The inventory script finds the locale files. Run with no config argument, it uses its built-in globs, the usual locale paths of each library above, plus any `--glob` given.
+- The inventory script finds the locale files with its built-in globs, the usual locale paths of each library above at any depth, plus any `--glob` given.
 - Pass `--glob` only for a layout those globs miss, in `.tx/config` `file_filter` form: `<lang>` where the language goes, `*` for one name part, `**` for any folders (`public/locales/<lang>/*.json`).
-- When no row fits the files you see, ask the `locale_pattern` question.
 - When a glob could match two formats, one sample file tells them apart: a JSON whose leaves are objects with a `string` key is structured JSON, and a YAML rooted at one language key is Rails YAML. Use this only to choose a glob; the inventory decides the format.
 
 ## Declared configuration first
 
-- A `.tx/config` or a GitApp config drives the groups. With configs only at the root, run the inventory with no config argument: it reads them itself. When a config sits below the root, pass every config, the root's included, with `--tx-config` or `--gitapp`, and then a `--glob` for each app no config covers.
+- A `.tx/config` or a GitApp config drives the groups; the inventory step says which configs to pass.
 - Read a `.tx/config` for its section names only, `[o:<org>:p:<project>:r:<resource>]`: they name the linked project.
   - A legacy section, `[<project>.<resource>]`, names the project but no organization. Report it as linked, and say that push and pull fail until the header has the `o:<org>:p:<project>:r:<resource>` form: connect offers that rewrite, or `tx migrate` makes it.
   - A `.tx/config` with no resource section, only `[main]` as `tx init` writes it, is no setup: the repo isn't linked.
-- A GitApp config can have any file name. Search YAML files for `filter_type`, then confirm each candidate with `gitapp_config.py files --repo . --file <path>`; only a confirmed one is a GitApp config.
+- A GitApp config can have any file name; only one the script confirms (step 3) is a GitApp config.
 
 ## Native SDKs
 
@@ -125,15 +124,15 @@ Read the `@angular/core` range in the app's `package.json`. When it names one ma
 
 | Framework | Declaration |
 | --- | --- |
-| Django | `LANGUAGE_CODE` in `settings*.py` (at most 20 files) |
+| Django | `LANGUAGE_CODE` in `settings*.py` (at most 20 files); `en-us` when it isn't set, Django's default |
 | Angular | `i18n.sourceLocale` in `angular.json` |
 | Rails | `config.i18n.default_locale` |
 | react-intl | `defaultLocale` of `<IntlProvider>`, in the files that render it; `en` when it isn't set, react-intl's default |
 | Web app | `<html lang>` in the entry HTML |
 
-Settings files can hold secrets: find `LANGUAGE_CODE` and `transifex.native.django` with a search that returns only the matching lines, and never open a `settings*.py` whole.
+Settings and build files can hold secrets: find `LANGUAGE_CODE` and `transifex.native.django` in `settings*.py`, `com.android.`, `apply false` and `com.transifex.txnative` in `build.gradle*`, and `include` in `settings.gradle*`, with a search that returns only the matching lines; never open those files whole. In a `Gemfile`, `Podfile` or `requirements*.txt`, search for the packages the tables above name instead of reading it: a `source` or `--index-url` line can hold a token.
 
-Pass a declared source language to the inventory with `--source-language`. Declarations that disagree are the `source_language` question.
+Pass a declared source language to the inventory with `--source-language`; when declarations disagree, pass none.
 
 ## Where a setup sits
 
@@ -142,13 +141,6 @@ Report every setup, with where it sits: `root`, `app`, `docs`, `example` (an `ex
 ## Folders to skip
 
 The scripts never enter dependency folders, Python environments, tool caches or build output (`node_modules`, `vendor`, `.venv`, `build`, `dist` and the like). Read nothing there either.
-
-## When to ask
-
-- Two libraries in one package.
-- Locale files with no library.
-- Both a `.tx/config` and a GitApp config.
-- A layout no row matches.
 
 ## Remote repo
 

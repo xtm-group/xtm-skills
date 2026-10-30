@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
-from languages import CODES  # noqa: E402
+from languages import CODES, base  # noqa: E402
 from languages import key as blind  # noqa: E402
 from script_result import fail, ok, parse_options, run  # noqa: E402
 from textfile import (  # noqa: E402
@@ -37,6 +37,7 @@ from textfile import (  # noqa: E402
     read_text,
 )
 
+_DRIVE = re.compile(r"[A-Za-z]:")
 _ID = re.compile(r"o:([^:]+):p:([^:]+):r:([^:]+)")
 _HEADER = re.compile(r"^[ \t]*\[(.+)\]", re.MULTILINE)
 # an INI key line, split at its first delimiter (the CLI's reader takes `=` and `:`)
@@ -164,16 +165,12 @@ def _normalize(path: str) -> str:
     return re.sub(r"^(\./)+", "", path.replace("\\", "/"))
 
 
-def _cli_path(path: str) -> str:
+def cli_path(path: str) -> str:
     """A config path with `/` separators and no empty or `.` part, as the CLI
     finds it (`l//<lang>.json`, `l/./<lang>.json` and `/l/<lang>.json` are
     `l/<lang>.json`)."""
     parts = path.replace("\\", "/").split("/")
     return "/".join(part for part in parts if part not in ("", "."))
-
-
-def _primary(code: str) -> str:
-    return re.split(r"[-_@]", code.strip())[0].lower()
 
 
 def _enters(path: Path, rest: List[str]) -> bool:
@@ -228,6 +225,24 @@ def _search(root: Path, parts: List[str]) -> Dict[str, str]:
     return result
 
 
+def _unsafe(parts: List[str]) -> bool:
+    """A `..` part, or a drive (`C:`), which on Windows replaces the repo root."""
+    return ".." in parts or bool(parts and _DRIVE.match(parts[0]))
+
+
+def _through_link(root: Path, parts: List[str]) -> bool:
+    """Whether a folder before the first `<lang>` part is a symlink, which the
+    CLI follows but `_search` never enters."""
+    folder = root
+    for part in parts[:-1]:
+        if "<lang>" in part:
+            return False
+        folder = folder / part
+        if folder.is_symlink() or is_junction(str(folder)):
+            return True
+    return False
+
+
 def resources(
     parsed: Dict[str, Any], root: Path, codes: Optional[Sequence[str]] = None
 ) -> List[Dict[str, Any]]:
@@ -242,8 +257,10 @@ def resources(
     without, it maps each local code to a file on disk that `file_filter`
     matches, the overrides included. A malformed `lang_map`, the section's or
     `[main]`'s, gives `error: lang-map` and only that map is dropped; a
-    `file_filter` or override with a `..` part gives `error: unsafe-path` and
-    no files.
+    `file_filter` or override with a `..` part or a drive gives `error:
+    unsafe-path` and no files; a `file_filter` with no `<lang>` gives `error:
+    no-lang` and only its overrides; one that finds nothing because it goes through a
+    symlinked folder gives `error: symlinked-folder`.
     """
     try:
         main_map = lang_map(cli_value(parsed["main"].get("lang_map", "")))
@@ -255,10 +272,10 @@ def resources(
         keys = {name: cli_value(value) for name, value in section["keys"].items()}
         item: Dict[str, Any] = {
             "id": section["id"],
-            "source_file": _cli_path(keys["source_file"])
+            "source_file": cli_path(keys["source_file"])
             if "source_file" in keys
             else None,
-            "pattern": _cli_path(keys.get("file_filter", "")),
+            "pattern": cli_path(keys.get("file_filter", "")),
             # an empty value, or one that is only a comment, is no value
             "type": keys.get("type") or None,
             "source_lang": keys.get("source_lang") or None,
@@ -273,20 +290,29 @@ def resources(
             item["error"] = "lang-map"
         item["lang_map"] = {**main_map, **own}
         overrides = {
-            name[len("trans.") :]: _cli_path(value)
+            name[len("trans.") :]: cli_path(value)
             for name, value in keys.items()
             if name.startswith("trans.")
             and len(name) > len("trans.")
-            and _cli_path(value)
+            and cli_path(value)
         }
         item["overrides"] = overrides
         parts = item["pattern"].split("/") if item["pattern"] else []
-        if ".." in parts or any(".." in path.split("/") for path in overrides.values()):
+        if _unsafe(parts) or any(
+            _unsafe(path.split("/")) for path in overrides.values()
+        ):
             item["error"] = "unsafe-path"
             item["translations"] = {}
             item["overrides"] = {}
+        elif parts and "<lang>" not in item["pattern"]:
+            # `tx add` refuses a `file_filter` with no `<lang>`; push and pull
+            # still use its overrides
+            item["error"] = "no-lang"
+            item["translations"] = dict(sorted(overrides.items()))
         elif codes is None:
             on_disk = _search(root, parts) if parts else {}
+            if not on_disk and _through_link(root, parts):
+                item["error"] = "symlinked-folder"
             item["translations"] = dict(sorted({**on_disk, **overrides}.items()))
         else:
             translations = {}
@@ -324,7 +350,7 @@ def check(
         return sorted({other for other in codes if blind(other) == blind(code)})
 
     def language(code: str, status: str) -> None:
-        others = {t for t in codes if _primary(t) == _primary(code)} - set(same(code))
+        others = {t for t in codes if base(t) == base(code)} - set(same(code))
         candidates = (same(code) + sorted(others))[:5]
         add("languages", code=code, status=status, candidates=candidates)
 
@@ -401,11 +427,11 @@ def check(
             add("organizations", organizations=organizations)
         # read as `resources` reads a source file, so a file it maps is mapped here
         mapped = {
-            _cli_path(cli_value(s["keys"].get("source_file", "")))
+            cli_path(cli_value(s["keys"].get("source_file", "")))
             for s in parsed["sections"]
         }
         unmapped = [
-            f for f in dict.fromkeys(map(_cli_path, source_files)) if f not in mapped
+            f for f in dict.fromkeys(map(cli_path, source_files)) if f not in mapped
         ]
         for file in unmapped:
             add("unmapped", file=file)

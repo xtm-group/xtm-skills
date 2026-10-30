@@ -52,7 +52,7 @@ git:
 # the content check
 
 
-def test_a_complete_filters_list_is_a_gitapp_config_at_the_root_and_under_git(
+def test_a_typed_filters_list_is_a_gitapp_config_at_the_root_and_under_git(
     tmp_path: Path,
 ) -> None:
     filters = "filters:\n  - filter_type: file\n    translation_files_expression: a/<lang>.json\n"
@@ -65,8 +65,7 @@ def test_a_complete_filters_list_is_a_gitapp_config_at_the_root_and_under_git(
     "text",
     [
         "filters:\n  - translation_files_expression: a\n",
-        "filters:\n  - filter_type: file\n",
-        "filters:\n  - filter_type: file\n    translation_files_expression: a\n  - filter_type: file\n",
+        "filters:\n  - filter_type: file\n    translation_files_expression: a\n  - b: c\n",
         "filters:\n  - plain\n",
         "filters: text\n",
         "filters:\n  key: value\n",
@@ -77,7 +76,6 @@ def test_a_complete_filters_list_is_a_gitapp_config_at_the_root_and_under_git(
     ],
     ids=[
         "no-type",
-        "no-expression",
         "mixed",
         "scalars",
         "scalar-filters",
@@ -92,12 +90,51 @@ def test_any_other_yaml_is_not_a_gitapp_config(tmp_path: Path, text: str) -> Non
     assert _read(tmp_path, text) == {"file": "transifex.yml", "gitapp": False}
 
 
-def test_an_incomplete_root_list_never_hides_a_complete_git_list(
+def test_a_filter_missing_a_field_is_refused_alone(tmp_path: Path) -> None:
+    text = (
+        "filters:\n"
+        "  - filter_type: file\n"
+        "    source_file: a/en.json\n"
+        "    translation_files_expression: a/<lang>.json\n"
+        "  - filter_type: file\n"
+        "    source_file: b/en.json\n"
+        "    translation_file_expression: b/<lang>.json\n"
+        "  - filter_type: file\n"
+        "    source_file: ' '\n"
+        "    translation_files_expression: c/<lang>.json\n"
+    )
+    found = _read(tmp_path, text)
+    assert found["gitapp"] is True
+    assert [f.get("error") for f in found["filters"]] == [
+        None,
+        "missing-field",
+        "missing-field",
+    ]
+
+
+def test_an_empty_ignore_list_is_no_list(tmp_path: Path) -> None:
+    _tree(tmp_path, ["locale/en/a.json", "locale/fr/a.json"])
+    text = (
+        "filters:\n"
+        "  - filter_type: dir\n"
+        "    file_format: KEYVALUEJSON\n"
+        "    source_language: en\n"
+        "    source_file_dir: locale/en/\n"
+        "    source_file_extension: json\n"
+        "    translation_files_expression: locale/<lang>/\n"
+        "    ignore_dirs:\n"
+    )
+    found = _read(tmp_path, text)
+    assert "error" not in found["filters"][0]
+    assert list(_files(found)) == ["locale/en/a.json"]
+
+
+def test_an_untyped_root_list_never_hides_a_typed_git_list(
     tmp_path: Path,
 ) -> None:
-    complete = "  filters:\n    - filter_type: file\n      translation_files_expression: a/<lang>.json\n"
-    assert _read(tmp_path, "filters:\n  - plain\ngit:\n" + complete)["gitapp"]
-    assert _read(tmp_path, "git:\n" + complete + "filters:\n  - plain\n")["gitapp"]
+    typed = "  filters:\n    - filter_type: file\n      translation_files_expression: a/<lang>.json\n"
+    assert _read(tmp_path, "filters:\n  - plain\ngit:\n" + typed)["gitapp"]
+    assert _read(tmp_path, "git:\n" + typed + "filters:\n  - plain\n")["gitapp"]
 
 
 def test_with_a_git_key_only_its_filters_count_whatever_the_order(

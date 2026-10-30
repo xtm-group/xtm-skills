@@ -21,9 +21,9 @@ These are fixed rules: apply them as written, never by judgement.
 | Setup type | Fits when |
 | --- | --- |
 | File-based | Always. |
-| GitApp | The remote used is on a supported host (Git hosts below), or the developer confirmed a self-hosted GitHub Enterprise or GitLab server. Otherwise not offered, for `no-git`, `no-remote` or `unsupported-host`. |
+| GitApp | The remote used is on a supported host (Git hosts below), or the developer confirmed a self-hosted GitHub Enterprise or GitLab server. Otherwise not offered, including when there is no remote or its host is `null`. |
 | Native, new setup | Django, checked first, whatever JavaScript the app also holds. React or Vue with no mobile or server-rendered stack. Angular on a major the Native SDK supports: 12, 13, 14, 15, 16 or 19; on any other major it doesn't fit, and an unknown major is asked. A plain JavaScript web app (an `.html` entry or a bundler). Not Android, iOS, React Native, Flutter, Svelte, Next.js, Nuxt, Remix, Astro, Python without Django, or any other stack. |
-| Native, existing setup | Supported for any JavaScript app using the JavaScript SDK, Express and Next.js included, because sync runs the SDK's own CLI, and for Django. Unsupported for the Android and iOS SDKs, React Native and Python without Django. |
+| Native, existing setup | Supported for any JavaScript app other than React Native using the JavaScript SDK, Express and Next.js included, because sync runs the SDK's own CLI, and for Django. Unsupported for the Android and iOS SDKs, React Native and Python without Django. |
 
 - Native fits a set of chosen apps only when it fits each of them, apps with a supported setup included.
 
@@ -87,7 +87,7 @@ Ask only what blocks the plan, in one message, in this order, each with a number
 2. `framework`: "Which framework does `<app>` use?" Give the evidence and the candidates, then "none" and "other: `<name>`".
 3. `angular_version`: "Which Angular version does `<app>` use?"
 4. `locale_pattern`: "Which pattern holds the locale files of `<app>`?" Give each pattern with its file count.
-5. `source_language`: "Which language is the source of `<pattern>`?" Give the candidates with their evidence.
+5. `source_language`: "Which language is the source of `<pattern>`?" ("Which language are the app's strings written in?" when there are no locale files). Give the candidates with their evidence; with none, English first, then "other: `<code>`".
 6. `git_host`: the Unknown host question.
 7. `keep_config`: the Both configs text.
 
@@ -106,4 +106,4 @@ Ask only what blocks the plan, in one message, in this order, each with a number
 
 ## Words never used
 
-No sentence about a setup type uses "recommend", "best", "suggested" or "default". List the fitting types in this order: file-based, GitApp, Native. Never rank or pre-select one.
+No sentence about a setup type uses "recommend", "best" or "suggested", or calls a type the default. List the fitting types in this order: file-based, GitApp, Native. Never rank or pre-select one.
