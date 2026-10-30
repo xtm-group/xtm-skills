@@ -38,7 +38,8 @@ class Finding:
 class Entry:
     """One string as Transifex stores it: `text` for a plain string, `plurals` (category
     to text) for a plural. `source` and `source_plural` are the source texts of a
-    bilingual entry (PO, XLIFF).
+    bilingual entry (PO, XLIFF). `note` is the developer note written for the
+    string, None when it has none.
     """
 
     key: str
@@ -49,6 +50,7 @@ class Entry:
     flags: Tuple[str, ...] = ()
     source: Optional[str] = None
     source_plural: Optional[str] = None
+    note: Optional[str] = None
 
     @property
     def untranslated(self) -> bool:

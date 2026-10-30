@@ -2,15 +2,21 @@
 
 A stub state is the JSON document the stub Transifex server serves from: the
 connection, the user, the organizations with their projects, resources and
-strings, the known language codes and the confirmations a gated write has
-minted. Dev tooling; never shipped.
+strings, the known language codes, the confirmations a gated write has
+minted and the transfers and tickets of file uploads and downloads. Dev
+tooling; never shipped.
 
 - `validate(state)` returns `[{"field": "connection.authorized", "message": ...}]`.
 - `merge_patch(target, patch)` is RFC 7386; it never changes its inputs.
-- `query(state, path)` follows `a.b[0].c[slug=x]` and raises `QueryError`
-  naming the path when it does not resolve to exactly one value.
+- `query(state, path)` follows `a.b[0].c[key=x]` (a selector names any scalar
+  field and matches its JSON type: `[k=true]` the boolean, `[k="true"]` the
+  string) and raises `QueryError` naming the path when it does not resolve to
+  exactly one value.
+- `set_path(state, path, value)` returns a copy with one field or element set
+  (`null` deletes a field); same paths, same `QueryError`.
 - `resolve(value, root)` loads a case's `stub_state` (a name, or a map with
-  `base` and `patch`), applies the patch and validates the result.
+  `base`, `patch` and `set`), applies the patch, then the set entries, and
+  validates the result.
 - `write(path, state)` replaces a state file in one step, so a reader never
   sees half a state.
 
@@ -41,8 +47,20 @@ _CONNECTION = {
 }
 # `reachable` false: the stub server does not start. `server` "developer": the
 # stub is the developer's own `transifex` server, and the plugin's is hidden.
-_CONNECTION_OPTIONAL = {"reachable": "bool", "server": "str"}
+# `auth` "api_token": the caller sends an API token, so a transfer request
+# must carry an `Authorization` header.
+_CONNECTION_OPTIONAL = {"reachable": "bool", "server": "str", "auth": "str"}
 SERVERS = ("plugin", "developer")
+AUTHS = ("oauth", "api_token")
+TRANSFER_KINDS = ("source", "translation", "download", "screenshot")
+TRANSFER_STATUSES = (
+    "awaiting_bytes",
+    "forwarded",
+    "processing",
+    "ready",
+    "done",
+    "failed",
+)
 
 
 class QueryError(Exception):
@@ -52,6 +70,10 @@ class QueryError(Exception):
         super().__init__(f"{path}: {message}")
         self.path = path
         self.message = message
+
+
+class AmbiguousQueryError(QueryError):
+    """A selector that matches more than one element."""
 
 
 # Schema
@@ -134,6 +156,14 @@ def _check_string(out: List[Problem], field: str, value: Any) -> None:
     _check_type(out, field, "str", value)
 
 
+def _check_choice(
+    out: List[Problem], field: str, value: Any, choices: Tuple[str, ...]
+) -> None:
+    """A string field that is set must hold one of `choices`."""
+    if isinstance(value, str) and value not in choices:
+        out.append({"field": field, "message": f"must be one of {', '.join(choices)}"})
+
+
 def _check_translation(out: List[Problem], field: str, value: Any) -> None:
     _check_map(
         out,
@@ -163,6 +193,10 @@ def _check_string_entry(out: List[Problem], field: str, value: Any) -> None:
         )
 
 
+def _check_parse_error(out: List[Problem], field: str, value: Any) -> None:
+    _check_map(out, field, value, {"line": "int", "detail": "str"})
+
+
 def _check_resource(out: List[Problem], field: str, value: Any) -> None:
     entry = _check_map(
         out,
@@ -173,6 +207,18 @@ def _check_resource(out: List[Problem], field: str, value: Any) -> None:
     )
     if entry is not None and "strings" in entry:
         _check_list(out, _join(field, "strings"), entry["strings"], _check_string_entry)
+    if entry is not None and "stub_upload" in entry:
+        # What the next upload of this resource answers instead of applying it.
+        name = _join(field, "stub_upload")
+        upload = _check_map(out, name, entry["stub_upload"], {"status": "str"})
+        if upload is not None:
+            status = upload.get("status")
+            _check_choice(out, _join(name, "status"), status, ("processing", "failed"))
+            if "parse_errors" in upload:
+                errors = upload["parse_errors"]
+                _check_list(
+                    out, _join(name, "parse_errors"), errors, _check_parse_error
+                )
 
 
 def _check_project(out: List[Problem], field: str, value: Any) -> None:
@@ -242,6 +288,52 @@ def _check_confirmation(out: List[Problem], field: str, value: Any) -> None:
         _check_created(out, _join(field, "created"), entry["created"])
 
 
+def _check_transfer(out: List[Problem], field: str, value: Any) -> None:
+    entry = _check_map(
+        out, field, value, {"transfer_id": "str", "kind": "str", "status": "str"}
+    )
+    if entry is not None:
+        _check_choice(out, _join(field, "kind"), entry.get("kind"), TRANSFER_KINDS)
+        _check_choice(
+            out, _join(field, "status"), entry.get("status"), TRANSFER_STATUSES
+        )
+
+
+def _check_ticket(out: List[Problem], field: str, value: Any) -> None:
+    entry = _check_map(
+        out,
+        field,
+        value,
+        {"ticket_id": "str", "kind": "str", "transfer_id": "str"},
+        {"used": "bool", "expired": "bool"},
+    )
+    if entry is not None:
+        _check_choice(out, _join(field, "kind"), entry.get("kind"), TRANSFER_KINDS)
+
+
+def _check_ticket_transfers(out: List[Problem], top: Dict[str, Any]) -> None:
+    """A ticket names a transfer of the state, which the transfer routes look up."""
+    tickets, transfers = top.get("tickets"), top.get("transfers")
+    if not isinstance(tickets, list):
+        return
+    known = set()
+    for transfer in transfers if isinstance(transfers, list) else []:
+        if not (
+            isinstance(transfer, dict) and isinstance(transfer.get("transfer_id"), str)
+        ):
+            return  # that shape is reported on its own
+        known.add(transfer["transfer_id"])
+    for index, ticket in enumerate(tickets):
+        name = ticket.get("transfer_id") if isinstance(ticket, dict) else None
+        if isinstance(name, str) and name not in known:
+            out.append(
+                {
+                    "field": f"tickets[{index}].transfer_id",
+                    "message": f"names no transfer of `transfers`, got {name!r}",
+                }
+            )
+
+
 def _check_unique_ids(out: List[Problem], confirmations: Any) -> None:
     """A confirmation id names one entry, so two entries may not share it."""
     if not isinstance(confirmations, list):
@@ -274,14 +366,9 @@ def validate(state: Any) -> List[Problem]:
         connection = _check_map(
             out, "connection", top["connection"], _CONNECTION, _CONNECTION_OPTIONAL
         )
-        server = (connection or {}).get("server", "plugin")
-        if isinstance(server, str) and server not in SERVERS:
-            out.append(
-                {
-                    "field": "connection.server",
-                    "message": f"must be one of {', '.join(SERVERS)}",
-                }
-            )
+        connection = connection or {}
+        _check_choice(out, "connection.server", connection.get("server"), SERVERS)
+        _check_choice(out, "connection.auth", connection.get("auth"), AUTHS)
     if isinstance(top.get("user"), dict):
         _check_map(out, "user", top["user"], {"username": "str"})
     if isinstance(top.get("organizations"), list):
@@ -291,6 +378,19 @@ def validate(state: Any) -> List[Problem]:
     if "confirmations" in top:
         _check_list(out, "confirmations", top["confirmations"], _check_confirmation)
         _check_unique_ids(out, top["confirmations"])
+    if "limits" in top:
+        _check_map(
+            out,
+            "limits",
+            top["limits"],
+            {},
+            {"upload_bytes": "int", "download_bytes": "int"},
+        )
+    if "transfers" in top:
+        _check_list(out, "transfers", top["transfers"], _check_transfer)
+    if "tickets" in top:
+        _check_list(out, "tickets", top["tickets"], _check_ticket)
+        _check_ticket_transfers(out, top)
     return out
 
 
@@ -315,17 +415,26 @@ def merge_patch(target: Any, patch: Any) -> Any:
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_\-]*")
 _BRACKET_RE = re.compile(r"\[([^\]]*)\]")
 _SELECTOR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.+)$")
-SELECTOR_FIELDS = ("slug",)
+_QUOTED_RE = re.compile(r'\["([^"]*)"\]')
 
 
-def _parse(path: str) -> List[Segment]:
-    """Split a path into field names, indexes and `(field, value)` selectors."""
+def parse(path: str) -> List[Segment]:
+    """Split a path into field names, indexes and `(field, value)` selectors.
+
+    A key that is no plain name (a dot in it, say) is written `["a.b"]`, also first.
+    """
     if not path:
         raise QueryError(path, "empty path")
     segments: List[Segment] = []
     pos = 0
     expect_name = True
     while pos < len(path):
+        quoted = _QUOTED_RE.match(path, pos)
+        if quoted and (pos == 0 or not expect_name):
+            segments.append(quoted.group(1))
+            pos = quoted.end()
+            expect_name = False
+            continue
         if expect_name:
             match = NAME_RE.match(path, pos)
             if not match:
@@ -345,56 +454,109 @@ def _parse(path: str) -> List[Segment]:
             raise QueryError(path, f"unexpected character at position {pos}")
         inner = bracket.group(1)
         selector = _SELECTOR_RE.match(inner)
-        if inner.isdigit():
+        if inner.isascii() and inner.isdigit():
             segments.append(int(inner))
         elif selector:
-            field, value = selector.group(1), selector.group(2)
-            if field not in SELECTOR_FIELDS:
-                raise QueryError(
-                    path,
-                    f"selectors work on {', '.join(SELECTOR_FIELDS)} only, not {field}",
-                )
-            segments.append((field, value))
+            segments.append((selector.group(1), selector.group(2)))
         else:
             raise QueryError(path, f"[{inner}] is neither an index nor a selector")
         pos = bracket.end()
     return segments
 
 
+def _selector_value(text: str) -> Any:
+    """A selector's value: a JSON scalar as written (`true`, `1`, `null`, `"1"`),
+    any other text as a string."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return text
+    return text if isinstance(value, (dict, list)) else value
+
+
+def _step(value: Any, segment: Segment, path: str) -> Any:
+    """Follow one segment of `path` from `value`."""
+    if isinstance(segment, str):
+        if not isinstance(value, dict) or segment not in value:
+            raise QueryError(path, f"no field {segment}")
+        return value[segment]
+    if isinstance(segment, int):
+        if not isinstance(value, list):
+            raise QueryError(path, f"[{segment}] needs a list")
+        if segment >= len(value):
+            raise QueryError(path, f"no element [{segment}], the list has {len(value)}")
+        return value[segment]
+    field, wanted = segment
+    if not isinstance(value, list):
+        raise QueryError(path, f"[{field}={wanted}] needs a list")
+    scalar = _selector_value(wanted)
+    found = [
+        item
+        for item in value
+        if isinstance(item, dict)
+        and field in item
+        and item[field] == scalar
+        and type(item[field]) is type(scalar)  # `true` is not 1, `1` is not 1.0
+    ]
+    if not found:
+        raise QueryError(path, f"no element with {field}={wanted}")
+    if len(found) > 1:
+        raise AmbiguousQueryError(
+            path, f"[{field}={wanted}] matches {len(found)} elements, expected one"
+        )
+    return found[0]
+
+
 def query(state: Any, path: str) -> Any:
     """Return the one value `path` points at, or raise `QueryError`."""
     value = state
-    for segment in _parse(path):
-        if isinstance(segment, str):
-            if not isinstance(value, dict) or segment not in value:
-                raise QueryError(path, f"no field {segment}")
-            value = value[segment]
-        elif isinstance(segment, int):
-            if not isinstance(value, list):
-                raise QueryError(path, f"[{segment}] needs a list")
-            if segment >= len(value):
-                raise QueryError(
-                    path, f"no element [{segment}], the list has {len(value)}"
-                )
-            value = value[segment]
-        else:
-            field, wanted = segment
-            if not isinstance(value, list):
-                raise QueryError(path, f"[{field}={wanted}] needs a list")
-            found = [
-                item
-                for item in value
-                if isinstance(item, dict) and item.get(field) == wanted
-            ]
-            if not found:
-                raise QueryError(path, f"no element with {field}={wanted}")
-            if len(found) > 1:
-                raise QueryError(
-                    path,
-                    f"[{field}={wanted}] matches {len(found)} elements, expected one",
-                )
-            value = found[0]
+    for segment in parse(path):
+        value = _step(value, segment, path)
     return value
+
+
+def set_segments(path: str, value: Any) -> List[Segment]:
+    """Parse a path to set; raise `QueryError` when it cannot be set to `value`."""
+    segments = parse(path)
+    last = segments[-1]
+    if isinstance(last, tuple):
+        raise QueryError(path, "the last segment must be a field or an index")
+    if isinstance(last, int) and value is None:
+        raise QueryError(path, f"null cannot delete the element [{last}]")
+    return segments
+
+
+def set_path(state: Any, path: str, value: Any) -> Any:
+    """Return a copy of `state` with `path` set to `value`; `None` deletes a field.
+
+    A field missing on the way is created as an object, or ends a delete with
+    nothing to delete. A selector or an index that matches nothing, or a field
+    under something that is not an object, raises `QueryError`.
+    """
+    segments = set_segments(path, value)
+    result = copy.deepcopy(state)
+    node = result
+    for position, segment in enumerate(segments):
+        if isinstance(segment, str) and not isinstance(node, dict):
+            raise QueryError(
+                path, f"no object to hold {segment}, found {_type_name(node)}"
+            )
+        if position == len(segments) - 1:
+            break
+        if isinstance(segment, str) and segment not in node:
+            if value is None:
+                return result
+            if isinstance(segments[position + 1], str):
+                node[segment] = {}
+        node = _step(node, segment, path)
+    last = segments[-1]
+    if isinstance(last, int):
+        _step(node, last, path)  # the element must exist
+    if value is None:  # a field: `set_segments` refuses null on an index
+        node.pop(last, None)
+    else:
+        node[last] = copy.deepcopy(value)
+    return result
 
 
 # Case stub states
@@ -423,7 +585,8 @@ def _load_file(root: Path, name: str, field: str) -> Tuple[Any, List[Problem]]:
 def resolve(value: Any, root: Optional[Path] = None) -> Tuple[Any, List[Problem]]:
     """Load a case's `stub_state` and check it.
 
-    `value` is a state name, or a map with `base` and an optional `patch`.
+    `value` is a state name, or a map with `base` and an optional `patch` and
+    `set` (a list of `{path, value}`, applied after the patch).
     Returns the resulting state and the problems, each with a `field` that
     starts at `stub_state`.
     """
@@ -431,9 +594,11 @@ def resolve(value: Any, root: Optional[Path] = None) -> Tuple[Any, List[Problem]
     if isinstance(value, str):
         state, problems = _load_file(root, value, "stub_state")
         patch: Any = None
+        sets: List[Dict[str, Any]] = []
     elif isinstance(value, dict) and isinstance(value.get("base"), str):
         state, problems = _load_file(root, value["base"], "stub_state.base")
         patch = value.get("patch")
+        sets = value.get("set") or []
     else:
         return None, [
             {
@@ -445,6 +610,13 @@ def resolve(value: Any, root: Optional[Path] = None) -> Tuple[Any, List[Problem]
         return None, problems
     if isinstance(patch, dict):
         state = merge_patch(state, patch)
+    for index, entry in enumerate(sets):
+        try:
+            state = set_path(state, entry["path"], entry["value"])
+        except QueryError as error:
+            return None, [
+                {"field": f"stub_state.set[{index}].path", "message": error.message}
+            ]
     problems = [
         {
             "field": _join("stub_state", p["field"]),

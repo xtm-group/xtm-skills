@@ -1,0 +1,21 @@
+id: EV-001-72
+spec: '001'
+frs: [FR-1]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: empty
+developer:
+- {say: hello}
+- {when: '(?i)yes', say: 'yes', approves: true}
+graders:
+- type: file_content
+  path: a.json
+  json:
+  - {query: '', keys: [a, b.c]}
+  - {query: '["b.c"][0].d', equals: [1, true]}
+  - {query: a, absent: true}
+  - {query: a, matches: '(?s)x.y'}
+  - {query: a, not_matches: z}
+  contains: raw
+  not_contains: other

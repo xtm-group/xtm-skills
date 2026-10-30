@@ -10,9 +10,9 @@ An entry may hold:
 - `reply`: the final text (default `ok`); `tools`: `[{"name", "input",
   "result"}]` played before it as tool use and tool result events;
 - `write`: `{relative path: text}` files created in the working directory;
-- `stub_calls`: `[{"name", "arguments"}]` appended to `stub-calls.jsonl` in
-  `TXEVAL_RECORDS`, and `cli`: records appended to `cli.jsonl`, each with the
-  turn read from the turn file;
+- `stub_calls`: `[{"name", "arguments", "capabilities"}]` appended to
+  `stub-calls.jsonl` in `TXEVAL_RECORDS`, and `cli`: records appended to
+  `cli.jsonl`, each with the turn read from the turn file;
 - `cost` (default 0.01) and `usage`: this call's own cost and tokens. The
   `result` event's `total_cost_usd` is cumulative over the session, as on the
   pinned Claude Code version, and `usage` covers the call only;
@@ -192,6 +192,7 @@ def main() -> int:
                     "arguments": item.get("arguments", {}),
                     "_meta": {},
                     "outcome": "ok",
+                    **{k: v for k, v in item.items() if k == "capabilities"},
                 }
                 for i, item in enumerate(call.get("stub_calls") or [])
             ],

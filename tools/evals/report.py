@@ -10,7 +10,9 @@ Status order: `pending` (the case is marked pending: not run, or run with
 `fail` > `pass`. A run is never a pass because it was not run. The first
 failing grader names the run's `grader`; every result stays in `graders`.
 
-`build` makes the report, `write` its file, `summary_json` the
+`build` makes the report, with the scenario x path matrix when the run has
+main-flow cases (`matrix.build`) and the token report when it has a measuring
+case (`tokens.build`), `write` its file, `summary_json` the
 compact value the command prints (at most 4 KB). Dev tooling; never shipped.
 """
 
@@ -20,6 +22,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from evals import matrix, tokens
 from evals.events import TOKEN_FIELDS
 
 __all__ = [
@@ -39,7 +42,7 @@ SUMMARY_LIMIT = 4096
 SUMMARY_ROWS = 20
 SUMMARY_REASON = 240
 ERROR_ENDS = ("session_error", "cost_cap")
-SESSION_FAIL_ENDS = ("unmatched", "timeout")
+SESSION_FAIL_ENDS = ("unmatched", "timeout", "stub_set")
 
 
 def _graders(results: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -177,6 +180,10 @@ def row(
         "spec": case.get("spec"),
         "frs": list(case.get("frs") or []),
         "user_story": case.get("user_story"),
+        "main_flow": bool(case.get("main_flow")),
+        "scenario": case.get("scenario"),
+        "path_exception": case.get("path_exception"),
+        "measures": case.get("measures"),
         "path": path,
         "status": status,
         "grader": grader,
@@ -237,7 +244,7 @@ def build(
     for item in rows:
         entry = {k: v for k, v in item.items() if k not in ("model", "claude_code")}
         runs.append(entry)
-    return {
+    rep: Dict[str, Any] = {
         "schema": SCHEMA,
         "started": started,
         "release": release,
@@ -254,6 +261,13 @@ def build(
         "warnings": list(warnings),
         "runs": runs,
     }
+    for name, section in (
+        ("matrix", matrix.build(rows)),
+        ("tokens", tokens.build(rows)),
+    ):
+        if section is not None:
+            rep[name] = section
+    return rep
 
 
 def write(rep: Mapping[str, Any], out_dir: Path) -> Path:

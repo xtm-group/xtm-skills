@@ -4,5 +4,6 @@
   "timeout_s": 600,
   "session_budget_usd": 2.0,
   "max_cost_usd": 10.0,
-  "fake_tx_version": "1.6.17"
+  "fake_tx_version": "1.6.17",
+  "mcp_only_scenarios": ["US-7"]
 }

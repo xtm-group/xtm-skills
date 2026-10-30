@@ -166,16 +166,21 @@ class _Item:
     context: Optional[str]
     line: int
     parts: List[Tuple[Optional[str], xml_reader.Element]]  # form, element
+    note: Optional[str] = None
 
 
 def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
     """The strings of the file, or `ParseError`. A string, array item or plural
     with no text is skipped (a plural with only some empty items is an error).
     A `string` and a `plurals` sharing a name and product: the second one gets
-    its tag added to its context.
+    its tag added to its context. The note is the last comment before the
+    element that no earlier string has taken (an empty string leaves it to the
+    next one; a `translatable="false"` string takes it and is then dropped), as
+    Transifex reads it.
     """
     items: List[_Item] = []
     tags: Dict[Tuple[str, str], List[str]] = {}  # (name, product) -> element tags
+    taken = -1  # the offset of the last comment a string has taken
     for element in document.root.children:
         if element.tag not in _NAME_KINDS:
             continue
@@ -215,17 +220,23 @@ def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
             )
         context = product + element.tag if used else product
         used.append(element.tag)
+        note = None
+        if element.comment is not None and element.comment[0] > taken:
+            taken = element.comment[0]
+            note = element.comment[1] or None
         if element.attrs.get("translatable") == "false" and not source:
             continue
         key = f"{context}\x04{name}" if context else name
         owner = context or None
         if element.tag == "string":
-            items.append(_Item(key, STRING, owner, element.line, [(None, element)]))
+            items.append(
+                _Item(key, STRING, owner, element.line, [(None, element)], note)
+            )
         elif element.tag == "plurals":
             parts = [
                 (item.attrs.get("quantity"), item) for item in element.find_all("item")
             ]
-            items.append(_Item(key, PLURAL, owner, element.line, parts))
+            items.append(_Item(key, PLURAL, owner, element.line, parts, note))
         else:
             for position, item in enumerate(element.find_all("item")):
                 if not texts[id(item)]:
@@ -237,6 +248,7 @@ def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
                         owner,
                         item.line,
                         [(None, item)],
+                        note,
                     )
                 )
     return items
@@ -254,7 +266,13 @@ def parse_text(text: str, source: bool = False) -> List[Entry]:
         if item.kind == PLURAL:
             plurals = {str(form): document.inner(el) for form, el in item.parts}
             entries.append(
-                Entry(item.key, plurals=plurals, line=item.line, context=item.context)
+                Entry(
+                    item.key,
+                    plurals=plurals,
+                    line=item.line,
+                    context=item.context,
+                    note=item.note,
+                )
             )
         else:
             entries.append(
@@ -263,6 +281,7 @@ def parse_text(text: str, source: bool = False) -> List[Entry]:
                     document.inner(item.parts[0][1]),
                     line=item.line,
                     context=item.context,
+                    note=item.note,
                 )
             )
     return entries

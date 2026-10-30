@@ -8,10 +8,17 @@ Speaks newline-delimited JSON-RPC 2.0 (`initialize`, `ping`, `tools/list`,
 Every call reloads the state file, so a patch written between calls, or by an
 earlier server process, is seen by the next call. A handler that changes the
 state has it written back before the reply. Each call appends one line to the
-log: `seq`, `turn`, `name`, `arguments`, `_meta`, `outcome` and `result`.
+log: `seq`, `turn`, `name`, `arguments`, `_meta`, `outcome` and `result`, and
+`capabilities` (`[{"url", "upload"}]`) when the handler handed out URLs.
 `outcome` is `ok`, `error` or `unstubbed`. `result` is the tool's result; for an
 error it is the error object the tool raised (`ToolError.body`), else the text.
-The turn is the integer held in the `--turn` file, 0 when the file is missing.
+A pseudo-tool call a handler or route logs is a line of its own with the same
+fields and `pseudo: true`. The turn is the integer held in the `--turn` file,
+0 when the file is missing.
+With `--http-port` and any route registered, the routes are served on
+`127.0.0.1` at that port (`local_http`) while the server runs. Route requests
+and tool calls take turns on one lock, so the state file and the log stay
+consistent; a route that fails answers 500 and changes nothing.
 While the state says the user is not signed in, `tools/list` lists no tools,
 as the hosted server does before sign-in. While it says the server is not
 reachable, the server exits at start.
@@ -23,8 +30,10 @@ import argparse
 import copy
 import json
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import IO, Any, Dict, List, Optional
+from typing import IO, Any, Dict, List, Optional, Tuple
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -32,9 +41,12 @@ if __package__ in (None, ""):
 from evals import stubstate  # noqa: E402
 from evals.stubs import (  # noqa: E402
     errors,
+    local_http,
+    transfer_http,
     transifex_projects,
     transifex_read,
     transifex_stats,
+    transifex_transfers,
 )
 from evals.stubs.registry import Context, Registry  # noqa: E402
 
@@ -69,11 +81,14 @@ class Server:
         state_path: Path,
         log_path: Path,
         turn_path: Optional[Path] = None,
+        base_url: str = "",
     ) -> None:
         self.registry = registry
         self.state_path = state_path
         self.log_path = log_path
         self.turn_path = turn_path
+        self.base_url = base_url
+        self.lock = threading.Lock()
 
     # Call log
 
@@ -85,8 +100,29 @@ class Server:
             return 1
 
     def _log(self, line: Dict[str, Any]) -> None:
+        line = {"seq": self._next_seq(), **line}
         with self.log_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(line) + "\n")
+
+    def _save(self, ctx: Context, before: Any) -> None:
+        """Write back a changed state, then log the pseudo-tool calls made."""
+        for call in ctx.pseudo_calls:
+            if not self.registry.is_pseudo(call["name"]):
+                raise ValueError(f"pseudo-tool {call['name']} is not registered")
+        if ctx.state != before:
+            stubstate.write(self.state_path, ctx.state)
+        for call in ctx.pseudo_calls:
+            self._log(
+                {
+                    "turn": ctx.turn,
+                    "name": call["name"],
+                    "arguments": call["arguments"],
+                    "_meta": {},
+                    "outcome": "ok",
+                    "result": call["result"],
+                    "pseudo": True,
+                }
+            )
 
     def _signed_in(self) -> bool:
         try:
@@ -101,7 +137,14 @@ class Server:
     def call_tool(
         self, name: str, arguments: Dict[str, Any], meta: Dict[str, Any]
     ) -> Dict[str, Any]:
+        with self.lock:
+            return self._call_tool(name, arguments, meta)
+
+    def _call_tool(
+        self, name: str, arguments: Dict[str, Any], meta: Dict[str, Any]
+    ) -> Dict[str, Any]:
         turn = _read_turn(self.turn_path)
+        capabilities: List[Dict[str, Any]] = []
         tool = self.registry.get(name)
         outcome = "ok"
         result: Any = None
@@ -114,10 +157,10 @@ class Server:
             try:
                 state = json.loads(self.state_path.read_text(encoding="utf-8"))
                 before = copy.deepcopy(state)
-                ctx = Context(state=state, turn=turn, tool=name)
+                ctx = Context(state=state, turn=turn, tool=name, base_url=self.base_url)
                 value = tool.handler(ctx, arguments)
-                if state != before:
-                    stubstate.write(self.state_path, state)
+                self._save(ctx, before)
+                capabilities = ctx.capabilities
                 text = value if isinstance(value, str) else json.dumps(value)
                 reply = _text_result(text, False)
                 result = value
@@ -131,18 +174,35 @@ class Server:
                 text = errors.masked(name)
                 reply = _text_result(text, True)
                 result = text
-        self._log(
-            {
-                "seq": self._next_seq(),
-                "turn": turn,
-                "name": name,
-                "arguments": arguments,
-                "_meta": meta,
-                "outcome": outcome,
-                "result": result,
-            }
-        )
+        line = {
+            "turn": turn,
+            "name": name,
+            "arguments": arguments,
+            "_meta": meta,
+            "outcome": outcome,
+            "result": result,
+        }
+        if capabilities:
+            line["capabilities"] = capabilities
+        self._log(line)
         return reply
+
+    def answer(self, request: BaseHTTPRequestHandler) -> Tuple[int, Any]:
+        """Run the route a local HTTP request asks for."""
+        route = self.registry.route(request.command, request.path)
+        if route is None:
+            return 404, {"error": f"no stub route for {request.command} {request.path}"}
+        with self.lock:
+            try:
+                state = json.loads(self.state_path.read_text(encoding="utf-8"))
+                before = copy.deepcopy(state)
+                turn = _read_turn(self.turn_path)
+                ctx = Context(state=state, turn=turn, base_url=self.base_url)
+                status, value = route(ctx, request)
+                self._save(ctx, before)
+            except Exception:  # a broken route changes nothing
+                return 500, {"error": "stub route failed"}
+        return status, value
 
     # Protocol
 
@@ -228,11 +288,14 @@ def _reachable(state_path: Path) -> bool:
 
 
 def default_registry() -> Registry:
-    """The mirrored tools, with the read, stats and project handlers installed."""
+    """The mirrored tools, with the read, stats, project and upload handlers
+    and the transfer route installed."""
     registry = Registry()
     transifex_read.install(registry)
     transifex_stats.install(registry)
     transifex_projects.install(registry)
+    transifex_transfers.install(registry)
+    transfer_http.install(registry)
     return registry
 
 
@@ -245,8 +308,18 @@ def main(argv: Optional[List[str]] = None, registry: Optional[Registry] = None) 
     args = parser.parse_args(argv)
     if not _reachable(args.state):
         return 1  # the host reports that the server failed to connect
-    server = Server(registry or default_registry(), args.state, args.log, args.turn)
-    server.serve(sys.stdin, sys.stdout)
+    registry = registry or default_registry()
+    base_url = f"http://127.0.0.1:{args.http_port}" if args.http_port else ""
+    server = Server(registry, args.state, args.log, args.turn, base_url)
+    http = None
+    if base_url and registry.has_routes():
+        http = local_http.start(args.http_port, server.answer)
+    try:
+        server.serve(sys.stdin, sys.stdout)
+    finally:
+        if http is not None:
+            http.shutdown()
+            http.server_close()
     return 0
 
 

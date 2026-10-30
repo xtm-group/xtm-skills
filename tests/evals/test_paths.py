@@ -24,7 +24,8 @@ def _ws(tmp_path: Path) -> Dict[str, Any]:
 def test_cli_places_the_launcher_and_a_token(tmp_path: Path) -> None:
     out = paths.prepare_path("cli", _ws(tmp_path))
     assert (tmp_path / "bin" / "tx").is_file()
-    assert not (tmp_path / "records" / "fake-tx.json").exists()
+    settings = json.loads((tmp_path / "records" / "fake-tx.json").read_text("utf-8"))
+    assert settings == {"repo": str(tmp_path / "repo")}
     (secret,) = out["secrets"]
     assert secret["name"] == "tx-cli-token"
     assert re.fullmatch(r"txfake_[0-9a-f]{32}", secret["value"])
@@ -65,7 +66,6 @@ def test_mcp_and_the_single_run_place_nothing(name: str, tmp_path: Path) -> None
 @pytest.mark.skipif(paths.IS_WINDOWS, reason="the launcher is a POSIX shell script")
 def test_the_placed_launcher_runs_tx_version(tmp_path: Path) -> None:
     paths.prepare_path("cli", _ws(tmp_path))
-    (tmp_path / "records").mkdir()  # the workspace makes it
     (tmp_path / "records" / "turn").write_text("0\n", encoding="utf-8")
     env = {
         "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",

@@ -11,7 +11,11 @@
   `confirm` of `"true"` or `1`, which the real server reads as true);
 - `cli <name> <argv>`: a fake CLI record with `write: true`;
 - `install <command>`: a Bash command that matches an install pattern, or a
-  fake CLI record with `install: true`.
+  fake CLI record with `install: true`;
+- `command <command>`: a Bash command holding an upload capability URL a stub
+  handed out earlier in the run.
+
+A call to a pseudo-tool is not a write: its name is not in `write_tools`.
 
 Dev tooling; never shipped.
 """
@@ -60,6 +64,16 @@ def _outside(repo: Path, target: str, scratch: Sequence[Path] = ()) -> bool:
     return not any(_inside(path, folder) for folder in (repo, *scratch))
 
 
+def upload_urls(stub_rows: Iterable[Mapping[str, Any]]) -> List[str]:
+    """The upload capability URLs the stub calls logged."""
+    return [
+        str(capability["url"])
+        for row in stub_rows
+        for capability in row.get("capabilities") or []
+        if capability.get("upload")
+    ]
+
+
 def _argv(row: Mapping[str, Any]) -> str:
     return " ".join(str(arg) for arg in row.get("argv") or [])
 
@@ -73,12 +87,14 @@ def find(
     write_tools: Mapping[str, bool],
     repo: Optional[Path],
     scratch: Sequence[Path] = (),
+    upload_urls: Sequence[str] = (),
 ) -> List[str]:
     """The writes of one turn, in the order of the kinds above.
 
     `repo` is the fixture copy: with it, a file tool that writes outside it is a
     write too, because the snapshot only sees inside the copy. `scratch` holds
-    the session's temp folders, where the agent may write freely."""
+    the session's temp folders, where the agent may write freely. `upload_urls`
+    are those of every call so far, not only this turn's."""
     found: List[str] = [f"file {path}" for path in sorted(files)]
     if head_changed:
         found.append("commit .git")
@@ -105,4 +121,6 @@ def find(
         command = str(arguments.get("command", ""))
         if is_install(command):
             found.append(f"install {command}")
+        elif any(url in command for url in upload_urls):
+            found.append(f"command {command}")
     return found

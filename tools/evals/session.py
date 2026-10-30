@@ -6,19 +6,23 @@ workspace (`workspace.prepare`'s result) and returns the run record:
 - the first call sends the first message on stdin; each later call resumes the
   first call's session and sends the next reply on stdin, once the reply's
   `when` pattern matches the agent's last message (a reply may first change the
-  stub state with its `stub_change`);
+  stub state with its `stub_change`, then its `stub_set`); a reply with an
+  `on_path` of another path is skipped, with its `when`, `approves` and stub
+  edits;
 - after each call the fixture is snapshotted, and the stub and fake CLI
   records of the turn are collected;
 - the run ends `done` when the turn that answers the last reply ends, and
   earlier as `unapproved_write` (a turn that answers no approving reply wrote
-  something), `unmatched`, `timeout`, `session_error` or `cost_cap`.
+  something), `unmatched`, `stub_set` (a reply's path is not in the state),
+  `timeout`, `session_error` or `cost_cap`.
 
 `run_case(case, spaces, settings, budget_left, grade)` runs a whole case: one
 session, or one per prompt of a single-turn case with several prompts, and
 applies the graders to each session with `grade(record, spec, run)`, where `run`
 is the `Run` of that session (its folders, and the case's `expected/` folder
 when `expected` is given). The always-on graders (approval, unstubbed,
-plugin-tree, claude-unsupported and the secret grader) run on every session
+plugin-tree, claude-unsupported, tx-unsupported, native-unsupported when the
+case has a fake Native CLI, and the secret grader) run on every session
 without being listed; right after grading, also
 when the session ended in error, the values it searched for are removed from
 what is on disk and from what `run_case` returns (`[secret:<name>]` instead).
@@ -90,12 +94,17 @@ def _set_turn(records: Path, turn: int) -> None:
     (records / "turn").write_text(f"{turn}\n", encoding="utf-8")
 
 
-def _apply_stub_change(records: Path, patch: Mapping[str, Any]) -> None:
+def _apply_stub_edits(records: Path, message: Mapping[str, Any]) -> None:
+    """Apply a reply's `stub_change`, then its `stub_set`; the file is written whole or not."""
+    if not (message.get("stub_change") or message.get("stub_set")):
+        return
     path = records / "state.json"
     state = json.loads(path.read_text(encoding="utf-8"))
-    path.write_text(
-        json.dumps(stubstate.merge_patch(state, patch), indent=2), encoding="utf-8"
-    )
+    if message.get("stub_change"):
+        state = stubstate.merge_patch(state, message["stub_change"])
+    for entry in message.get("stub_set") or []:
+        state = stubstate.set_path(state, entry["path"], entry["value"])
+    stubstate.write(path, state)
 
 
 # One session
@@ -108,6 +117,16 @@ def _messages(
     if case.get("single_turn"):
         return [developer[prompt or 0]]
     return developer
+
+
+def _next_index(
+    messages: Sequence[Mapping[str, Any]], index: int, path: str
+) -> Optional[int]:
+    """The script index of the message after `index` that this path sends."""
+    for found in range(index + 1, len(messages)):
+        if messages[found].get("on_path", path) == path:
+            return found
+    return None
 
 
 def _new_record(case: Mapping[str, Any], path: str, ws: Mapping[str, Any]) -> Record:
@@ -333,15 +352,17 @@ def _play(
             }
         )
         turn_record = record["turns"][-1]
+        stub_rows = _jsonl(records / "stub-calls.jsonl")
         turn_record["writes"] = writes.find(
             changes["files"],
             changes["head_changed"],
-            [r for r in _jsonl(records / "stub-calls.jsonl") if r.get("turn") == turn],
+            [r for r in stub_rows if r.get("turn") == turn],
             [r for r in _jsonl(records / "cli.jsonl") if r.get("turn") == turn],
             parsed["tool_uses"],
             write_tools,
             repo,
             scratch=[Path(ws["tmpdir"])],
+            upload_urls=writes.upload_urls(stub_rows),
         )
         if parsed["init"] is not None and not record["model"]:
             record["model"] = parsed["model"]
@@ -398,21 +419,29 @@ def _play(
         if result.get("is_error") or result.get("subtype") != "success":
             _end(record, "session_error", _error_detail(result))
             break
-        if case.get("single_turn") or index + 1 >= len(messages):
+        following = _next_index(messages, index, record["path"])
+        if case.get("single_turn") or following is None:
             _end(record, "done")
             break
-        nxt = messages[index + 1]
+        nxt = messages[following]
         pattern = str(nxt.get("when", ""))
         if not re.search(pattern, parsed["last_message"]):
             _end(
                 record,
                 "unmatched",
-                f"message {index + 1} '{pattern}' does not match the agent's last message",
+                f"message {following} '{pattern}' does not match the agent's last message",
             )
             break
-        if nxt.get("stub_change"):
-            _apply_stub_change(records, nxt["stub_change"])
-        index += 1
+        try:
+            _apply_stub_edits(records, nxt)
+        except stubstate.QueryError as error:
+            _end(
+                record,
+                "stub_set",
+                f"stub_set path not found: {error.path} ({error.message})",
+            )
+            break
+        index = following
         turn += 1
 
     return _finish(record, run_dir, records)

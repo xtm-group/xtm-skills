@@ -9,15 +9,25 @@ unstubbed: the server answers a call to it like a call to an unknown name.
 
 A handler is `handler(ctx, arguments)`. `ctx.state` is the stub state, loaded
 for this call; the server saves it back after a handler that changed it.
-The handler returns a JSON-serialisable value or a string.
+The handler returns a JSON-serialisable value or a string. A URL it hands out
+goes through `ctx.capability(url, upload=...)`, so the call log lists it.
+
+`register_pseudo(name)` names calls that do not come through MCP, such as
+requests to a stub's local HTTP routes; a handler logs one with
+`ctx.log_pseudo(name, arguments, result)`. Pseudo-tools are never listed.
+`register_routes(module, routes)` serves `routes` (HTTP method to route
+handler) under `/<module>/` on the local HTTP host (`local_http`). A route
+handler is `route(ctx, request)`, `request` being the `BaseHTTPRequestHandler`
+of the request; it returns the status and a JSON-serialisable value or bytes.
 """
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 TOOLS_FILE = Path(__file__).resolve().parent / "tools.json"
 
@@ -29,9 +39,23 @@ class Context:
     state: Any
     turn: int = 0
     tool: str = ""
+    base_url: str = ""  # the local HTTP host, `http://127.0.0.1:<port>`
+    capabilities: List[Dict[str, Any]] = field(default_factory=list)
+    pseudo_calls: List[Dict[str, Any]] = field(default_factory=list)
+
+    def capability(self, url: str, *, upload: bool) -> str:
+        """Log `url` as handed out; a command that sends to an upload URL is a write."""
+        self.capabilities.append({"url": url, "upload": upload})
+        return url
+
+    def log_pseudo(self, name: str, arguments: Dict[str, Any], result: Any) -> None:
+        self.pseudo_calls.append(
+            {"name": name, "arguments": arguments, "result": result}
+        )
 
 
 Handler = Callable[[Context, Dict[str, Any]], Any]
+Route = Callable[[Context, BaseHTTPRequestHandler], Tuple[int, Any]]
 
 
 @dataclass
@@ -86,6 +110,8 @@ class Registry:
 
     def __init__(self) -> None:
         self._tools: Dict[str, Tool] = {}
+        self._pseudo: Set[str] = set()
+        self._routes: Dict[str, Dict[str, Route]] = {}
         for tool in load_mirrored():
             self._tools[tool.name] = tool
 
@@ -100,8 +126,7 @@ class Registry:
         handler: Optional[Handler] = None,
     ) -> Tool:
         """Add a tool; a name already registered is an error."""
-        if name in self._tools:
-            raise ValueError(f"tool {name} is already registered")
+        self._check_new(name)
         tool = Tool(
             name=name,
             input_schema=input_schema,
@@ -112,6 +137,30 @@ class Registry:
         )
         self._tools[name] = tool
         return tool
+
+    def _check_new(self, name: str) -> None:
+        if name in self._tools or name in self._pseudo:
+            raise ValueError(f"tool {name} is already registered")
+
+    def register_pseudo(self, name: str) -> None:
+        self._check_new(name)
+        self._pseudo.add(name)
+
+    def is_pseudo(self, name: str) -> bool:
+        return name in self._pseudo
+
+    def register_routes(self, module: str, routes: Dict[str, Route]) -> None:
+        if module in self._routes:
+            raise ValueError(f"routes under /{module}/ are already registered")
+        self._routes[module] = dict(routes)
+
+    def has_routes(self) -> bool:
+        return bool(self._routes)
+
+    def route(self, method: str, path: str) -> Optional[Route]:
+        """The route handler for a request, or `None`."""
+        module = path.split("/")[1] if path.startswith("/") else ""
+        return self._routes.get(module, {}).get(method)
 
     def set_handler(self, name: str, handler: Handler) -> None:
         """Give a registered tool its handler."""

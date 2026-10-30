@@ -127,12 +127,12 @@ class _Scanner:
                 return node
 
 
-_Leaf = Tuple[str, _Node, Optional[str]]  # key, string node, context
+_Leaf = Tuple[str, _Node, Optional[str], Optional[str]]  # key, node, context, note
 
 
 def _walk_keyvalue(node: _Node, key: str, leaves: List[_Leaf]) -> None:
     if node.kind == "string":
-        leaves.append((key, node, None))
+        leaves.append((key, node, None, None))
     elif node.kind == "object":
         for name, _, child in node.entries:
             _walk_keyvalue(child, child_key(key, name), leaves)
@@ -150,13 +150,16 @@ def _walk_structured(node: _Node, key: str, leaves: List[_Leaf]) -> None:
         return
     leaf: Optional[_Node] = None
     context: Optional[str] = None
+    note: Optional[str] = None
     for name, _, child in node.entries:
         if name == "string" and child.kind == "string":
             leaf = child
         elif name == "context" and child.kind == "string":
             context = child.text
+        elif name == "developer_comment" and child.kind == "string":
+            note = child.text or None
     if leaf is not None and key:
-        leaves.append((key, leaf, context))
+        leaves.append((key, leaf, context, note))
         return
     for name, _, child in node.entries:
         _walk_structured(child, child_key(key, name), leaves)
@@ -200,8 +203,8 @@ def parse_text(text: str, fmt: str) -> List[Entry]:
     """Parse decoded `text` as `fmt` (`KEYVALUEJSON` or `STRUCTURED_JSON`)."""
     lines = LineIndex(text)
     return [
-        Entry(key, node.raw, line=lines.line(node.start), context=context)
-        for key, node, context in _leaves(text, fmt, lines)
+        Entry(key, node.raw, line=lines.line(node.start), context=context, note=note)
+        for key, node, context, note in _leaves(text, fmt, lines)
     ]
 
 

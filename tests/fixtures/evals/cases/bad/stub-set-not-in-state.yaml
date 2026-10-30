@@ -1,0 +1,14 @@
+id: EV-001-45
+spec: '001'
+frs: [FR-1]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: empty
+developer:
+- {say: first}
+- say: second
+  when: go
+  stub_set: [{path: 'organizations[slug=nope].name', value: x}]
+graders:
+- {type: files, none: true}

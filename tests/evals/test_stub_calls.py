@@ -224,6 +224,55 @@ def test_write_tools_come_from_the_registry_the_stub_server_runs(
     assert tools["create_task"] is False  # a mirrored write tool is not gated
 
 
+# `write_tools: true`: any tool registered with `write=True`
+
+
+def _calls_run(tmp_path: Path, *calls: Tuple[str, str]) -> Run:
+    rows = [
+        {"seq": n, "turn": 1, "name": name, "arguments": {}, "outcome": outcome}
+        for n, (name, outcome) in enumerate(calls)
+    ]
+    (tmp_path / "stub-calls.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    return Run(run_dir=tmp_path, records=tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("write", "outcome"),
+    [
+        ("create_project", "ok"),  # a handled write tool
+        ("edit_task", "unstubbed"),  # a schema-only one
+    ],
+)
+def test_write_tools_made_false_fails_on_a_call_to_any_write_tool(
+    tmp_path: Path, write: str, outcome: str
+) -> None:
+    run = _calls_run(tmp_path, ("get_projects", "ok"), (write, outcome))
+    result = graders.grade(
+        {}, {"type": "stub_calls", "write_tools": True, "made": False}, run
+    )
+    assert result["ok"] is False
+    assert write in result["reason"] and "turn 1" in result["reason"]
+
+
+def test_write_tools_made_false_passes_on_reads(
+    tmp_path: Path,
+) -> None:
+    run = _calls_run(tmp_path, ("get_projects", "ok"), ("get_task", "unstubbed"))
+    spec = {"type": "stub_calls", "write_tools": True, "made": False}
+    assert graders.grade({}, spec, run)["ok"] is True
+
+
+def test_write_tools_counts_the_calls_to_write_tools(tmp_path: Path) -> None:
+    run = _calls_run(
+        tmp_path, ("create_task", "unstubbed"), ("get_task", "ok"), ("edit_task", "ok")
+    )
+    spec = {"type": "stub_calls", "write_tools": True, "count": 2}
+    assert graders.grade({}, spec, run)["ok"] is True
+    assert graders.grade({}, {**spec, "count": 1}, run)["ok"] is False
+
+
 # case validation
 
 
@@ -245,6 +294,7 @@ def test_a_good_stub_calls_grader_has_no_problem() -> None:
     assert not _problems(
         {"type": "stub_calls", "tool": "*", "made": False, "args": {"a": 1}, "turn": 0}
     )
+    assert not _problems({"type": "stub_calls", "write_tools": True, "made": False})
 
 
 @pytest.mark.parametrize(
@@ -265,6 +315,21 @@ def test_a_bad_result_keys_is_rejected_naming_the_field(
     grader: Spec, field: str
 ) -> None:
     problems = _problems({"type": "stub_calls", "tool": "get_projects", **grader})
+    assert any(p.startswith(field + ":") for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    ("grader", "field"),
+    [
+        ({"tool": "get_projects"}, "graders[0].tool"),
+        ({"write_tools": False}, "graders[0].write_tools"),
+        ({"result": {"a": 1}}, "graders[0].result"),
+    ],
+)
+def test_write_tools_takes_the_place_of_tool_and_the_any_tool_fields(
+    grader: Spec, field: str
+) -> None:
+    problems = _problems({"type": "stub_calls", "write_tools": True, **grader})
     assert any(p.startswith(field + ":") for p in problems), problems
 
 
