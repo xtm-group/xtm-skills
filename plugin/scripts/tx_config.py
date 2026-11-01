@@ -15,7 +15,6 @@ against the Transifex language list. Standard library only; no network access.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -27,7 +26,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
 from languages import CODES, base  # noqa: E402
 from languages import key as blind  # noqa: E402
-from script_result import fail, ok, parse_options, run  # noqa: E402
+from script_result import fail, load_request, ok, parse_options, run  # noqa: E402
 from textfile import (  # noqa: E402
     PathRefused,
     TextDecodeError,
@@ -470,12 +469,7 @@ _FIELDS = (
 
 
 def _request(raw: bytes) -> Dict[str, Any]:
-    try:
-        request = json.loads(raw.decode("utf-8"))
-    except ValueError:
-        fail("bad input")
-    if not isinstance(request, dict):
-        fail("bad input")
+    request = load_request(raw)
     for field, good in _FIELDS:
         if not good(request.get(field)):
             fail("bad input", field=field)

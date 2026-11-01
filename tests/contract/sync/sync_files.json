@@ -1,0 +1,8 @@
+[
+  {"args": ["fetch", "--repo", "tests/contract", "--op", "push_source", "--route", "mcp"], "stdin": "{\"resources\": {\"total_resources\": 0, \"resources\": []}, \"stats\": [], \"parse\": null}", "expect": "ok"},
+  {"args": ["fetch", "--op", "pull_translations", "--route", "cli"], "stdin": "not json", "expect": "error"},
+  {"args": ["apply", "--fetch", "tests/contract/no-such-folder"], "expect": "error"},
+  {"args": ["check", "--fetch", "tests/contract/no-such-folder"], "stdin": "not json", "expect": "error"},
+  {"args": ["progress"], "stdin": "{\"stats\": []}", "expect": "ok"},
+  {"args": [], "expect": "error"}
+]

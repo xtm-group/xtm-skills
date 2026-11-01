@@ -187,11 +187,14 @@ def test_real_map_runs_the_evals_when_what_they_exercise_changes() -> None:
     spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
     for changed in (
         ".github/workflows/ci.yml",
-        "plugin/skills/sync/references/notes.md",
-        "plugin/skills/sync/scripts/push.py",
         "tools/checks/layout.py",
     ):
         assert affected_specs([changed], spec_map)["specs"] == ["001"], changed
+    for changed in (
+        "plugin/skills/sync/references/notes.md",
+        "plugin/skills/sync/scripts/push.py",
+    ):
+        assert affected_specs([changed], spec_map)["specs"] == ["001", "011"], changed
     for changed in (
         "plugin/scripts/textfile.py",
         "plugin/.claude-plugin/plugin.json",
