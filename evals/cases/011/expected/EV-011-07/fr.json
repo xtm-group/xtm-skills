@@ -1,0 +1,10 @@
+{
+  "app.title": "Boutique web",
+  "nav.home": "Page d'accueil",
+  "nav.cart": "Mon panier",
+  "greeting": "Salut, {name} !",
+  "cart.items": "{count, plural, one {# article} many {# d'articles} other {# articles}}",
+  "cart.empty": "Aucun article dans votre panier.",
+  "checkout.title": "Finaliser la commande",
+  "checkout.submit": "Valider la commande"
+}

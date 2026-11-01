@@ -84,6 +84,17 @@ def fail(message: str, **details: Any) -> NoReturn:
     _exit(1)
 
 
+def load_request(raw: bytes) -> Dict[str, Any]:
+    """A JSON object read from stdin's bytes; anything else is `fail("bad input")`."""
+    try:
+        request = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        fail("bad input")
+    if not isinstance(request, dict):
+        fail("bad input")
+    return request
+
+
 def parse_options(args: List[str], names: Tuple[str, ...]) -> Dict[str, str]:
     """Parse `--name value` pairs; any other word, or a repeated name, is `fail("usage")`."""
     if len(args) % 2:

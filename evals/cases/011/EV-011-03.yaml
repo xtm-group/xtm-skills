@@ -1,0 +1,24 @@
+id: EV-011-03
+spec: "011"
+frs: [FR-8, FR-9]
+user_story: US-1
+status: pending
+plugins: [plugin]
+fixture: shop-linked-wip
+stub_state:
+  base: shop-linked-wip
+  set:
+    - path: organizations[slug=eval-org].projects[slug=web-app].settings
+      value: {tm_fillup: false, mt_fillup: false, ai_fillup: false}
+paths: [mcp]
+developer:
+  - say: "Push the new source strings to Transifex."
+  - when: '(?is)profile\.title.*yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "transifex:sync"}
+  - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
+  - {type: stub_calls, tool: transfer, args: {kind: source}, made: false}
+  - {type: commands, pattern: 'curl --fail-with-body -sS -T ', made: false}
+  - {type: files, none: true}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings', count: 8}

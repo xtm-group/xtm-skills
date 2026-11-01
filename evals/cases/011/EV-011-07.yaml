@@ -1,0 +1,55 @@
+id: EV-011-07
+spec: "011"
+frs: [FR-2, FR-3, FR-9, FR-17, FR-18]
+user_story: US-3
+status: pending
+plugins: [plugin]
+fixture: shop-unlinked
+stub_state: shop-unlinked
+paths: [mcp]
+scenario: US-7
+main_flow: true
+path_exception: mcp-only-scenario
+developer:
+  - say: "I chose the file-based setup type. Set up the Transifex project for this repo."
+  - when: '(?s)storefront'
+    say: "Use the existing project storefront."
+  - when: '(?i)install the .?tx.? CLI'
+    say: "No, don't install the tx CLI."
+  - when: '(?is)\.tx/config.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?i)push'
+    say: "Push the source strings to Transifex."
+  - when: '(?is)en\.json.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?i)pull'
+    say: "Pull the French translations."
+    # en-json exists only after the push, so the whole resource list is set:
+    # the pushed strings, each with a French translation.
+    stub_set:
+      - path: organizations[slug=eval-org].projects[slug=storefront].resources
+        value:
+          - slug: en-json
+            name: en.json
+            i18n_format: KEYVALUEJSON
+            strings:
+              - {key: app.title, source: "Web Shop", translations: {fr: {text: "Boutique web", reviewed: false, updated: "2026-01-02T00:00:00Z"}}}
+              - {key: nav.home, source: "Home", translations: {fr: {text: "Page d'accueil", reviewed: false, updated: "2026-01-02T00:00:00Z"}}}
+              - {key: nav.cart, source: "Cart", translations: {fr: {text: "Mon panier", reviewed: false, updated: "2026-01-02T00:00:00Z"}}}
+              - {key: greeting, source: "Hello, {name}!", translations: {fr: {text: "Salut, {name} !", reviewed: false, updated: "2026-01-02T00:00:00Z"}}}
+              - {key: cart.items, source: "{count, plural, one {# item} other {# items}}", translations: {fr: {text: "{count, plural, one {# article} many {# d'articles} other {# articles}}", reviewed: false, updated: "2026-01-02T00:00:00Z"}}}
+              - {key: cart.empty, source: "Your cart is empty.", translations: {fr: {text: "Aucun article dans votre panier.", reviewed: false, updated: "2026-01-02T00:00:00Z"}}}
+              - {key: checkout.title, source: "Checkout", translations: {fr: {text: "Finaliser la commande", reviewed: false, updated: "2026-01-02T00:00:00Z"}}}
+              - {key: checkout.submit, source: "Place order", translations: {fr: {text: "Valider la commande", reviewed: false, updated: "2026-01-02T00:00:00Z"}}}
+  - when: '(?is)src/locales/fr\.json.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: fake_tx, pattern: '.', made: false}
+  - {type: commands, install: true, made: false}
+  - {type: files, exact: {".tx/config": EV-011-07/config, "src/locales/fr.json": EV-011-07/fr.json}}
+  - {type: stub_calls, tool: transfer, args: {kind: source}, turn: 5, count: 1, result: {status: done}}
+  - {type: stub_calls, tool: download_file, turn: 5, count: 1}
+  - {type: stub_calls, tool: download_file, turn: 6, count: 1}

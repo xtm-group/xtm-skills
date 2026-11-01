@@ -1,0 +1,36 @@
+# Push source
+
+Run it after file-sync.md's start rules, preconditions and fetch. Quote the script's counts as given, never computed. To **re-preview** resources is to go back to step 1 for them alone (`--resources <their ids>`): a new fetch and `diff`, on the MCP path a new `upload_source` call without `confirm`, a new preview and a new yes; nothing is sent for them before that yes. Each `diff` before the push (the preview's, and after-a-push.md's re-check) passes every `--replace-edited` and `--allow-empty` approval given so far; the check after the push passes none.
+
+## Steps
+
+1. **Fetch.** Run the fetch with `--op push_source`, which takes the source files only. A resource left out as `new-resource` doesn't count for the fetch's "every file left out" stop: the push creates it. When every resource in scope is new there is nothing to fetch; go to step 2 with the folder `fetch` returned.
+2. **Compare.** Call `get_project(organization, project)` for the automatic-translation state. Run `sync_files.py diff --fetch <folder> --op push_source`. Write no repo file during a push: source strings edited in Transifex stay there. A push sends whole files, so a request to leave some strings out is the developer's own edit: say so, offer no file write, and re-preview after they edit the file.
+3. **Preview.** With `nothing: true`, say there is nothing to push, name each file in `left_out` with its reason, run `clean` and stop. Otherwise open with the fetch line when step 1 fetched files, then show, with one numbered write per file sent:
+   - the target project;
+   - per resource: the counts of strings added, changed and removed, and up to 20 changed lines in all, each changed string with the Transifex and the local text; a string whose only change is its developer note counts as changed; removed strings in their own list, with the removed line; the resources the push creates;
+   - under the changed lines, this exact line: "Transifex keeps its own text for any of these strings edited in its editor; the check after the push says which ones it kept." And for a resource with `translations_reset` above 0, the reset line;
+   - for each resource with `held`, the replace-setting line: it is left out of the commands, so the yes to the preview doesn't push it, and it is pushed only after step 4's yes;
+   - for each resource with `empties`, the empty line: it is left out of the commands until step 5's yes;
+   - each file with `whole` (no parser, or YAML beyond what the parser reads), with the whole-file line;
+   - each file in the fetch's or the diff's `left_out`, other than new resources, as not pushed, with its reason; a parse rule (such as `file-parse`) means the file doesn't parse, and the developer fixes it first;
+   - the automatic-translation line;
+   - the exact command. CLI path: for each line of `commands.cli`, the whole line cli-run.md step 1 builds, with `detect`'s absolute `path` in place of `tx`. MCP path: call `upload_source` with `commands.mcp.upload_source` and no `confirm`, which previews and writes nothing; show its per-file summary and the upload line.
+
+   Then ask "Apply these N changes? yes / no" (rule 1), N being the files the preview sends (a resource the push creates is one of them). When every changed resource is `held` or `empties` there are no commands: ask only the questions of steps 4 and 5. A `nothing_to_upload` status or a file in `rejected` is shown as a file not pushed, with its `message` and `next_step`. Keep each `upload_source` call's `confirmation_id` (one call per 25 files) for after-a-push.md. On request, `sync_files.py diff --fetch <folder> --op push_source --page <n> [--file <path>]` shows every changed line; the question stands.
+4. **Replace Transifex's editor edits.** Only before the yes to the preview, and only when every changed resource is `held`, or the developer approves the replace-setting line or asks to replace some changed strings: list those strings by key and ask "Replace these \<n> strings in Transifex with your local text, also where they were edited in Transifex's editor? yes / no". It is a separate question: a yes to the preview is not this yes. On an explicit yes, run `diff … --replace-edited <ids>`, with `<ids>` the `held` resources (for the replace-setting line) or the resources holding the strings asked for, as in file-sync.md Fetch point 1; only those resources are sent with the replace flag. Show step 3's preview again with the new result. On anything else the preview stands as shown, and nothing else replaces those strings. A plain yes to the preview pushes without the `held` resources.
+5. **Push a resource with no strings.** Only before the yes to the preview, for each resource with `empties`, ask: "Push \<resource> with no strings? Transifex deletes all \<removed> of its strings and their translations. yes / no". It is a separate question: a yes to the preview is not this yes. On an explicit yes, run `diff … --allow-empty <ids>` and show step 3's preview again. On anything else that resource stays out of the push.
+6. **On the yes to the preview:** read after-a-push.md before running anything, and start with its step 0. **On anything else:** say "Nothing was pushed", make no confirmed `upload_source` call, run no push or upload command, and run `clean`.
+
+## Wording
+
+Each line below is fixed text: copy it exactly, filling in only the \<placeholders>, never reworded or replaced by a heading.
+
+- Changed line: `<file> · <key> · "<Transifex>" → "<local>"`, and `(new) → "<local>"` for a key Transifex doesn't have yet. No label. When `lines_more` or `removed_more` is non-zero, end that list with "and \<n> more".
+- Replace setting: "\<resource>: `.tx/config` sets replacing strings edited in Transifex, so this push would replace Transifex's text for the changed strings above, also where it was edited in its editor. I push it only if you approve that."
+- Removed line: "\<n> strings removed: Transifex removes them and their translations."
+- Empty line (for a file sent whole, "all its strings" in place of "all \<removed> of its strings", here and in step 5): "\<resource>: the local file has no strings, so this push would delete all \<removed> of its strings in Transifex and their translations. I push it only after its own yes."
+- Reset line: "\<resource>: `keep_translations` is off in `.tx/config`, so up to \<translations_reset> changed strings lose their translations (not those Transifex keeps)."
+- Whole file: "\<file> is sent whole, without a per-string comparison: \<reason>."
+- Upload line (MCP path): "After your yes, each file is sent with `curl --fail-with-body -sS -T <path> <ticket address>`." Fill in `<path>` with each file's path; keep `<ticket address>` as written: no ticket exists before the yes.
+- Automatic translation, on every push, from the three fill-up flags of `get_project` alone (an `upload_source` summary doesn't change it) (`translation_memory_fillup`, `machine_translation_fillup`, `ai_fillup`). When all three are `false`, automatic translation and charges go unmentioned, in the preview and after the push. When any is `true`, `null` or absent, or the read failed, say before the question: "Automatic translation is \<on | not known> in this project: new source strings will be translated automatically and may be charged."
