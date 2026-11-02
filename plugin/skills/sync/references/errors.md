@@ -9,7 +9,8 @@ What to do when a step of file-sync.md, push-source.md, after-a-push.md or pull-
   | `bad .tx/config`, `bad .tx/config value` | The developer corrects `.tx/config` (the `resource` and `field` named). |
   | `path refused`, `shared path` | A configured path leaves the repo, goes through a link, is a secret file, or two resources share it: the developer corrects `.tx/config`. |
   | `cannot read the file` | The developer checks that file. |
-  | `unknown project`, `unknown resource`, `unknown file` | Use a name from `.tx/config` or the preview. |
+  | `unknown project`, `unknown resource`, `unknown file` | Use a project from `.tx/config`, a resource id as `fetch` returns it in `resources[].id` (`[o:org:p:web-app:r:en-json]` is `web-app.en-json`), or a file from the preview. |
+  | `no organization` | The `.tx/config` headers are the legacy `<project>.<resource>` form, with no organization: the connect skill's project check offers to rewrite them as `o:<organization>:p:<project>:r:<resource>`. |
   | `not a fetch folder`, `no push preview`, `no pull preview` | Start the operation again from its fetch. |
   | `temp folder inside the repo` | The system temp folder is inside the repo: say so; nothing can be fetched safely. |
   | `bad input`, `usage` | A wrong call: correct it and run it again, once. |

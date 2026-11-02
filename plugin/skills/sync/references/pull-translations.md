@@ -5,7 +5,7 @@ Run them after file-sync.md's start rules and preconditions; a pull also uses it
 ## Pull translations
 
 1. **Preconditions.** Run file-sync.md's Preconditions and scope steps 1 to 5.
-2. **Progress.** Run `sync_files.py progress` with `{"stats": <the stats rows of precondition 5>}` on stdin. Show its whole `summary` first, word for word, every language in it even when the developer named some (such as `de 38% (3/8), fr 100% (8/8)`), then one line per language with its `translated`, `reviewed` and `total` strings, as given. A requested language the project doesn't have: say so; nothing is fetched or written for it.
+2. **Progress.** Run `sync_files.py progress` with `{"stats": <the stats of precondition 5, as passed to `fetch`>}` on stdin. Show its whole `summary` first, word for word, every language in it even when the developer named some (such as `de 38% (3/8), fr 100% (8/8)`), then one line per language with its `translated`, `reviewed` and `total` strings, as given. A requested language the project doesn't have: say so; nothing is fetched or written for it.
 3. **Languages.**
    - Named: run the fetch for them at once with no question, and show the progress, then the pull preview (step 5), in one message.
    - None named: in the same message as the progress, ask which languages ("Reply with the codes, for example `ja` or `ja, es`"), and say that their files are then fetched into a temporary folder outside the repo to build the preview, and that nothing in the repo changes before the preview's yes. Run the fetch on the reply, with no second question.
@@ -14,7 +14,7 @@ Run them after file-sync.md's start rules and preconditions; a pull also uses it
 5. **Preview.** With `nothing: true`, go to step 6. Otherwise open with the fetch line, then show, as one numbered write per file:
    - per language, the files the pull writes or creates, each with the count of strings it changes (replaced, added or dropped);
    - under the pull heading, up to 20 changed lines in all with the local and the Transifex text, keys only local (which the pull drops) and only in Transifex (which it adds) included;
-   - for a file with `untranslated` above 0, the untranslated line, and those lines (`untranslated: true`) marked "(not translated yet)";
+   - for a file with `untranslated` above 0, the untranslated line, and those lines (`untranslated: true`) marked "(same as the source text)";
    - each file in `whole` with its reason, written whole without a per-string comparison;
    - the languages and files the fetch left out and why, and each file in the diff's `left_out` (`not-fetched`: a language `tx pull` skipped, or a rejected download).
 
@@ -33,4 +33,4 @@ Each line below is fixed text: copy it exactly, filling in only the \<placeholde
 
 - Changed line: `<file> · <key> · "<local>" → "<Transifex>"`, `→ (removed)` for a key the pull drops, and `(new) → "<Transifex>"` for a key it adds. No label. When `lines_more` is non-zero, end that file's lines with "and \<n> more".
 - Pull heading: "These local strings would be replaced:" followed by the lines.
-- Untranslated: "\<file>: \<untranslated> of these strings aren't translated in Transifex yet, so the pull would write their source text.", and for a count of 1: "\<file>: 1 of these strings isn't translated in Transifex yet, so the pull would write its source text."
+- Untranslated: "\<file>: \<untranslated> of these strings would get the same text as the local source, so they may not be translated in Transifex yet.", and for a count of 1: "\<file>: 1 of these strings would get the same text as the local source, so it may not be translated in Transifex yet."

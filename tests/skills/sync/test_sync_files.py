@@ -78,7 +78,7 @@ Result = Tuple[int, Dict[str, Any]]
 
 def _request(
     resources: Optional[List[str]] = None,
-    stats: Optional[List[Dict[str, Any]]] = None,
+    stats: Any = None,
     parse: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     slugs = ["en-json"] if resources is None else resources
@@ -89,11 +89,9 @@ def _request(
     }
 
 
-def _row(language: str, resource: Optional[str] = None) -> Dict[str, Any]:
-    # a project's row has no `resource` key, as the project's stats return it
-    named = {} if resource is None else {"resource": resource}
+def _row(language: str) -> Dict[str, Any]:
+    # as the stats tools return it: no row names its resource
     return {
-        **named,
         "language": language,
         "translated_strings": 1,
         "reviewed_strings": 0,
@@ -240,7 +238,7 @@ def test_resources_narrow_the_scope(
 @pytest.mark.parametrize(
     ("route", "stats", "files"),
     [
-        ("mcp", [_row("fr", "en-json")], FILES),
+        ("mcp", {"en-json": [_row("fr")]}, FILES),
         ("cli", [_row("fr")], FILES),
         # no language to pull: nothing to measure
         ("mcp", [], {"src/locales/en.json": "{}"}),
@@ -250,7 +248,7 @@ def test_minimum_perc_is_not_blocked(
     repo: Callable[..., Path],
     fetch: Callable[..., Result],
     route: str,
-    stats: List[Dict[str, Any]],
+    stats: Any,
     files: Dict[str, str],
 ) -> None:
     root = repo(CONFIG + "minimum_perc = 50\n", files)
@@ -435,6 +433,54 @@ def test_a_path_the_guard_refuses_names_the_resource(
     )
 
 
+def test_a_translation_only_config_error_keeps_the_source_in_a_push(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    root = repo(CONFIG.replace("src/locales/<lang>.json", "src/locales/fr.json"))
+    assert [r["id"] for r in _ok(fetch(root))["resources"]] == [ID]
+    request = _request(stats=[_row("fr")])
+    pulled = _ok(fetch(root, op="pull_translations", request=request))
+    assert pulled["left_out"] == [{"path": EN, "reason": "no-lang"}]
+
+
+def test_legacy_headers_name_no_organization(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    config = CONFIG.replace("[o:eval-org:p:web-app:r:en-json]", "[web-app.en-json]")
+    assert fetch(repo(config)) == (1, {"error": "no organization"})
+
+
+def test_an_mcp_pull_measures_each_resource_by_its_own_rows(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    files = {**FILES, "admin/en.json": '{"x": "X"}', "admin/fr.json": "{}"}
+    root = repo(CONFIG + "minimum_perc = 50\n" + SECOND, files)
+    # rows as `get_resource_language_stats` returns them, under each slug
+    untranslated = {**_row("fr"), "translated_strings": 0}
+    stats = {"en-json": [_row("fr")], "admin-json": [untranslated]}
+    request = _request(resources=["en-json", "admin-json"], stats=stats)
+    result = _ok(fetch(root, op="pull_translations", request=request))
+    assert result["left_out"] == [
+        {"path": "admin/fr.json", "reason": "no-translations"}
+    ]
+    (call,) = result["download_file"]
+    assert [file["path"] for file in call["files"]] == ["tx/src/locales/fr.json"]
+
+
+def test_diff_defaults_to_the_repo_of_the_fetch(
+    repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = repo(files={EN: '{"a": "A2"}'})
+    folder = _push_fetch(root, {EN: '{"a": "A"}'})
+    # where the CLI fetch line leaves a shell that keeps its folder
+    monkeypatch.chdir(folder / "tx")
+    args = ["diff", "--fetch", str(folder), "--op", "push_source"]
+    code, value = _main(monkeypatch, capsys, args, "")
+    assert (code, value["nothing"]) == (0, False)
+
+
 def test_two_resources_in_scope_cannot_share_a_file(
     repo: Callable[..., Path], fetch: Callable[..., Result]
 ) -> None:
@@ -505,14 +551,15 @@ def test_bad_input_names_the_field(
 def test_the_fetch_folder_is_private_in_the_system_temp_folder(
     repo: Callable[..., Path], fetch: Callable[..., Result], system_temp: Path
 ) -> None:
-    result = _ok(fetch(repo()))
+    root = repo()
+    result = _ok(fetch(root))
     folder = Path(result["fetch"])
     assert folder.parent == system_temp
     assert folder.name.startswith("transifex-sync-")
     if sys.platform != "win32":
         assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     record = json.loads((folder / "fetch.json").read_text(encoding="utf-8"))
-    assert record == {**result, "op": "push_source"}
+    assert record == {**result, "op": "push_source", "repo": os.path.realpath(root)}
 
 
 def test_a_temp_folder_inside_the_repo_is_refused(
@@ -587,8 +634,7 @@ def test_download_file_calls_hold_25_files(repo: Callable[..., Path]) -> None:
 
 
 def _counts(language: str, translated: int, total: int) -> Dict[str, Any]:
-    row = _row(language, "en-json")
-    return {**row, "translated_strings": translated, "total_strings": total}
+    return {**_row(language), "translated_strings": translated, "total_strings": total}
 
 
 def test_a_pull_leaves_out_languages_as_tx_pull_would(
@@ -604,7 +650,7 @@ def test_a_pull_leaves_out_languages_as_tx_pull_would(
         # exactly the minimum is enough
         _counts("pt", 2, 4),
     ]
-    request = _request(stats=stats)
+    request = _request(stats={"en-json": stats})
     on_mcp = _ok(fetch(root, op="pull_translations", request=request))
     assert on_mcp["left_out"] == [
         {"path": "src/locales/de.json", "reason": "no-translations"},
@@ -862,6 +908,7 @@ def test_push_diff_previews_each_resource_with_both_commands(
         "lines_more": 0,
         "removed_more": 0,
         "held": False,
+        "replace": False,
         "whole": None,
         "translations_reset": 0,
         "empties": False,
@@ -1041,6 +1088,8 @@ def test_the_replace_flag_goes_only_to_the_approved_resources(
     args = () if approved is None else ("--replace-edited", approved)
     value = diff(root, folder, *args)[1]
     assert [r["held"] for r in value["resources"]] == [False, held]
+    replacing = {r["id"] for r in value["resources"] if r["replace"]}
+    assert replacing == (set(approved.split(",")) if approved else set())
     assert value["commands"]["cli"] == [f"tx push -s -f -r {ids}" for ids in plain] + [
         f"tx push -s -f -r {ids} --replace-edited-strings" for ids in replaced
     ]
@@ -1797,6 +1846,8 @@ def test_after_a_replace_the_old_text_is_not_applied(
             True,
             {"whole": {"reason": "no-parser"}},
         ),
+        # pushed string by string, but Transifex's copy doesn't parse
+        ("", EN, True, {"unreadable": "file-parse"}),
     ],
 )
 def test_after_names_a_resource_it_cannot_check(
@@ -1816,7 +1867,7 @@ def test_after_names_a_resource_it_cannot_check(
     again = _push_fetch(root, {path: "a = A\n"} if fetched else {})
     value = after(earlier, again)[1]
     assert value == {
-        "ok": "not_fetched" not in expected,
+        "ok": "whole" in expected,
         "resources": [{"id": ID, **expected}],
     }
 
@@ -1876,12 +1927,9 @@ def test_after_needs_the_earlier_fetch_to_hold_a_push_preview(
     )
 
 
-def _stats(
-    language: str, resource: Optional[str], done: int, total: int
-) -> Dict[str, Any]:
-    row = _row(language, resource)
+def _stats(language: str, done: int, total: int) -> Dict[str, Any]:
     return {
-        **row,
+        **_row(language),
         "translated_strings": done,
         "reviewed_strings": done,
         "total_strings": total,
@@ -1891,14 +1939,10 @@ def _stats(
 def test_progress_sums_the_resources_and_rounds_half_up(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    rows = [
-        # the project's rows count only when no resource has its own
-        {**_stats("de", None, 0, 99), "resource": None},
-        _stats("de", "a", 1, 4),
-        _stats("de", "b", 2, 4),
-        _stats("fr", "a", 1, 8),
-        _stats("ja", "a", 0, 0),
-    ]
+    rows = {
+        "a": [_stats("de", 1, 4), _stats("fr", 1, 8), _stats("ja", 0, 0)],
+        "b": [_stats("de", 2, 4)],
+    }
     code, value = _main(monkeypatch, capsys, ["progress"], json.dumps({"stats": rows}))
     assert (code, value["summary"]) == (0, "de 38% (3/8), fr 13% (1/8), ja 0% (0/0)")
     assert value["languages"][0] == {
@@ -1912,7 +1956,7 @@ def test_progress_sums_the_resources_and_rounds_half_up(
         1,
         {"error": "bad input", "field": "stats"},
     )
-    project = [_stats("de", None, 1, 2)]
+    project = [_stats("de", 1, 2)]
     code, value = _main(
         monkeypatch, capsys, ["progress"], json.dumps({"stats": project})
     )
@@ -1921,7 +1965,7 @@ def test_progress_sums_the_resources_and_rounds_half_up(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges")
 @pytest.mark.parametrize("op", ["push_source", "pull_translations"])
-def test_a_locale_file_linked_to_another_repo_file_is_refused(
+def test_a_locale_file_linked_to_another_repo_file_is_left_out(
     repo: Callable[..., Path], fetch: Callable[..., Result], op: str
 ) -> None:
     root = repo(files={**FILES, "config/secrets.json": '{"key": "s3cret"}'})
@@ -1929,10 +1973,9 @@ def test_a_locale_file_linked_to_another_repo_file_is_refused(
     (root / linked).unlink()
     (root / linked).symlink_to(root / "config" / "secrets.json")
     request = _request(stats=[_row("fr")])
-    assert fetch(root, op=op, request=request) == (
-        1,
-        {"error": "path refused", "resource": ID, "path": linked, "code": "symlink"},
-    )
+    result = _ok(fetch(root, op=op, request=request))
+    assert result["left_out"] == [{"path": linked, "reason": "symlink"}]
+    assert result["download_file"] == []
 
 
 @pytest.mark.parametrize(

@@ -3,13 +3,15 @@
 `sync_files.py fetch --op push_source|pull_translations --route cli|mcp
 [--repo DIR] [--project SLUG] [--resources IDS] [--languages CODES]
 [--after FOLDER]` reads a JSON request on stdin (`resources`, the project's
-resources as Transifex lists them; `stats`, language stats rows; `parse`, the
-parse check's result or null) and prints the scope: the resources of
+resources as Transifex lists them; `stats`, the project's language stats rows,
+or each resource's rows by its slug; `parse`, the parse check's result or null)
+and prints the scope: the resources of
 `.tx/config` in scope, each with its source file, push keys, `minimum_perc` and
 languages, the languages named that no resource holds, and the files left out
 with their reason (a resource whose entry is bad, unsafe or has no source file
 among them). It makes a private folder in the system temporary folder, records
-the scope there in `fetch.json`, and prints the `tx pull` commands that fetch
+the scope and the repo there in `fetch.json` (the other commands' `--repo`
+defaults to it), and prints the `tx pull` commands that fetch
 into its `tx/` folder (the CLI route, one per set of languages) or the
 `download_file` arguments (the MCP route, which leaves out the languages `tx
 pull` would skip). Both leave out a language with no translations, which `tx
@@ -19,7 +21,8 @@ the resources that push created included. It is `blocked`, naming what to ask
 for, with no `.tx/config`, with several projects and no `--project`, or when a
 pull through the MCP tools needs a resource's own stats rows to apply its
 `minimum_perc`. It fails when two resources in scope share a file, also one
-whose name differs only by case.
+whose name differs only by case, and when no section in scope names an
+organization (legacy `<project>.<resource>` headers).
 
 `sync_files.py check --fetch FOLDER` reads `{"files": [{"path", "bytes",
 "sha256"}]}` on stdin and says per file whether the fetched file has that size
@@ -41,8 +44,8 @@ missing, or isn't in the fetch is left out. It records what the push sends in
 `sync_files.py diff --fetch FOLDER --op pull_translations [--repo DIR]
 [--page N [--file PATH]]` compares each fetched translation file with the local
 one, key by key: per file it writes or creates, the strings it replaces (with
-both texts), drops and adds, marking those `untranslated` where Transifex gives
-the source text, with their count; a fetched file with nothing to change is left out,
+both texts), drops and adds, marking those `untranslated` whose Transifex text
+is the local source text, with their count; a fetched file with nothing to change is left out,
 one no parser reads is written whole, and a file missing from the fetch is
 named. It records each local file's SHA-256 in `preview.json`, and `--page`
 pages the lines as for a push.
@@ -59,9 +62,11 @@ pushed. Per resource sent, an added string must exist with the pushed text, a
 changed one hold the pushed text or, unless the push replaced edits, the text
 Transifex had (`kept`: its editor's edit stays), and a removed one be gone; the
 rest is `not_applied`, with the expected and found texts. A resource sent whole
-has no strings to check, and one missing from FOLDER is `not_fetched`.
+has no strings to check, one missing from FOLDER is `not_fetched`, and one
+whose copy in FOLDER doesn't parse is `unreadable`.
 
-`sync_files.py progress` reads `{"stats": [rows]}` on stdin and prints, per
+`sync_files.py progress` reads `{"stats": rows}` on stdin, as `fetch` takes
+them, and prints, per
 language, the translated, reviewed and total strings over the resources and the
 percent translated, rounded half up, with a one-line summary.
 
@@ -148,22 +153,26 @@ def _bad(field: str) -> NoReturn:
 
 
 def _rows(stats: Any) -> List[Dict[str, Any]]:
-    """Language stats rows, each with `language`, `resource` (None, or absent
-    as in the project's stats, for the project's) and the string counts."""
-    if not isinstance(stats, list):
-        _bad("stats")
-    for row in stats:
-        if not (
-            isinstance(row, dict)
-            and isinstance(row.get("language"), str)
-            and isinstance(row.get("resource"), (str, type(None)))
-            and all(
-                isinstance(row.get(name), int) and not isinstance(row[name], bool)
-                for name in _COUNTS
-            )
-        ):
+    """Language stats rows, each with `language`, the string counts and
+    `resource`: `stats` is the project's rows (a list), or each resource's rows
+    by its slug (an object); the stats tools' rows name no resource."""
+    groups = stats.items() if isinstance(stats, dict) else [(None, stats)]
+    found = []
+    for slug, rows in groups:
+        if not isinstance(rows, list):
             _bad("stats")
-    return stats
+        for row in rows:
+            if not (
+                isinstance(row, dict)
+                and isinstance(row.get("language"), str)
+                and all(
+                    isinstance(row.get(name), int) and not isinstance(row[name], bool)
+                    for name in _COUNTS
+                )
+            ):
+                _bad("stats")
+            found.append({**row, "resource": slug})
+    return found
 
 
 def progress(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -204,7 +213,7 @@ def _request(raw: bytes) -> Dict[str, Any]:
     slugs = listed.get("resources") if isinstance(listed, dict) else None
     if not isinstance(slugs, list) or not all(isinstance(s, str) for s in slugs):
         _bad("resources")
-    _rows(request.get("stats"))
+    request["stats"] = _rows(request.get("stats"))
     parse = request.get("parse")
     if parse is not None and not (
         isinstance(parse, dict)
@@ -412,8 +421,14 @@ def fetch(
         if any(_unsafe(path) for path in written):
             leave(source or rid, "unsafe-path")
             continue
-        if "error" in item or not source:
+        # `no-lang` and `symlinked-folder` touch only translations, which a
+        # push doesn't send
+        bad = item.get("error") in ("lang-map", "unsafe-path")
+        if not source or ("error" in item and (pull or bad)):
             leave(source or rid, item.get("error", "no-source-file"))
+            continue
+        if (root / source).is_symlink():
+            leave(source, "symlink")
             continue
         source_path = _guarded(root, source, rid)
         minimum = _minimum(keys)
@@ -425,6 +440,9 @@ def fetch(
             for code, path in paths.items():
                 if _unsafe(path):
                     leave(path, "unsafe-path")
+                    continue
+                if (root / path).is_symlink():
+                    leave(path, "symlink")
                     continue
                 target = _guarded(root, path, rid)
                 if over(target):
@@ -493,6 +511,9 @@ def fetch(
     organization = next(
         (s["organization"] for s in chosen.values() if s["organization"]), None
     )
+    if organization is None:
+        # only legacy `<project>.<resource>` headers: no tool call can name it
+        fail("no organization")
     project = next((s["project"] for s in chosen.values()), project)
     if inside(os.path.realpath(tempfile.gettempdir()), os.path.realpath(root)):
         fail("temp folder inside the repo")
@@ -533,7 +554,8 @@ def fetch(
         "left_out": left_out,
     }
     (folder / "fetch.json").write_text(
-        json.dumps({**result, "op": op}), encoding="utf-8"
+        json.dumps({**result, "op": op, "repo": os.path.realpath(root)}),
+        encoding="utf-8",
     )
     return result
 
@@ -813,6 +835,7 @@ def push_diff(
                 "removed_keys": [_display(k) for k in found["removed"][:MAX_LINES]],
                 "removed_more": max(len(found["removed"]) - MAX_LINES, 0),
                 "held": held,
+                "replace": replacing,
                 "empties": empties,
                 "whole": whole,
             }
@@ -948,7 +971,8 @@ def pull_diff(
         if not lines:
             continue
         digests[path] = digest
-        # Transifex gives the source text for a string it has no translation of
+        # Transifex gives the source text for a string it has no translation
+        # of; a real translation can match it too ("OK"), so this only says so
         sources = source_texts.setdefault(resource["id"], _source_texts(root, resource))
         for line in lines:
             if (
@@ -1003,12 +1027,16 @@ def after_check(
         found, whole = _compare_files(
             sources[rid]["type"], (fetched, f"tx/{source}"), None
         )
+        pushed = sent[rid]
         if whole is not None:
-            # sent whole: there are no strings to check
-            results.append({"id": rid, "whole": whole})
+            if whole["reason"] in SENT_WHOLE and not any(pushed[p] for p in PARTS):
+                # sent whole: there are no strings to check
+                results.append({"id": rid, "whole": whole})
+            else:
+                # Transifex's copy doesn't parse: the push isn't confirmed
+                results.append({"id": rid, "unreadable": whole["reason"]})
             continue
         now = {line["key"]: line["text"] for line in found["added"]}
-        pushed = sent[rid]
         kept: List[str] = []
         # each string not as pushed: its part, key and expected text
         misses: List[Tuple[str, str, Any]] = [
@@ -1049,7 +1077,11 @@ def after_check(
             }
         )
     return {
-        "ok": not any(r.get("not_fetched") or r.get("not_applied") for r in results),
+        "ok": not any(
+            r.get(problem)
+            for r in results
+            for problem in ("not_fetched", "unreadable", "not_applied")
+        ),
         "resources": results,
     }
 
@@ -1171,7 +1203,7 @@ def _diff_main(args: List[str]) -> None:
     file = options.get("--file")
     if file is not None and page is None:
         fail("usage", option="--file")
-    root = Path(options.get("--repo", "."))
+    root = Path(options.get("--repo", record.get("repo", ".")))
     if op == "push_source":
         preview, every, sends = push_diff(
             root,
@@ -1199,7 +1231,7 @@ def _progress_main(args: List[str]) -> None:
 
 def _apply_main(args: List[str]) -> None:
     options = parse_options(args, ("--repo", "--fetch", "--files"))
-    folder, _ = _folder(options)
+    folder, record = _folder(options)
     digests = _preview(folder, "pull_translations", "files")
     named = _list(options.get("--files"), "--files")
     if named is not None:
@@ -1207,7 +1239,9 @@ def _apply_main(args: List[str]) -> None:
             if path not in digests:
                 fail("unknown file", path=path)
         digests = {path: digests[path] for path in dict.fromkeys(named)}
-    result = apply(Path(options.get("--repo", ".")), Path(folder), digests)
+    result = apply(
+        Path(options.get("--repo", record.get("repo", "."))), Path(folder), digests
+    )
     # a skipped file is previewed again from this folder
     if not result["skipped"]:
         shutil.rmtree(folder)
@@ -1253,7 +1287,7 @@ def _fetch_main(args: List[str]) -> None:
         if "name" in resource
     ]
     result = fetch(
-        Path(options.get("--repo", ".")),
+        Path(options.get("--repo", earlier.get("repo", "."))),
         op,
         route,
         request,
