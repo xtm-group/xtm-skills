@@ -63,7 +63,7 @@ DIGEST_CHARS = 16
 
 # each format's parser; Android files are read as source files, so strings
 # marked `translatable="false"` are entries too
-_PARSERS: Dict[str, Callable[[str], List[Entry]]] = {
+PARSERS: Dict[str, Callable[[str], List[Entry]]] = {
     json_parser.KEYVALUE: lambda text: json_parser.parse_text(
         text, json_parser.KEYVALUE
     ),
@@ -256,7 +256,7 @@ def _locale_files(raw: Any) -> Dict[str, LocaleFile]:
         syntax = item.get("syntax", "generic")
         if not isinstance(path, str) or not _encodable(path):
             raise BadRequest("locale_files")
-        if not isinstance(fmt, str) or fmt not in _PARSERS:
+        if not isinstance(fmt, str) or fmt not in PARSERS:
             raise BadRequest("locale_files")
         if not isinstance(syntax, str) or syntax not in placeholders.SYNTAXES:
             raise BadRequest("locale_files")
@@ -560,7 +560,7 @@ def _separator_failures(file_diff: FileDiff) -> List[Failure]:
 
 def _parse(fmt: str, text: str) -> Union[List[Entry], ParseError]:
     try:
-        return _PARSERS[fmt](text)
+        return PARSERS[fmt](text)
     except ParseError as exc:
         return exc
     except RecursionError:

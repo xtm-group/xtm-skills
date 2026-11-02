@@ -1,0 +1,83 @@
+"""The whole check of a large locale file stays fast: parse, plurals, comparison and tokens."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict
+
+import locale_check
+
+SCRIPT = Path(locale_check.__file__)
+LIMIT = 5.0  # seconds, for one run of the script
+
+
+def _write(root: Path, files: Dict[str, Dict[str, str]]) -> Path:
+    for name, strings in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(strings, ensure_ascii=False), encoding="utf-8")
+    return root
+
+
+def _timed_check(repo: Path, *args: str) -> Dict[str, Any]:
+    start = time.perf_counter()
+    done = subprocess.run(
+        [sys.executable, "-I", "-B", str(SCRIPT), "check", "--repo", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    elapsed = time.perf_counter() - start
+    assert done.returncode == 0, done.stdout + done.stderr
+    result: Dict[str, Any] = json.loads(done.stdout)
+    assert elapsed < LIMIT, f"{elapsed:.1f} s"
+    return result
+
+
+def test_a_one_megabyte_value_of_tokens_checks_in_time(tmp_path: Path) -> None:
+    # two texts, each parsed on its own: the same tokens, other words
+    repo = _write(
+        tmp_path,
+        {
+            "src/locales/en.json": {"k": "{a} " * 250_000},
+            "src/locales/de.json": {"k": "{a}." * 250_000},
+        },
+    )
+    result = _timed_check(repo, "--source-language", "en", "--framework", "react-intl")
+    assert result["files"]["checked"] == 2
+    assert result["findings"] == []
+
+
+def test_forty_thousand_strings_check_in_time(tmp_path: Path) -> None:
+    count = 40_000
+
+    def strings(word: str, items: str) -> Dict[str, str]:
+        made = {}
+        for i in range(count):
+            if i % 10 == 0:
+                text = "{n, plural, one {# %s} other {# %ss}} <b>%d</b>" % (
+                    items,
+                    items,
+                    i,
+                )
+            else:
+                text = "%s {name}, %d" % (word, i)
+            made[f"page{i // 100}.key{i}"] = text
+        return made
+
+    repo = _write(
+        tmp_path,
+        {
+            "src/locales/en.json": strings("Hello", "item"),
+            "src/locales/de.json": strings("Hallo", "Artikel"),
+        },
+    )
+    result = _timed_check(repo, "--source-language", "en")
+    assert result["files"]["checked"] == 2
+    assert {f["syntax"] for f in result["per_file"]} == {"icu"}
+    assert result["findings"] == []

@@ -2,11 +2,12 @@
 
 `read_text` decodes a file, honouring a declared PO or XML encoding, and keeps
 line numbers the same for `\\n` and `\\r\\n` endings. `read_and_parse` decodes and
-parses in one step. `guard_path` resolves a repo-relative path, reads no file,
-and refuses paths that leave the repo. `walk` lists the files under a folder,
-skipping `SKIP_FOLDERS`. `find_program` walks PATH for a program outside the
-repo, `is_program` tells whether a path is one, `real` resolves a path, and
-`inside` tells whether a resolved path is under a folder.
+parses in one step; `read_for_parse` returns the text and its encoding, with a
+decoding error as a `ParseError`. `guard_path` resolves a repo-relative path,
+reads no file, and refuses paths that leave the repo. `walk` lists the files
+under a folder, skipping `SKIP_FOLDERS`. `find_program` walks PATH for a
+program outside the repo, `is_program` tells whether a path is one, `real`
+resolves a path, and `inside` tells whether a resolved path is under a folder.
 Standard library only; no network access.
 """
 
@@ -145,11 +146,17 @@ def read_and_parse(
     declared: Optional[str] = None,
 ) -> List[Entry]:
     """Decode the file at `path` and parse it; a decoding error is a `ParseError`."""
+    return parse_text(read_for_parse(path, declared)[0])
+
+
+def read_for_parse(
+    path: Union[str, "os.PathLike[str]"], declared: Optional[str] = None
+) -> Tuple[str, str]:
+    """`read_text`, with a decoding error raised as a `ParseError`."""
     try:
-        text, _ = read_text(path, declared)
+        return read_text(path, declared)
     except TextDecodeError as exc:
         raise ParseError(f"the file is not valid {exc.encoding}", exc.line) from None
-    return parse_text(text)
 
 
 def is_git(part: str) -> bool:

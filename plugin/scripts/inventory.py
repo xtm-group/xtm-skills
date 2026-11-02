@@ -680,6 +680,11 @@ def _sniff(
         return None, None, None
 
 
+def is_language(name: str) -> bool:
+    """Whether a name as written is a language by the CLI's rules (no `lang_map`)."""
+    return _language(name, {}) is not None
+
+
 def _language(name: str, lang_map: Dict[str, str]) -> Optional[Dict[str, Any]]:
     """`{"language", "flags", "transifex_code"?}` for a name as written, by the CLI's
     rules, or None when it is no language. A Transifex code or a `lang_map` value
@@ -1010,7 +1015,9 @@ def collect(
     default glob's group of one such file, or of files no parser accepts whose
     paths name no language, is no group: its files are `skipped`. `skipped.gitattributes` lists the
     `.gitattributes` patterns that left out a file a glob matches, a locale
-    folder or a language folder in one.
+    folder or a language folder in one. `configs` holds `{"path", "type"}` for
+    each config read, `type` `file-based` or `gitapp`; one that can't be read
+    or is no GitApp config is only in `errors`.
     Raises `PathRefused` for a config path outside the repo.
     """
     root = Path(repo)
@@ -1115,9 +1122,17 @@ def collect(
         shaped["id"] = f"g{len(groups) + 1}"
         groups.append(shaped)
     reasons = Counter(skipped.values())
+    unread = {e["file"] for e in errors if e["error"] in ("not-gitapp", "unreadable")}
+    typed = {path: "file-based" for path in tx_list}
+    typed.update((path, "gitapp") for path in gitapp_list)
     return {
         "groups": groups,
         "errors": errors,
+        "configs": [
+            {"path": path, "type": kind}
+            for path, kind in sorted(typed.items())
+            if path not in unread
+        ],
         "skipped": {
             "count": len(skipped),
             "reasons": dict(sorted(reasons.items())),
@@ -1153,7 +1168,7 @@ def main() -> None:
     args = parser.parse_args()
     if not os.path.isdir(args.repo):
         fail("repo is not a folder")
-    if args.source_language and _language(args.source_language, {}) is None:
+    if args.source_language and not is_language(args.source_language):
         fail("unknown source language", code="unknown-language")
     try:
         result = collect(

@@ -12,7 +12,7 @@ Standard library only; no network access.
 
 from __future__ import annotations
 
-from typing import List, Optional, Sequence, Set, Tuple
+from typing import Callable, List, Optional, Sequence, Set, Tuple
 
 import icu_parser
 import languages
@@ -38,13 +38,15 @@ def check(
     source_language: Optional[str] = None,
     fmt: str = "",
     nplurals: Optional[int] = None,
+    parse: Callable[[str], icu_parser.Message] = icu_parser.parse,
 ) -> List[Finding]:
     """The plural findings of one file's entries, in file order.
 
     `language` is the file's code (None when unknown). `icu` and `i18next` turn on
     the ICU and suffix-group checks. `source` and `source_language` (the file's
     own when None) decide which i18next keys form a plural. `fmt` is `PO` for a PO
-    file, whose header count is `nplurals`.
+    file, whose header count is `nplurals`. `parse` reads an ICU text, so the
+    caller can share one parse of each text with its other checks.
     """
     found: List[Finding] = []
     cats = languages.categories(language) if language else None
@@ -59,7 +61,7 @@ def check(
             else:
                 found.extend(_check_named_plural(entry, file, language, cats))
         elif icu:
-            found.extend(_check_icu_entry(entry, file, language, cats))
+            found.extend(_check_icu_entry(entry, file, language, cats, parse))
     return found
 
 
@@ -208,8 +210,12 @@ def _check_icu_entry(
     file: str,
     language: Optional[str],
     cats: Optional[Tuple[str, ...]],
+    parse: Callable[[str], icu_parser.Message],
 ) -> List[Finding]:
-    message = icu_parser.parse(entry.text)
+    # a plural's type is written in the text: with neither word there is none
+    if "plural" not in entry.text and "selectordinal" not in entry.text:
+        return []
+    message = parse(entry.text)
     if message.errors:
         return []
     whole = None

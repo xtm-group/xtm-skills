@@ -1,0 +1,5 @@
+{
+  "greeting": "Hello {name}",
+  "cart": "{count, plural, one {# item} other {# items}}",
+  "bye": "Bye"
+}

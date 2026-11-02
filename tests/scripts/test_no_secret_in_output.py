@@ -42,6 +42,7 @@ def _call(script: str, path: str) -> Tuple[str, List[str]]:
     return {
         "gitapp_config.py": ("", ["files", "--file", path]),
         "inventory.py": ("", ["--tx-config", path]),
+        "locale_check.py": ("", ["check", "--tx-config", path]),
         "native_env.py": ("", ["literals", "--files", path]),
         "tx_cli.py": ("", ["outcome", "--exit", "1", "--log", path]),
         "tx_config.py": (json.dumps(CONFIG_REQUEST), ["check", "--file", path]),
@@ -53,6 +54,7 @@ def _call(script: str, path: str) -> Tuple[str, List[str]]:
 SCRIPT_NAMES = [
     "gitapp_config.py",
     "inventory.py",
+    "locale_check.py",
     "native_env.py",
     "presence.py",
     "tx_cli.py",
