@@ -1,6 +1,6 @@
 # After a push
 
-Starts on the yes to push-source.md's preview, and uses its re-preview and wording. It adds no write that yes did not cover.
+Starts on the yes to push-source.md's preview, never on a later yes to a preview that got a no (rule 1), and uses its re-preview and wording. It adds no write that yes did not cover. A translation push uses only the steps that push-translations.md's After the yes names, with the changes it gives.
 
 ## Steps
 
@@ -12,14 +12,15 @@ Starts on the yes to push-source.md's preview, and uses its re-preview and wordi
      - `changed: some` or `unknown`, or no `outcome`: go to step 5.
    - **MCP path.**
      1. For each call of the preview, call `upload_source` again with the same arguments plus `confirm: true` and that call's kept `confirmation_id`. It returns `tickets_issued`: per file `transfer_id`, `resource`, `path`, `ticket_url`, `command` and `expires_at`.
-     2. Run each `command` at once, from the repo root, with no second question: the yes covers it. A command that carries `-H "Authorization: Bearer $TX_TOKEN"` is run as given: the shell expands the variable, and you never print or read its value (rule 8). file-sync.md Fetch point 4 holds for these tickets too.
+     2. Run each `command` at once, from the repo root, with no second question: the yes covers it. A command that carries `-H "Authorization: Bearer $TX_TOKEN"` is run as given: the shell expands the variable, and you never print or read its value (rule 8).
      3. Read each command's output, the file's result JSON (`status` `done`, `failed` or `processing`, `counts`, `parse_errors`, `error`, `next_step`). A zero exit alone is not success.
      4. A command that stopped with no JSON result (connection lost, or 408): run it once more. Nothing was applied and the ticket is kept, so it is still the approved upload. If it fails again, the file is a failed file for step 5.
      5. `ticket_used`: call `get_transfer_status` with that `transfer_id`, because the file was already sent.
      6. `ticket_expired`, or a confirmed call refused (confirmation expired, arguments changed, or tickets already issued): nothing more is sent under this yes. Re-preview the resources not sent.
      7. `too_large` or `hash_mismatch`: the file changed after the preview. It is a failed file for step 5.
 2. **Poll.** While any file is `processing`, poll `get_transfer_status` with those ids, one call for all. On the CLI path the CLI waits itself.
-3. **Check.** Run the fetch again for the pushed resources (`sync_files.py fetch --op push_source --after <folder>`, then file-sync.md's Fetch steps); it covers the resources the push created too. Then run `sync_files.py diff --fetch <new folder> --op push_source --after <folder>`, with no `--replace-edited` or `--allow-empty`: it reads them from `<folder>`. Report per resource what it says:
+3. **Check.** Run the fetch again for the pushed resources (`sync_files.py fetch --op push_source --after <folder>`, then file-sync.md's Fetch steps); it covers the resources the push created too. Then run exactly `sync_files.py diff --fetch <new folder> --op push_source --after <folder> [--failed <paths>]` as a command of its own, never chained with `&&` or `;` to `check` or any other command, with no `--replace-edited` or `--allow-empty`: it reads them from `<folder>`. `<paths>` are the comma-separated paths of the files whose upload failed: step 5's failed files, and the source files of a CLI line that failed with `changed: none`. Report per resource what it says:
+   - `failed`: name its upload's error, and nothing else for that resource;
    - counts: the strings added, changed and removed as Transifex now holds them and, of the changed ones, those in `kept` (only resources pushed without the replace flag), shown as this exact line, never reworded or replaced by a heading: "Kept in Transifex (edited in its editor): \<keys>.";
    - `whole`: push-source.md's whole-file line, so there is no per-string check;
    - `not_fetched`: the push of that resource is not confirmed;
@@ -28,7 +29,7 @@ Starts on the yes to push-source.md's preview, and uses its re-preview and wordi
    Never report the CLI's output or exit code as the result. When the second fetch can't be made, say the push is not confirmed.
 4. **Mismatch.** When `ok` is false, name the resources `not_fetched` or `unreadable` and the strings in `not_applied` (for a resource pushed with the replace flag, a string still holding Transifex's text is there), and offer to re-preview only those resources.
 5. **Partial push.** When the CLI outcome is `changed: some` or `unknown`, a CLI line failed after an earlier one pushed, a file's result is `failed` or carries an `error`, a command failed again after its rerun, or polling ended with files `processing`: step 3's check says per resource what reached Transifex. Report it, and offer to re-preview only the resources that did not reach it.
-6. Run `clean` for both fetch folders. Leave automatic translation unmentioned here: push-source.md's line belongs to the preview. End with one line per resource, naming each `held` or `empties` resource left out as not pushed, then the next-step or hand-off line of file-sync.md's Start and what stays, and stop: no operation chains from here.
+6. Only after reading step 3's result, run `clean` for each fetch folder, each in its own command, never chained to the check or another command. Leave automatic translation unmentioned here: push-source.md's line belongs to the preview. End with one line per resource, naming each `held` or `empties` resource left out as not pushed, then the next-step or hand-off line of file-sync.md's Start and what stays, and stop: no operation chains from here.
 
 ## Wording
 

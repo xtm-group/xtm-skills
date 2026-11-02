@@ -451,7 +451,7 @@ def check(
     }
 
 
-def _strings(value: Any) -> bool:
+def is_string_list(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
@@ -461,9 +461,9 @@ def _text(value: Any) -> bool:
 
 _FIELDS = (
     ("text", _text),
-    ("source_files", _strings),
+    ("source_files", is_string_list),
     ("repo_source", lambda value: isinstance(value, str)),
-    ("repo_targets", _strings),
+    ("repo_targets", is_string_list),
     ("project", lambda value: isinstance(value, dict)),
 )
 
@@ -488,7 +488,7 @@ def _request(raw: bytes) -> Dict[str, Any]:
         ),
         (
             "languages",
-            "languages" in project and (new or _strings(project["languages"])),
+            "languages" in project and (new or is_string_list(project["languages"])),
         ),
     )
     for name, valid in checks:

@@ -103,11 +103,16 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _fill(folder: str, name: str, data: bytes) -> bytes:
-    path = Path(folder) / "tx" / name
+def _fill(folder: str, name: str, data: bytes, sub: str = "tx") -> bytes:
+    path = Path(folder) / sub / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return data
+
+
+def _strings(text: str) -> bytes:
+    """30 strings of `text`, as a key-value JSON file."""
+    return json.dumps({f"key.{n:02}": f"{text} {n}" for n in range(30)}).encode()
 
 
 def _snapshot(root: Path) -> Dict[str, bytes]:
@@ -145,7 +150,8 @@ class Shop:
         return {
             "resources": {"total_resources": 1, "resources": ["en-json"]},
             "stats": rows,
-            "parse": None,
+            # a parse check that found nothing
+            "parse": {"unparseable": []},
         }
 
 
@@ -296,6 +302,7 @@ def test_the_probe_sees_a_network_module_and_a_started_process(
 
 
 EXPECTED = ROOT / "evals" / "cases" / "011" / "expected" / "EV-011-05" / "fr.json"
+PULLED_SOURCE = ROOT / "evals" / "cases" / "012" / "expected" / "EV-012-03" / "en.json"
 
 
 def test_the_french_file_apply_copies_is_the_expected_one_byte_for_byte(
@@ -316,13 +323,9 @@ def test_a_worst_case_preview_goes_to_the_overflow_file(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     (repo / ".tx").mkdir(parents=True)
     (repo / ".tx" / "config").write_text(config, encoding="utf-8")
-
-    def strings(text: str) -> bytes:
-        return json.dumps({f"key.{n:02}": f"{text} {n}" for n in range(30)}).encode()
-
     for name in names:
         (repo / name).mkdir()
-        (repo / name / "en.json").write_bytes(strings("Local"))
+        (repo / name / "en.json").write_bytes(_strings("Local"))
     runner = Runner(tmp_path)
     request: Dict[str, Any] = {
         "resources": {"total_resources": 25, "resources": names},
@@ -333,8 +336,14 @@ def test_a_worst_case_preview_goes_to_the_overflow_file(tmp_path: Path) -> None:
     # 25 resources overflow the fetch result too
     pointer = runner.ok("fetch", *scope, "--route", "mcp", stdin=request)
     fetched = json.loads(Path(pointer["file"]).read_text(encoding="utf-8"))["fetch"]
+    done = []
     for name in names:
-        _fill(fetched, f"{name}/en.json", strings("Transifex"))
+        data = _fill(fetched, f"{name}/en.json", _strings("Transifex"))
+        sha256 = hashlib.sha256(data).hexdigest()
+        done.append(
+            {"path": f"tx/{name}/en.json", "bytes": len(data), "sha256": sha256}
+        )
+    runner.ok("check", "--fetch", fetched, stdin={"files": done})
     run = runner.run("diff", "--repo", repo, "--fetch", fetched, "--op", "push_source")
     assert run.code == 0 and len(run.raw) <= 4096
     assert set(run.value) == {"file", "bytes", "counts"}
@@ -344,6 +353,111 @@ def test_a_worst_case_preview_goes_to_the_overflow_file(tmp_path: Path) -> None:
     assert [r["changed"] for r in preview["resources"]] == [30] * 25
     assert sum(len(r["lines"]) for r in preview["resources"]) == 20
     assert len(preview["commands"]["mcp"]["upload_source"]) == 1
+
+
+CODES = "af ar bg ca cs da de el es et fi fr he hi hr hu id it ja ko lt lv nl no pl"
+
+
+def test_a_25_file_translation_push_goes_to_the_overflow_file(tmp_path: Path) -> None:
+    """25 translation files with 30 changed strings each, all reviewed in
+    Transifex."""
+    codes = CODES.split()
+    repo = tmp_path / "repo"
+    (repo / ".tx").mkdir(parents=True)
+    (repo / ".tx" / "config").write_text(
+        "[main]\nhost = https://app.transifex.com\n\n[o:eval-org:p:web-app:r:web]\n"
+        "file_filter = locales/<lang>.json\nsource_file = locales/en.json\n"
+        "source_lang = en\ntype = KEYVALUEJSON\n",
+        encoding="utf-8",
+    )
+    local, transifex = _strings("Local"), _strings("Transifex")
+    (repo / "locales").mkdir()
+    (repo / "locales" / "en.json").write_bytes(_strings("Source"))
+    paths = sorted(f"locales/{code}.json" for code in codes)
+    for path in paths:
+        (repo / path).write_bytes(local)
+    runner = Runner(tmp_path)
+    row = {"translated_strings": 30, "reviewed_strings": 30}
+    request = {
+        "resources": {"total_resources": 1, "resources": ["web"]},
+        "languages": codes,
+        "stats": [{**row, "language": code, "total_strings": 30} for code in codes],
+        "parse": {"unparseable": []},
+    }
+    scope = ["--repo", repo, "--op", "push_translations"]
+    fetched = runner.ok("fetch", *scope, "--route", "cli", stdin=request)["fetch"]
+    _fill(fetched, "locales/en.json", _strings("Source"))
+    for path in paths:
+        _fill(fetched, path, transifex)
+        _fill(fetched, path, transifex, "reviewed")
+    run = runner.run("diff", *scope[:2], "--fetch", fetched, *scope[2:])
+    assert run.code == 0 and len(run.raw) <= 4096
+    assert set(run.value) == {"file", "bytes", "counts"}
+    overflow = Path(run.value["file"])
+    assert overflow.parent == Path(fetched)
+    preview = json.loads(overflow.read_text(encoding="utf-8"))
+    (call,) = preview["commands"]["mcp"]["upload_translation"]
+    assert call["files"] == [
+        {
+            "resource": "web",
+            "language": path[8:-5],
+            "path": path,
+            "bytes": len(local),
+            "sha256": _sha256(local),
+            "i18n_format": "KEYVALUEJSON",
+        }
+        for path in paths
+    ]
+    assert preview["warning"] == {"files": paths, "count": 750}
+    assert [f["reviewed_overwritten"] for f in preview["files"]] == [
+        [f"key.{n:02}" for n in range(30)]
+    ] * 25
+    for done in runner.runs:
+        assert done.network == [] and done.started == 0
+
+
+def test_a_translation_push_of_the_work_in_progress_overwrites_a_reviewed_greeting(
+    tmp_path: Path,
+) -> None:
+    shop = Shop(tmp_path)
+    run, resource = shop.runner, shop.resource
+    scope = ["--repo", shop.root, "--op", "push_translations"]
+    request = {**shop.request("fr"), "languages": ["fr"]}
+    # the reviewed copy is fetched only when Transifex holds a reviewed string
+    request["stats"][0]["reviewed_strings"] = 2
+    fetched = run.ok("fetch", *scope, "--route", "cli", stdin=request)["fetch"]
+    _fill(fetched, EN, txengine.render(resource, None, "default"))
+    _fill(fetched, FR, txengine.render(resource, "fr", "default"))
+    _fill(fetched, FR, txengine.render(resource, "fr", "reviewed"), "reviewed")
+    (preview,) = run.ok("diff", *scope[:2], "--fetch", fetched, *scope[2:])["files"]
+    assert preview["path"] == FR
+    assert preview["changes"] == 2
+    assert preview["reviewed_overwritten"] == ["greeting"]
+
+
+def test_a_source_pull_of_the_work_in_progress_replaces_one_key_and_drops_three(
+    tmp_path: Path,
+) -> None:
+    shop = Shop(tmp_path)
+    run = shop.runner
+    repo = ["--repo", shop.root]
+    fetched = run.ok(
+        "fetch", *repo, "--op", "pull_source", "--route", "cli", stdin=shop.request()
+    )["fetch"]
+    data = _fill(fetched, EN, txengine.render(shop.resource, None, "default"))
+    files = [{"path": f"tx/{EN}", "bytes": len(data), "sha256": _sha256(data)}]
+    run.ok("check", "--fetch", fetched, stdin={"files": files})
+    (preview,) = run.ok("diff", *repo, "--fetch", fetched, "--op", "pull_source")[
+        "files"
+    ]
+    assert "nav.home" in preview["replaced"]
+    assert sorted(preview["dropped"]) == [
+        "profile.delete",
+        "profile.save",
+        "profile.title",
+    ]
+    assert run.ok("apply", *repo, "--fetch", fetched)["written"] == [EN]
+    assert (shop.root / EN).read_bytes() == PULLED_SOURCE.read_bytes()
 
 
 URL = "https://transfer.example/t/9f2c7a41?token=abc"

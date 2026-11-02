@@ -165,6 +165,20 @@ def test_translation_push_counts_created_and_updated() -> None:
     assert resource["updated"] == NOW
 
 
+def test_a_reviewers_translation_push_overwrites_a_reviewed_translation() -> None:
+    state = _linked()
+    data = _file({"greeting": "Salut, {name} !"})
+    opts = {"now": NOW, "reviewer": True}
+    out = txengine.push_translation_file(_resource(state), "fr", data, opts)
+    assert out["counts"] == {"created": 0, "updated": 1}
+    greeting = _string(state, "greeting")["translations"]["fr"]
+    assert (greeting["text"], greeting["reviewed"], greeting["proofread"]) == (
+        "Salut, {name} !",
+        False,
+        False,
+    )
+
+
 def test_translation_push_leaves_a_reviewed_translation_as_it_is() -> None:
     state = _linked()
     greeting = _string(state, "greeting")["translations"]["fr"]
@@ -354,6 +368,27 @@ def test_push_translations_with_l_adds_a_missing_language(tmp_path: Path) -> Non
     without = _linked()
     txengine.push_translations(without, repo, _config(repo), _push_opts())
     assert "it" not in _project(without)["languages"]
+
+
+@pytest.mark.parametrize(
+    "user, text, reviewed",
+    [
+        ({"username": "eval-user", "can_review": ["fr"]}, "Salut, {name} !", False),
+        ({"username": "eval-user", "can_review": ["de"]}, "Bonjour, {name} !", True),
+        ({"username": "eval-user"}, "Bonjour, {name} !", True),
+    ],
+    ids=["a reviewer of the language", "a reviewer of another", "no reviewer"],
+)
+def test_push_translations_overwrites_reviewed_text_only_for_a_reviewer(
+    tmp_path: Path, user: Dict[str, Any], text: str, reviewed: bool
+) -> None:
+    state = _linked()
+    state["user"] = user
+    repo = _repo(tmp_path, {"en": _en(state), "fr": {"greeting": "Salut, {name} !"}})
+    out = txengine.push_translations(state, repo, _config(repo), _push_opts())
+    assert out["messages"] == ["web-app.en-json [fr] - Done"]
+    greeting = _string(state, "greeting")["translations"]["fr"]
+    assert (greeting["text"], greeting["reviewed"]) == (text, reviewed)
 
 
 def test_the_folder_pushes_leave_the_state_the_per_file_pushes_leave(

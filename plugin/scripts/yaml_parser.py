@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import List, Optional, Set, Tuple, Union
 
 import yaml_reader
 from locale_entries import (
@@ -241,6 +241,34 @@ def parse_catalog(text: str, fmt: str) -> Tuple[List[Entry], Optional[str]]:
             plurals = {str(form): scalar.text for form, scalar in leaf.forms}
             entries.append(Entry(leaf.key, plurals=plurals, line=leaf.line, note=note))
     return entries, language
+
+
+def typed_values(text: str) -> Set[Tuple[str, str]]:
+    """The values of decoded `text` that aren't strings, so not entries: each
+    scalar YAML 1.1 types as a boolean, number or date (a core tag such as
+    `!!int` too), by its key, with its text as written. Empty values and nulls,
+    and values that came through an alias or a merge, are left out.
+    """
+    found: Set[Tuple[str, str]] = set()
+
+    def walk(node: Node, key: str) -> None:
+        if node.aliased:
+            return
+        if isinstance(node, Scalar):
+            empty = node.text in _NULLS if node.style == "plain" else not node.text
+            if _skipped(node) and not empty and node.tag != "!!null":
+                found.add((key, node.text))
+        elif isinstance(node, Seq):
+            for position, item in enumerate(node.items):
+                walk(item, _item(key, position))
+        else:
+            for entry in node.entries:
+                walk(entry.value, _child(key, entry.key))
+
+    root = yaml_reader.read(text)
+    if root is not None:
+        walk(root, "")
+    return found
 
 
 def parse_text(text: str, fmt: str) -> List[Entry]:

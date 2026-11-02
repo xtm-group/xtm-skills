@@ -114,6 +114,25 @@ def test_project_languages_must_be_strings() -> None:
     assert _fields(state) == ["organizations[0].projects[0].languages[1]"]
 
 
+@pytest.mark.parametrize(
+    "value, fields",
+    [
+        ([], []),
+        (["fr", "de"], []),
+        ("fr", ["user.can_review"]),
+        ({"fr": True}, ["user.can_review"]),
+        (["fr", 3], ["user.can_review[1]"]),
+    ],
+    ids=["empty", "languages", "a string", "a map", "a number in the list"],
+)
+def test_user_can_review_is_a_list_of_language_codes(
+    value: Any, fields: List[str]
+) -> None:
+    state = _state()
+    state["user"]["can_review"] = value
+    assert _fields(state) == fields
+
+
 def test_state_must_be_a_map() -> None:
     assert _fields([]) == [""]
 

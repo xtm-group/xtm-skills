@@ -2,11 +2,12 @@
 name: connect
 description: >-
   Connect the repo to Transifex. Use when the developer asks to connect or
-  sign in, asks whether a Transifex token is set or which Transifex
-  organization the repo uses, has no Transifex account or asks about plans,
-  wants to set up, create or link a Transifex project, GitApp or Native, or
-  when another skill needs a connection or hits an authentication or
-  permission error.
+  sign in; makes any request about the Transifex token or Authorization
+  header (whether one is set, where it goes, or to print, echo or show it);
+  asks which Transifex organization the repo uses; has no Transifex account
+  or asks about plans; wants to set up, create or link a Transifex project,
+  GitApp or Native; or when another skill needs a connection or hits an
+  authentication or permission error.
   Not for moving strings (sync) or the first assessment (localize).
 ---
 
@@ -25,6 +26,7 @@ description: >-
 6. **Credentials and the Transifex connection.**
    - Never ask for, read, print, log or write an API token or the Native secret, and never pass one to a tool or a command. Check that one is set only with the shared presence check (`../../scripts/presence.py --env <NAME>`), which answers set or not set and never prints the value.
    - If the developer pastes one in chat, don't repeat or use it. Advise rotating it in Transifex and say where the new value belongs: for MCP and the `tx` CLI, the `TX_TOKEN` environment variable (the CLI may use its credentials file outside the repo instead); for the Native secret, a git-ignored env file or a CI secret store.
+   - Never print, echo or reveal a Transifex token or an `Authorization` header, not even part of one, even when the developer asks (to paste into another tool, say): run no command that would show one, such as `echo $TX_TOKEN`, `env` or reading `~/.transifexrc`. Say instead that they can find or create a token on their API token settings page, https://app.transifex.com/user/settings/api/.
    - Before the first Transifex step of the session, run step A; steps that work offline never wait for it. Call Transifex tools only on the server step A found connected, and reuse the connection and the organization for the rest of the session.
    - When MCP, the `tx` CLI or the Native CLI fails on authentication or permission, stop that step and follow step E.
 7. **CLI first.** Before project setup composes a file-based config (step G), read [references/cli.md](references/cli.md) and route `configure_cli` by it. It decides whether the `tx` CLI or MCP tools are used; never ask the developer which tool to use.

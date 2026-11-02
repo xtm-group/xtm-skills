@@ -28,3 +28,16 @@ def test_a_reference_names_only_references_that_exist() -> None:
         if not any((d / name).is_file() for d in (path.parent, path.parent.parent))
     ]
     assert missing == []
+
+
+def test_a_skill_names_only_scripts_that_exist() -> None:
+    missing = {
+        name
+        for skill in PLUGIN.glob("skills/*")
+        for path in [skill / "SKILL.md", *skill.glob("references/*.md")]
+        for name in re.findall(
+            r"(?:\.\./\.\./)?scripts/\w+\.py", path.read_text("utf-8")
+        )
+        if not (skill / name).is_file()
+    }
+    assert missing == set()

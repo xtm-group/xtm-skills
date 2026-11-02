@@ -310,6 +310,40 @@ def test_a_good_translation_file_is_applied_and_reviewed_text_stays(
 
 
 @pytest.mark.parametrize(
+    "reviews, counts, text, reviewed",
+    [
+        (["fr"], {"created": 0, "updated": 1}, "Salut", False),
+        (["de"], {"created": 0, "updated": 0}, "Bonjour", True),
+    ],
+    ids=["a reviewer of the language", "a reviewer of another"],
+)
+def test_a_translation_upload_overwrites_reviewed_text_only_for_its_reviewer(
+    start: Any,
+    reviews: List[str],
+    counts: Dict[str, int],
+    text: str,
+    reviewed: bool,
+) -> None:
+    body = _pairs(hello="Salut")
+    changes = _sending(
+        body,
+        {
+            "tickets[0].kind": "translation",
+            "transfers[0].kind": "translation",
+            "transfers[0].language": "fr",
+            f"{RESOURCE}.strings": [EDITED],
+            "user.can_review": reviews,
+        },
+    )
+    stub = start(_state(changes))
+    exit_code, printed = stub.curl(body, path=f"/transfers/translation/{TICKET}")
+    assert exit_code == 0
+    assert printed == {"transfer_id": "tr_1", "status": "done", "counts": counts}
+    fr = _strings(stub)["hello"]["translations"]["fr"]
+    assert (fr["text"], fr["reviewed"]) == (text, reviewed)
+
+
+@pytest.mark.parametrize(
     "changes, body, line, message",
     [
         ({}, b'{\n  "a" "x"\n}\n', 2, None),

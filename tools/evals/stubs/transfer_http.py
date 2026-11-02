@@ -159,11 +159,14 @@ def _push(
     resource: Dict[str, Any],
     body: bytes,
     now: str,
+    reviews: List[str],
 ) -> Dict[str, Any]:
-    """Apply `body` with the per-file push the fake `tx` applies."""
+    """Apply `body` with the per-file push the fake `tx` applies; `reviews` are
+    the languages the stub user can review."""
     if ticket["kind"] == "translation":
+        language = transfer["language"]
         return txengine.push_translation_file(
-            resource, transfer["language"], body, {"now": now}
+            resource, language, body, {"now": now, "reviewer": language in reviews}
         )
     options = ticket.get("options", {})
     opts = {
@@ -190,8 +193,9 @@ def _apply(
             "parse_errors": forced.get("parse_errors", []),
         }
     else:
+        reviews = (ctx.state.get("user") or {}).get("can_review") or []
         try:
-            done = _push(ticket, transfer, project, resource, body, now)
+            done = _push(ticket, transfer, project, resource, body, now, reviews)
         except kvjson.UnsupportedFormat as err:
             done = {"counts": None, "parse_errors": [{"line": 1, "detail": str(err)}]}
     transfer_id = transfer["transfer_id"]

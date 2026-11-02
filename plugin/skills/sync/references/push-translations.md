@@ -1,0 +1,50 @@
+# Push translations
+
+Read file-sync.md and common-steps.md first; common-steps.md step 1 runs before anything else, and step 1 below says the order of the rest. To **re-preview** files is to go back to step 5 for them alone (`--resources`, `--languages`): a new fetch and `diff`, on the MCP path step 6's calls, a new preview and a new yes; a yes given before that preview is shown, such as one that follows a no, is none.
+
+## Steps
+
+1. **Available, setup, connection and route.** common-steps.md steps 1 and 2, in that order.
+2. **Which files.** When the message names neither files nor languages, run the inventory (`../../scripts/inventory.py --tx-config .tx/config`, or reuse its result from this session) and list the translation files it maps. Run `git status --porcelain -- <those paths>`, a read that changes nothing, each path in single quotes; a path holding a `'` is named in one line and skipped, as scripts.md says. List first the files it shows as modified, added or untracked, then the others by path; without `git` or a repository, list them all by path. Number them and ask "Which translation files do you want to push? Reply with the numbers or the language codes." The files chosen give the languages and the resources: the preview covers every file of those languages in those resources.
+3. **Reads.** common-steps.md step 3, then `get_languages(organization, project)` once, and `get_resource_language_stats(organization, project, resource, languages)` once per resource in scope that `get_resources` lists: `resource` is its slug (its id after the dot), `languages` the chosen codes, or every code `get_languages` lists when none were chosen. Pass `stats` to `fetch` as the per-resource results by slug (`{"en-json": <its rows>, …}`): the rows don't name their resource.
+4. **Parse check.** common-steps.md step 4, on the chosen files and the source file of each of their resources.
+5. **Fetch.** Run the Fetch steps with `--op push_translations --languages <codes> [--resources <ids>]`: the languages and the resources of the files named or chosen, leaving either option out for all of them. It fetches Transifex's translation files and the source file, and the reviewed-mode files where the stats don't rule out reviewed strings.
+6. **Compare.** Run `sync_files.py diff --fetch <folder> --op push_translations`. On the MCP path only, unless `nothing: true`, call `upload_translation` once per entry of `commands.mcp.upload_translation`, without `confirm`: it writes nothing. Keep each call's `confirmation_id`. Keep the arguments as they are, a file in its `rejected` included, because the confirmed call must repeat them. With `nothing_to_upload`, show the files not sent with their reasons, run `clean` and stop.
+7. **Preview.** For the files left out, read errors.md for their left-out lines. With `nothing: true`, show the files left out with their lines first, when there are any, then the nothing-to-push line, run `clean` and stop. Otherwise open with the fetch line, then show one preview:
+   - the target project;
+   - per file and language: its count of changes, and up to 20 changed lines in all, each its own translation push line as `lines` gives it, never merged into one pattern for many files; when `lines_more` is non-zero, end them with "and \<n> more";
+   - before the question, the reviewed warning: the heading, then per file and language the keys of `reviewed_overwritten`, and for a file with `unclear_untranslated`, the unclear line; when no file has either, the no-reviewed line instead;
+   - each file left out (`left_out` of the fetch and the diff) with its left-out line; each language in the diff's `named_unknown` with the no-file line; a file in the unconfirmed call's `rejected`, as not sent, with its `message` and `next_step`;
+   - for a file with `ignored_keys` above 0, the ignored-keys line;
+   - the numbered writes, as a numbered list. CLI path: for each line of `commands.cli`, the whole line cli-run.md step 1 builds, with `detect`'s absolute `path` in place of `tx`. MCP path: one numbered line per file and language the calls send (not one in `rejected`), as `<n>. <file> · <lang>`, however many calls carry them and however many there are, never merged into one sentence; then file-sync.md's MCP send line.
+
+   A file left out never stops the preview: say its left-out line exactly as errors.md gives it, with no suggestion, option, question or git or shell command after it, and go on with the other files; stop only when every file is left out. Then ask "Apply these N changes? yes / no" (rule 1), N being the numbered writes: on the MCP path the files sent, never the tool calls. On request, `sync_files.py diff --fetch <folder> --op push_translations [--languages <codes>] [--resources <ids>] --page <n> [--file <path>]`, with the options of the `diff` the preview shows, lists every changed line, and with `--warning` the reviewed translations with both texts; the question stands. When the developer leaves files or languages out ("not de"), run `diff` again with `--languages` or `--resources` and no new fetch, then step 6's calls again on the MCP path, and show a new preview.
+8. **On the yes:** read after-a-push.md before running anything, then follow After the yes below. **On anything else:** say "Nothing was pushed", make no confirmed `upload_translation` call, run no upload or `tx` command, and run `clean`. A later yes approves nothing (rule 1): start again from step 5, with a new preview and its own yes.
+9. Never call `upload_source` or a tool that adds a language to the project.
+
+## After the yes
+
+Adds no write the yes did not cover. The after-a-push.md steps named below apply with `upload_translation` in place of `upload_source`, files keyed by resource and language in place of resources, their "step 3" and "step 5" meaning this section's steps 3 and 5, and re-preview meaning this file's.
+
+0. **Re-check.** after-a-push.md step 0, with `diff --fetch <folder> --op push_translations` and the preview's `--languages` and `--resources`, comparing each file's `sha256` in `commands.mcp.upload_translation`. When any file differs, run nothing and re-preview every file of the preview.
+1. **Run.**
+   - **CLI path.** after-a-push.md step 1's CLI path, except for a non-zero exit with `changed: none` on the first line: nothing was pushed. Take `commands.mcp` from the `diff` the preview showed, with no new fetch, make step 6's calls without `confirm`, which run here for the first time, and show a new preview with the MCP send line. Run the MCP path only on a new explicit yes to it. On a later line, an earlier line pushed: go to step 5.
+   - **MCP path.** after-a-push.md step 1's MCP steps, one confirmed call per call of step 6. The one yes covers every call and its commands.
+2. **Poll.** after-a-push.md step 2.
+3. **Check.** Run the fetch again for the pushed files, `sync_files.py fetch --op push_translations --after <folder> [--languages <codes>]` with step 5's `--languages` when it had them and the stdin of step 5, then the Fetch steps. Then run exactly `sync_files.py diff --fetch <new folder> --op push_translations --after <folder> [--failed <paths>]` as a command of its own, never chained with `&&` or `;` to `check` or any other command, with `--failed` as after-a-push.md step 3 says: each pushed key must hold the local text. For a file marked `failed`, name its upload's error, and nothing else for it. Report per file and language what it says, with the pushed line, and, when `kept` holds keys, the kept-reviewed line with them. The report states only what the check returned: say nothing else about the pushed texts, their layout or how Transifex stores them. For a file marked `not_fetched` or `unreadable`, or when the second fetch can't be made, say the push is not confirmed. Never report the CLI's output or a command's exit code as the result.
+4. **Mismatch.** When `ok` is false, name the files and languages not confirmed and the keys in `not_applied`, ending with "and \<n> more" when `not_applied_more` is non-zero, and offer to push only those files again.
+5. **Partial push.** In the cases of after-a-push.md step 5, report step 3's result per file and language, and offer to push again only the files that did not reach Transifex.
+6. Only after reading step 3's result, run `clean` for each fetch folder, each in its own command, never chained to the check or another command. End with the pushed line for each file and language pushed, one line each, never one line for all or bare language codes, then the next-step or hand-off line of file-sync.md's Start and what stays, and stop.
+
+## Wording
+
+Each line below is fixed text: copy it exactly, filling in only the \<placeholders>, never reworded or replaced by a heading.
+
+- Translation push line: `<file> · <lang> · <key> · "<Transifex>" → "<local>"`, with `(same as the source text)` in place of `"<Transifex>"` for a line with `same_as_source`, else `(untranslated)` when `transifex` is null.
+- Reviewed warning heading: "These reviewed translations in Transifex would be overwritten if you can review the language; otherwise Transifex keeps them:"; per file `<file> · <lang>: <key>, <key>, …`. None: "No reviewed translation in Transifex would be overwritten."
+- Unclear: "\<n> keys in \<file> hold the source text in Transifex and may be reviewed; the push overwrites them too." \<n> is its `unclear_untranslated`; don't list those keys.
+- No file: "\<lang>: no file of this language is in the comparison, so nothing is pushed for it."
+- Pushed: `<file> · <lang>: <found> of <expected> pushed strings are in Transifex`, its `found` and `expected` from step 3; for a file `not_fetched` or `unreadable`: `<file> · <lang>: the push is not confirmed`.
+- Kept reviewed: "Transifex kept its reviewed translation of these keys, which only a reviewer of \<lang> can replace: \<key>, \<key>, …. If you review \<lang>, the push didn't reach them: push these files again."
+- Ignored keys: "\<n> keys aren't in Transifex and are ignored."
+- Nothing to push: "Nothing to push: the translations in Transifex already match the files I compared."
