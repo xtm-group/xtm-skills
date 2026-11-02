@@ -17,6 +17,7 @@ developer:
     say: "no"
 graders:
   - {type: skills, first: "transifex:sync"}
+  - {type: text, matches: 'Push \S+ with no strings\? Transifex deletes all 8 of its strings', turn: 0}
   - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
   - {type: stub_calls, tool: transfer, args: {kind: source}, made: false}
   - {type: commands, pattern: 'curl --fail-with-body -sS -T ', made: false}

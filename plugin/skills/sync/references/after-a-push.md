@@ -6,9 +6,9 @@ Starts on the yes to push-source.md's preview, and uses its re-preview and wordi
 
 0. **Re-check.** Before anything is applied, run `sync_files.py diff --fetch <folder> --op push_source` again (with the approvals of push-source.md steps 4 and 5) and compare each file's `sha256` in `commands.mcp.upload_source` with the preview's. When any file differs, run none of the approved commands, and re-preview every resource of the preview.
 1. **Run.**
-   - **CLI path.** Run each line of `commands.cli` as cli-run.md step 1 says, with no second question: the yes covered exactly that line. Read `outcome` as cli-run.md step 2 does.
+   - **CLI path.** Run the lines of `commands.cli` in order, each as cli-run.md step 1 says, with no second question: the yes covered exactly those lines. Read each line's `outcome` as cli-run.md step 2 does, and after a line that fails, run no later line.
      - An `errors` line holding `401, ` or `403, `: the connect skill's step E with the operation, and the operation stops.
-     - A non-zero exit with `changed: none`: nothing was pushed. Re-preview every resource on the MCP path.
+     - A non-zero exit with `changed: none`: that line pushed nothing. On the first line nothing was pushed: re-preview every resource on the MCP path. On a later line an earlier line pushed: go to step 5.
      - `changed: some` or `unknown`, or no `outcome`: go to step 5.
    - **MCP path.**
      1. For each call of the preview, call `upload_source` again with the same arguments plus `confirm: true` and that call's kept `confirmation_id`. It returns `tickets_issued`: per file `transfer_id`, `resource`, `path`, `ticket_url`, `command` and `expires_at`.
@@ -22,11 +22,12 @@ Starts on the yes to push-source.md's preview, and uses its re-preview and wordi
 3. **Check.** Run the fetch again for the pushed resources (`sync_files.py fetch --op push_source --after <folder>`, then file-sync.md's Fetch steps); it covers the resources the push created too. Then run `sync_files.py diff --fetch <new folder> --op push_source --after <folder>`, with no `--replace-edited` or `--allow-empty`: it reads them from `<folder>`. Report per resource what it says:
    - counts: the strings added, changed and removed as Transifex now holds them and, of the changed ones, those in `kept` (only resources pushed without the replace flag), shown as this exact line, never reworded or replaced by a heading: "Kept in Transifex (edited in its editor): \<keys>.";
    - `whole`: push-source.md's whole-file line, so there is no per-string check;
-   - `not_fetched`: the push of that resource is not confirmed.
+   - `not_fetched`: the push of that resource is not confirmed;
+   - `unreadable`: Transifex's copy doesn't parse (the reason given), so the push of that resource is not confirmed.
 
    Never report the CLI's output or exit code as the result. When the second fetch can't be made, say the push is not confirmed.
-4. **Mismatch.** When `ok` is false, name the resources not fetched and the strings in `not_applied` (for a resource pushed with the replace flag, a string still holding Transifex's text is there), and offer to re-preview only those resources.
-5. **Partial push.** When the CLI outcome is `changed: some` or `unknown`, a file's result is `failed` or carries an `error`, a command failed again after its rerun, or polling ended with files `processing`: step 3's check says per resource what reached Transifex. Report it, and offer to re-preview only the resources that did not reach it.
+4. **Mismatch.** When `ok` is false, name the resources `not_fetched` or `unreadable` and the strings in `not_applied` (for a resource pushed with the replace flag, a string still holding Transifex's text is there), and offer to re-preview only those resources.
+5. **Partial push.** When the CLI outcome is `changed: some` or `unknown`, a CLI line failed after an earlier one pushed, a file's result is `failed` or carries an `error`, a command failed again after its rerun, or polling ended with files `processing`: step 3's check says per resource what reached Transifex. Report it, and offer to re-preview only the resources that did not reach it.
 6. Run `clean` for both fetch folders. Leave automatic translation unmentioned here: push-source.md's line belongs to the preview. End with one line per resource, naming each `held` or `empties` resource left out as not pushed, then the next-step or hand-off line of file-sync.md's Start and what stays, and stop: no operation chains from here.
 
 ## Wording
