@@ -1,32 +1,65 @@
-"""Fetch Transifex's copy of the files a push of the source or a pull of translations covers.
+"""Fetch Transifex's copy of the files a push or pull of the source or of translations covers.
 
-`sync_files.py fetch --op push_source|pull_translations --route cli|mcp
-[--repo DIR] [--project SLUG] [--resources IDS] [--languages CODES]
-[--after FOLDER]` reads a JSON request on stdin (`resources`, the project's
-resources as Transifex lists them; `stats`, the project's language stats rows,
-or each resource's rows by its slug; `parse`, the parse check's result or null)
-and prints the scope: the resources of
-`.tx/config` in scope, each with its source file, push keys, `minimum_perc` and
-languages, the languages named that no resource holds, and the files left out
-with their reason (a resource whose entry is bad, unsafe or has no source file
+`sync_files.py fetch --op push_source|pull_translations|push_translations|pull_source
+--route cli|mcp [--repo DIR] [--project SLUG] [--resources IDS] [--languages
+CODES] [--after FOLDER]` reads a JSON request on stdin (`resources`, the
+project's resources as Transifex lists them; `stats`, the project's language
+stats rows, or each resource's rows by its slug, a list as is or as the MCP
+tools wrap it (`{"result": [...]}`); `parse`, the parse check's result, or null
+but for a translation push) and prints the scope: the resources
+of `.tx/config` in scope, each with its source file, push keys, `minimum_perc`
+and languages, `named_unknown` (the languages named that no resource holds), and
+the files left out with their reason (a resource whose entry is bad, unsafe or
+has no source file
 among them). It makes a private folder in the system temporary folder, records
 the scope and the repo there in `fetch.json` (the other commands' `--repo`
 defaults to it), and prints the `tx pull` commands that fetch
-into its `tx/` folder (the CLI route, one per set of languages) or the
+into its `tx/` folder (the CLI route, one per set of languages; the folder gets
+a copy of `.tx/config` without its `token` and `password` lines) or the
 `download_file` arguments (the MCP route, which leaves out the languages `tx
-pull` would skip). Both leave out a language with no translations, which `tx
-pull` would write filled with the source text, and any locale file that is a
-link. With `--after`, it fetches again what an earlier fetch did,
-the resources that push created included. It is `blocked`, naming what to ask
-for, with no `.tx/config`, with several projects and no `--project`, or when a
-pull through the MCP tools needs a resource's own stats rows to apply its
-`minimum_perc`. It fails when two resources in scope share a file, also one
-whose name differs only by case, and when no section in scope names an
-organization (legacy `<project>.<resource>` headers).
+pull` would skip; a source file's entry has no `mode`). Both leave out a
+language with no translations, which `tx pull` would write filled with the
+source text, any locale file that is a link, and the languages of a
+resource mapped to one file, also by names that differ only by case
+(`shared-file`). With `--after`, it fetches
+again what an earlier fetch did, the resources that push created included. It
+is `blocked`, naming what to ask for, with no `.tx/config`, with several
+projects and no `--project`, when a pull through the MCP tools needs a
+resource's own stats rows to apply its `minimum_perc`, or when a translation
+push has no stats row of a resource at all. It fails when two resources in
+scope share a file, also one whose name differs only by case, and when no
+section in scope names an organization (legacy `<project>.<resource>` headers).
+A `.tx/config` the CLI can't read fails naming the `line`, and the `resource`
+whose section holds it or the `field` outside every section, when known (a
+field only when it is a `.tx/config` key).
+Except on a translation pull, a source file the parse check didn't check (its
+`not_checked`, or given to it and in its `not_listed`) is left out as one that
+doesn't parse is; and the fetch fails when the check counts more such files
+than it names, or, on a translation push, when it passed fewer files (its
+`files.checked`, less those it names) than the push would send with the source
+files of its resources.
+
+With `--op pull_source` it fetches each source file into `tx/`; the types no
+parser here reads, and a resource Transifex lacks, are left out.
+
+With `--op push_translations` the request also holds `languages`, the
+project's target languages (as is or wrapped as `stats`), and `parse` may hold `plural_missing`. Per resource
+it takes the translation files of the languages named, else of those on disk,
+and leaves out a resource Transifex lacks, a language the project lacks, a named
+language with no local file, a language two local files map to (the CLI
+would send either; with both files), a file that doesn't parse, one the check
+didn't check (with its reason), one whose plurals miss
+a form (with its key count, and sample keys for the first 5 such files), and the
+types no parser here reads. It fetches the source and translation files into
+`tx/` and, for each language whose stats row reports reviewed strings or that
+has no row (the project's rows of a language counted by their most reviewed
+strings), the reviewed-mode file into `reviewed/`.
 
 `sync_files.py check --fetch FOLDER` reads `{"files": [{"path", "bytes",
 "sha256"}]}` on stdin and says per file whether the fetched file has that size
-and SHA-256, never printing either.
+and SHA-256, never printing either. On the MCP route, `diff` and `apply` read
+only the files a check confirmed: a transfer that isn't `done` can leave an
+error body at the path, which counts as not fetched.
 
 `sync_files.py diff --fetch FOLDER --op push_source [--repo DIR]
 [--replace-edited IDS] [--allow-empty IDS] [--page N [--file PATH]]` compares
@@ -35,7 +68,8 @@ strings added, changed (with both texts) and removed, per resource, with the
 `tx push` commands and the `upload_source` arguments that send them. A resource
 whose `.tx/config` replaces strings edited in Transifex is held while it has
 changed strings, or is sent whole, unless the `--replace-edited` IDS name it;
-those resources are sent with that setting. A resource the push would leave with
+those resources are sent with that setting. An upload path starting with `~`
+or `$` gets `./`, so the command never expands it. A resource the push would leave with
 no strings (`empties`) is left out unless the `--allow-empty` IDS name it. A
 file no parser reads is sent whole; a source file that doesn't parse, is
 missing, or isn't in the fetch is left out. It records what the push sends in
@@ -50,20 +84,68 @@ one no parser reads is written whole, and a file missing from the fetch is
 named. It records each local file's SHA-256 in `preview.json`, and `--page`
 pages the lines as for a push.
 
+`sync_files.py diff --fetch FOLDER --op pull_source [--repo DIR] [--page N
+[--file PATH] [--warning]]` compares each fetched source file with the local
+one, key by key: per file the strings added, changed (with both texts) and
+removed, which the pull adds, replaces and drops, with the keys replaced and
+dropped listed in full, and `notes`, the keys whose local developer note it
+replaces or drops (left out when none). An Android file's `translatable="false"`
+strings are listed as its others are. A file with the same strings, whatever
+its layout or notes, is left out, and so is a file that doesn't parse, local
+(with the parse rule it breaks, `unparseable` for a plain parse failure) or
+fetched (`fetched-unparseable`), and one holding a value no line lists that
+Transifex's copy lacks (`unlisted-content`: a JSON number, boolean or null, a
+YAML number, boolean or date), which the pull would lose unnamed. It records each local file's SHA-256 in `preview.json`, and `--page`
+pages the lines.
+
+`sync_files.py diff --fetch FOLDER --op push_translations [--repo DIR]
+[--resources IDS] [--languages CODES] [--page N [--file PATH] [--warning]]`
+compares each local translation file with Transifex's copy, key by key: a
+non-empty local text that differs is a change, `+` where Transifex has no
+translation or the source text (marked `same_as_source`: it may be a
+translation equal to it), else `~`; a key the source file lacks is
+ignored and counted, a fuzzy PO entry skipped, and a JSON ICU plural compared
+by its forms. Per changed key it reads, where the fetch got one, the
+reviewed-mode file: a JSON-like file holds the source text for an unreviewed
+string, so a key whose text there is Transifex's translation is reviewed, and
+one whose translation is the source text can't be told and is counted
+(`unclear_untranslated`, left out when none); in the other formats a key with a
+text there is reviewed. It prints the reviewed keys the push overwrites, the
+`tx push -t` commands and the `upload_translation` arguments, of the resources
+IDS and languages CODES when given, with `named_unknown`, the names no language
+of the fetch matches, and records the keys it sends with their texts, and
+Transifex's texts of the reviewed ones, in `preview.json`. A local file that
+doesn't parse is left out with the rule it breaks (`unparseable` for a plain
+parse failure), and one whose fetched copy or source doesn't parse as
+`fetched-unparseable`.
+
+For either of these two, `warning` counts the keys the source pull replaces or
+drops, or the reviewed translations the push overwrites, and names their files;
+`--page N --warning` pages those keys instead, with both texts, 50 a page.
+
 `sync_files.py apply --fetch FOLDER [--repo DIR] [--files PATHS]` writes the
 fetched copy of each file the pull preview lists (or of `PATHS`) over the local
-one, creating it and its folders when new; it skips a file changed since the
+one, with the local file's UTF-8 byte-order mark and line endings, creating it
+and its folders when new; it skips a file changed since the
 preview, missing from the fetch or that can't be written, and removes the fetch
 folder when it skips none. It refuses every write when a target leaves the repo.
 
-`sync_files.py diff --fetch FOLDER --op push_source --after EARLIER` checks a
-push: FOLDER is a fetch made after it, EARLIER the fetch whose preview was
+`sync_files.py diff --fetch FOLDER --op push_source --after EARLIER [--failed
+PATHS]` checks a push: FOLDER is a fetch made after it, EARLIER the fetch whose preview was
 pushed. Per resource sent, an added string must exist with the pushed text, a
 changed one hold the pushed text or, unless the push replaced edits, the text
 Transifex had (`kept`: its editor's edit stays), and a removed one be gone; the
 rest is `not_applied`, with the expected and found texts. A resource sent whole
 has no strings to check, one missing from FOLDER is `not_fetched`, and one
-whose copy in FOLDER doesn't parse is `unreadable`.
+whose copy in FOLDER doesn't parse is `unreadable`. A resource whose file is
+in `--failed` PATHS, the files whose upload failed, is only `failed`.
+With `--op push_translations`, the check is per file and language: each key
+sent must hold the pushed text or, for a reviewed one, the text
+Transifex had (`kept`: only a reviewer of the language overwrites it); a file
+missing from FOLDER is `not_fetched`, one that doesn't parse `unreadable`, one
+in `--failed` PATHS `failed`. It
+ignores `--resources` and `--languages`: EARLIER's preview holds only the files
+it was narrowed to.
 
 `sync_files.py progress` reads `{"stats": rows}` on stdin, as `fetch` takes
 them, and prints, per
@@ -88,7 +170,18 @@ import sys
 import tempfile
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Dict, List, NoReturn, Optional, Set, Tuple
+from typing import (
+    AbstractSet,
+    Any,
+    Callable,
+    Dict,
+    List,
+    NoReturn,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 sys.path[:0] = [
     str(Path(__file__).resolve().parent),
@@ -96,6 +189,7 @@ sys.path[:0] = [
 ]
 
 import android_parser  # noqa: E402
+import icu_parser  # noqa: E402
 import json_parser  # noqa: E402
 import po_parser  # noqa: E402
 import tx_config  # noqa: E402
@@ -115,16 +209,44 @@ from yaml_reader import UNSUPPORTED  # noqa: E402
 
 # the size limit of the MCP transfer tools, both ways
 MCP_LIMIT_BYTES = 80_000_000
+UTF8_BOM = b"\xef\xbb\xbf"
+# the byte-order marks of UTF-16 and UTF-32, whose line breaks aren't one byte
+_WIDE_BOMS = (b"\xff\xfe", b"\xfe\xff", b"\x00\x00\xfe\xff")
+# a `.tx/config` line holding a credential, which no copy of it keeps
+_CREDENTIAL = re.compile(rb"\s*(?:token|password)\s*[=:]", re.IGNORECASE)
 
-OPS = ("push_source", "pull_translations")
+# the operations that list a file string by string only in the checked formats
+CHECKED_OPS = ("push_translations", "pull_source")
+OPS = ("push_source", "pull_translations") + CHECKED_OPS
 ROUTES = ("cli", "mcp")
 PARTS = ("added", "changed", "removed")
 # the push's separate yeses: replacing editor edits, and emptying a resource
 APPROVALS = ("--replace-edited", "--allow-empty")
+# the options naming resources, and the operation that takes each
+RESOURCE_OPTIONS = {
+    **dict.fromkeys(APPROVALS, "push_source"),
+    "--resources": "push_translations",
+}
 # the values the CLI's INI reader takes as a boolean; it refuses any other
 _TRUE = frozenset("1 t T true TRUE True YES yes Yes y ON on On".split())
 _FALSE = frozenset("0 f F false FALSE False NO no No n OFF off Off".split())
 _COUNTS = ("translated_strings", "reviewed_strings", "total_strings")
+# the keys `.tx/config` holds, which an error may name
+_CONFIG_KEYS = frozenset(
+    (
+        "host",
+        "lang_map",
+        "source_file",
+        "file_filter",
+        "source_lang",
+        "type",
+        "minimum_perc",
+        "resource_name",
+        "replace_edited_strings",
+        "keep_translations",
+    )
+)
+_TRANS_KEY = re.compile(r"trans\.[A-Za-z]{2,3}(?:[-_@][A-Za-z0-9]+)*")
 # files per `download_file` or `upload_source` call
 FILES_PER_CALL = 25
 # preview lines in all (and removed or not-applied keys per resource), lines a
@@ -146,19 +268,44 @@ _PARSERS: Dict[str, Callable[[Path], List[Entry]]] = {
     android_parser.FORMAT: android_parser.parse,
     xliff_parser.FORMAT: xliff_parser.parse,
 }
+# the types whose reviewed-mode file holds the source text for an unreviewed
+# string; the others leave it empty or out
+SOURCE_FILLED = (json_parser.KEYVALUE, json_parser.STRUCTURED)
+# the types whose ICU plurals Transifex compiles back on one line
+ICU_JSON = (json_parser.KEYVALUE, json_parser.STRUCTURED)
+# the types whose files can be listed, string by string, before a translation
+# push or a source pull; the others are left to the Transifex editor
+CHECKED_TYPES = tuple(_PARSERS)
+_YAML_TYPES = (yaml_parser.RAILS, yaml_parser.GENERIC)
 
 
 def _bad(field: str) -> NoReturn:
     fail("bad input", field=field)
 
 
-def _rows(stats: Any) -> List[Dict[str, Any]]:
+def _unwrapped(value: Any) -> Any:
+    """`value` without the `{"result": [...]}` an MCP tool wraps a list in."""
+    if (
+        isinstance(value, dict)
+        and list(value) == ["result"]
+        and isinstance(value["result"], list)
+    ):
+        return value["result"]
+    return value
+
+
+def _rows(stats: Any, slugs: Sequence[str] = ()) -> List[Dict[str, Any]]:
     """Language stats rows, each with `language`, the string counts and
     `resource`: `stats` is the project's rows (a list), or each resource's rows
-    by its slug (an object); the stats tools' rows name no resource."""
+    by its slug (an object); the stats tools' rows name no resource. Either may
+    come wrapped as the MCP tools return it, unless `slugs`, the project's
+    resources, hold one named `result`."""
+    if "result" not in slugs:
+        stats = _unwrapped(stats)
     groups = stats.items() if isinstance(stats, dict) else [(None, stats)]
     found = []
     for slug, rows in groups:
+        rows = _unwrapped(rows)
         if not isinstance(rows, list):
             _bad("stats")
         for row in rows:
@@ -207,14 +354,24 @@ def progress(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {"summary": summary, "languages": languages}
 
 
-def _request(raw: bytes) -> Dict[str, Any]:
+def _request(raw: bytes, op: str) -> Dict[str, Any]:
     request = load_request(raw)
     listed = request.get("resources")
-    slugs = listed.get("resources") if isinstance(listed, dict) else None
-    if not isinstance(slugs, list) or not all(isinstance(s, str) for s in slugs):
+    if not tx_config.is_string_list(
+        listed.get("resources") if isinstance(listed, dict) else None
+    ):
         _bad("resources")
-    request["stats"] = _rows(request.get("stats"))
+    # the project's target languages, which a translation push alone reads
+    request["languages"] = _unwrapped(request.get("languages"))
+    if op == "push_translations" and not tx_config.is_string_list(request["languages"]):
+        _bad("languages")
+    slugs = request["resources"]["resources"]
+    request["stats"] = _rows(request.get("stats"), slugs)
     parse = request.get("parse")
+    # a translation push needs the parse check: Transifex rejects a file whose
+    # plurals miss a form
+    if parse is None and op == "push_translations":
+        _bad("parse")
     if parse is not None and not (
         isinstance(parse, dict)
         and isinstance(parse.get("unparseable"), list)
@@ -222,9 +379,100 @@ def _request(raw: bytes) -> Dict[str, Any]:
             isinstance(item, dict) and isinstance(item.get("file"), str)
             for item in parse["unparseable"]
         )
+        and isinstance(parse.get("plural_missing", []), list)
+        and all(
+            isinstance(item, dict)
+            and isinstance(item.get("file"), str)
+            and isinstance(item.get("keys"), int)
+            and not isinstance(item["keys"], bool)
+            and tx_config.is_string_list(item.get("sample"))
+            for item in parse.get("plural_missing", [])
+        )
+        and _skipped_files(parse.get("not_checked", {"count": 0, "sample": []}))
+        # the files given to the check that it doesn't list, as given
+        and tx_config.is_string_list(parse.get("not_listed", []))
+        and _counted(parse.get("files"))
     ):
         _bad("parse")
     return request
+
+
+def _counted(value: Any) -> bool:
+    """The parse check's `files`, when given: `checked` counts the files it
+    parsed, those that don't parse or miss a plural form included."""
+    return value is None or (
+        isinstance(value, dict)
+        and isinstance(value.get("checked"), int)
+        and not isinstance(value["checked"], bool)
+    )
+
+
+def _given(root: Path, path: str) -> str:
+    """A path given to the parse check, as `.tx/config` paths are written:
+    relative to the repo, `/` separators, no empty or `.` part."""
+    if os.path.isabs(path):
+        # the folder resolved, not the file: a link stays itself
+        real = os.path.join(
+            os.path.realpath(os.path.dirname(path)), os.path.basename(path)
+        )
+        base = os.path.realpath(root)
+        if not inside(real, base):
+            return path
+        path = os.path.relpath(real, base)
+    return tx_config.cli_path(path)
+
+
+def _skipped_files(value: Any) -> bool:
+    """The parse check's `not_checked`: `count`, and in `sample` the files it
+    names, each with the check's `reason`."""
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("count"), int)
+        and not isinstance(value["count"], bool)
+        and isinstance(value.get("sample"), list)
+        and all(
+            isinstance(item, dict)
+            and isinstance(item.get("file"), str)
+            and isinstance(item.get("reason"), str)
+            for item in value["sample"]
+        )
+    )
+
+
+def _config_fault(text: str, message: str) -> Dict[str, Any]:
+    """Where `.tx/config` breaks the CLI's reader: the `line`, and the
+    `resource` whose section holds it or the `field` outside every section,
+    when known; never the text, which in a file that isn't a config may hold a
+    secret."""
+    lines = text.split("\n")
+    found = re.search(r"at line (\d+)", message)
+    if found is None:
+        # keys above the first section, or in `[DEFAULT]`
+        section: Optional[str] = None
+        for number, raw in enumerate(lines, 1):
+            line = raw.strip()
+            header = tx_config._HEADER.match(raw)
+            if header is not None:
+                section = header.group(1)
+            elif line and line[0] not in "#;" and section in (None, "DEFAULT"):
+                pair = tx_config._KEY_VALUE.match(line)
+                if pair is not None:
+                    # a key only when it is one: other text may be a secret
+                    name = pair.group(1).strip()
+                    known = name in _CONFIG_KEYS or _TRANS_KEY.fullmatch(name)
+                    return {"line": number, **({"field": name} if known else {})}
+        return {}
+    number = int(found.group(1))
+    fault: Dict[str, Any] = {"line": number}
+    if tx_config._HEADER.match(lines[number - 1]) is None:
+        for raw in reversed(lines[: number - 1]):
+            header = tx_config._HEADER.match(raw)
+            if header is not None:
+                parts = tx_config.resource_id(header.group(1))
+                if parts is not None:
+                    fault["resource"] = f"{parts[1]}.{parts[2]}"
+                break
+    return fault
 
 
 def _flag(keys: Dict[str, str], resource: str, field: str) -> bool:
@@ -299,6 +547,16 @@ def _calls(
     ]
 
 
+def _code(name: str, remotes: Set[str], remote_of: Dict[str, str]) -> Optional[str]:
+    """The Transifex code a language name matches: one of `remotes` first, else
+    a local code of `remote_of`, as its Transifex code."""
+    code = match(name, remotes)
+    if code is None:
+        local = match(name, set(remote_of))
+        code = None if local is None else remote_of[local]
+    return code
+
+
 def _languages(
     parsed: Dict[str, Any],
     section: Dict[str, Any],
@@ -317,16 +575,21 @@ def _languages(
     ]
     pairs: List[Tuple[Optional[str], str]] = []
     if names is None:
-        pairs = [(None, remote_of.get(local, local)) for local in local_codes]
+        # every Transifex code `lang_map` gives a local code: two that share
+        # one file are left out as `shared-file`, never one dropped
+        pairs = [
+            (None, remote)
+            for local in local_codes
+            for remote in [r for r, to in item["lang_map"].items() if to == local]
+            or [local]
+        ]
     else:
         # a Transifex code first: the stats rows' and `lang_map`'s
         remote_pool = remote_codes | set(item["lang_map"])
         local_pool = set(local_codes) | set(item["lang_map"].values())
+        local_of = {local: remote_of.get(local, local) for local in local_pool}
         for name in names:
-            code = match(name, remote_pool)
-            if code is None:
-                local = match(name, local_pool)
-                code = None if local is None else remote_of.get(local, local)
+            code = _code(name, remote_pool, local_of)
             if code is not None:
                 pairs.append((name, code))
     paths = tx_config.resources(
@@ -344,17 +607,21 @@ def fetch(
     project: Optional[str] = None,
     ids: Optional[List[str]] = None,
     names: Optional[List[str]] = None,
+    reviewed: bool = True,
 ) -> Dict[str, Any]:
-    """The scope of `op`, or `{"blocked", "resources"}` naming what to ask for."""
+    """The scope of `op`, or `{"blocked", "resources"}` naming what to ask for;
+    a translation push's reviewed-mode files too, unless `reviewed` is false."""
     if not (root / ".tx" / "config").is_file():
         return {"blocked": "no-config", "resources": []}
     try:
         config = guard_path(root, ".tx/config", written=False)
-        parsed = tx_config.parse(read_text(config)[0])
+        text = read_text(config)[0]
     except (OSError, PathRefused, TextDecodeError):
         fail("cannot read the file", path=".tx/config")
-    except ValueError:
-        fail("bad .tx/config")
+    try:
+        parsed = tx_config.parse(text)
+    except ValueError as exc:
+        fail("bad .tx/config", **_config_fault(text, str(exc)))
     sections = parsed["sections"]
     projects = sorted({section["project"] for section in sections})
     if project is None and len(projects) > 1:
@@ -372,11 +639,33 @@ def fetch(
     chosen = {rid: s for rid, s in in_project.items() if ids is None or rid in ids}
     on_disk = tx_config.resources({**parsed, "sections": list(chosen.values())}, root)
     pull = op == "pull_translations"
+    push = op == "push_translations"
+    translations = pull or push
     mcp = route == "mcp"
     remote_slugs = set(request["resources"]["resources"])
-    unparseable = {
-        item["file"] for item in (request["parse"] or {}).get("unparseable", [])
+    parse = request["parse"] or {}
+    unparseable = {item["file"] for item in parse.get("unparseable", [])}
+    # files the check skipped, with its reason: none of them is known to parse
+    skipped_files = parse.get("not_checked", {"count": 0, "sample": []})
+    unchecked = {item["file"]: item["reason"] for item in skipped_files["sample"]}
+    if skipped_files["count"] > len(unchecked):
+        # the check names only some: any file in scope may be one of the others
+        fail(
+            "parse check incomplete",
+            count=skipped_files["count"],
+            named=len(unchecked),
+        )
+    # files given to the check that it doesn't list, a too-large one beyond
+    # those it names among them: none was checked
+    for given in parse.get("not_listed", []):
+        unchecked.setdefault(_given(root, given), "not-listed")
+    # files whose plurals miss a form their language needs: Transifex rejects them
+    plurals = {
+        item["file"]: {"keys": item["keys"], "sample": item["sample"]}
+        for item in parse.get("plural_missing", [])
     }
+    # the project's languages, which only a translation push reads
+    targets = set(request["languages"]) if push else set()
     stats = request["stats"]
     # each language's stats row: a resource's own rows when given, which alone
     # give `minimum_perc`, measured per resource; else the project's
@@ -384,11 +673,15 @@ def fetch(
     own_rows: Dict[str, Dict[str, Dict[str, Any]]] = {}
     for row in stats:
         if row.get("resource") is None:
-            project_rows[row["language"]] = row
+            # rows of one language pooled: the most reviewed strings, so a
+            # translation push misses none
+            pooled = project_rows.get(row["language"], row)
+            most = max(row["reviewed_strings"], pooled["reviewed_strings"])
+            project_rows[row["language"]] = {**row, "reviewed_strings": most}
         else:
             own_rows.setdefault(row["resource"], {})[row["language"]] = row
     resources: List[Dict[str, Any]] = []
-    left_out: List[Dict[str, str]] = []
+    left_out: List[Dict[str, Any]] = []
     needed: List[str] = []
     # what the fetch gets: per file its `download_file` entry
     files: List[Dict[str, Any]] = []
@@ -396,8 +689,8 @@ def fetch(
     # each file the fetch writes, with its resource: two can't share one
     claimed: Dict[str, str] = {}
 
-    def leave(path: str, reason: str) -> None:
-        left_out.append({"path": path, "reason": reason})
+    def leave(path: str, reason: str, **detail: Any) -> None:
+        left_out.append({"path": path, "reason": reason, **detail})
 
     def claim(path: str, rid: str) -> None:
         # one file on a case-insensitive disk
@@ -408,6 +701,27 @@ def fetch(
     def over(path: Path) -> bool:
         """Over the MCP transfer limit; the CLI has none."""
         return mcp and path.is_file() and path.stat().st_size > MCP_LIMIT_BYTES
+
+    def held(
+        code: str, path: str, target: Path, sharing: Dict[str, List[str]]
+    ) -> Optional[Dict[str, Any]]:
+        """Why a translation push leaves a file out, or None."""
+        why: Dict[str, Any] = {"language": code}
+        # `-l` would add the language to the project
+        if code not in targets:
+            return {"reason": "not-in-project", **why}
+        # `tx push -t` sends whichever of them its map order gives last
+        if len(sharing.get(code, [])) > 1:
+            return {"reason": "ambiguous-language", **why, "files": sharing[code]}
+        if not target.is_file():
+            return {"reason": "missing", **why}
+        if path in unparseable:
+            return {"reason": "unparseable", **why}
+        if path in unchecked:
+            return {"reason": "not-checked", **why, "check_reason": unchecked[path]}
+        if path in plurals:
+            return {"reason": "plural-missing", **why, **plurals[path]}
+        return {"reason": "over-limit", **why} if over(target) else None
 
     for (rid, section), item in zip(chosen.items(), on_disk):
         keys = {
@@ -422,22 +736,71 @@ def fetch(
             leave(source or rid, "unsafe-path")
             continue
         # `no-lang` and `symlinked-folder` touch only translations, which a
-        # push doesn't send
+        # source push or pull doesn't send or write
         bad = item.get("error") in ("lang-map", "unsafe-path")
-        if not source or ("error" in item and (pull or bad)):
+        if not source or ("error" in item and (translations or bad)):
             leave(source or rid, item.get("error", "no-source-file"))
             continue
         if (root / source).is_symlink():
             leave(source, "symlink")
             continue
+        fmt = (item["type"] or "").upper()
+        if op in CHECKED_OPS and fmt not in CHECKED_TYPES:
+            leave(source, "unsupported-format")
+            continue
         source_path = _guarded(root, source, rid)
+        new = section["resource"] not in remote_slugs
         minimum = _minimum(keys)
         rows = own_rows.get(section["resource"]) or project_rows
-        languages = []
+        paths: Dict[str, str] = {}
         if pull:
+            # before a new resource is left out: a language it alone maps is
+            # no unknown one
             paths, found = _languages(parsed, section, item, set(rows), names, root)
             matched |= found
+        if new and op != "push_source":
+            leave(source, "new-resource")
+            continue
+        languages: List[Dict[str, Any]] = []
+        resource = {
+            "id": rid,
+            "source_file": source,
+            "type": fmt,
+            "minimum_perc": minimum,
+            "replace_edited_strings": _flag(keys, rid, "replace_edited_strings"),
+            "keep_translations": _flag(keys, rid, "keep_translations"),
+            "languages": languages,
+        }
+        if not pull and source in unparseable:
+            leave(source, "unparseable")
+            continue
+        if not pull and source in unchecked:
+            leave(source, "not-checked", check_reason=unchecked[source])
+            continue
+        if not pull and over(source_path):
+            leave(source, "over-limit")
+            continue
+        # per Transifex code, the local files on disk the CLI maps to it
+        sharing: Dict[str, List[str]] = {}
+        if push:
+            paths, found = _languages(parsed, section, item, targets, names, root)
+            matched |= found
+            remote_of = {local: remote for remote, local in item["lang_map"].items()}
+            for local, path in item["translations"].items():
+                if path != source:
+                    sharing.setdefault(remote_of.get(local, local), []).append(path)
+        if translations:
+            # the languages each file is mapped to, as one file on any disk:
+            # `tx pull` would write one over the other, and the hub refuses
+            # the whole call
+            mapped: Dict[str, List[str]] = {}
             for code, path in paths.items():
+                mapped.setdefault(path.casefold(), []).append(code)
+            for code, path in paths.items():
+                if len(mapped[path.casefold()]) > 1:
+                    shared = mapped[path.casefold()]
+                    leave(path, "shared-file", language=code, languages=shared)
+                    continue
                 if _unsafe(path):
                     leave(path, "unsafe-path")
                     continue
@@ -445,37 +808,32 @@ def fetch(
                     leave(path, "symlink")
                     continue
                 target = _guarded(root, path, rid)
-                if over(target):
-                    leave(path, "over-limit")
+                if push:
+                    why = held(code, path, target, sharing)
+                elif over(target):
+                    why = {"reason": "over-limit"}
                 # what `tx pull` skips, which the MCP route must skip itself; and
                 # a language with no translations, which `tx pull` writes all
                 # the same, filled with the source text
                 elif (skipped := _skipped(rows.get(code), minimum)) and (
                     mcp or skipped == "no-translations"
                 ):
-                    leave(path, skipped)
+                    why = {"reason": skipped}
                 else:
+                    why = None
+                if why is None:
                     local = item["lang_map"].get(code, code)
-                    languages.append({"remote": code, "local": local, "path": path})
-        resource = {
-            "id": rid,
-            "source_file": source,
-            "type": (item["type"] or "").upper(),
-            "minimum_perc": minimum,
-            "replace_edited_strings": _flag(keys, rid, "replace_edited_strings"),
-            "keep_translations": _flag(keys, rid, "keep_translations"),
-            "languages": languages,
-        }
-        new = section["resource"] not in remote_slugs
-        if new and pull:
-            leave(source, "new-resource")
-            continue
-        if not pull and source in unparseable:
-            leave(source, "unparseable")
-            continue
-        if not pull and over(source_path):
-            leave(source, "over-limit")
-            continue
+                    language = {"remote": code, "local": local, "path": path}
+                    if push:
+                        # the reviewed-mode file where Transifex reports reviewed
+                        # strings, or no row says
+                        row = rows.get(code) or project_rows.get(code)
+                        language["reviewed"] = reviewed and (
+                            row is None or row["reviewed_strings"] > 0
+                        )
+                    languages.append(language)
+                else:
+                    leave(path, **why)
         if (
             pull
             and mcp
@@ -484,27 +842,51 @@ def fetch(
             and section["resource"] not in own_rows
         ):
             needed.append(rid)
+        # with no rows, the push can't tell whether it overwrites reviewed strings
+        if push and reviewed and languages and not rows:
+            needed.append(rid)
         if new:
             # a new resource has nothing to fetch
             resource["name"] = keys.get("resource_name") or Path(source).name
         else:
             # a pull mustn't write another resource's source file either
             claim(source, rid)
-        if not new and not pull:
+        # a source file has no mode: the transfer tools take one for a
+        # translation only
+        if not new and not pull and (languages or not translations):
             files.append(
                 {"resource": section["resource"], "language": None, "path": source}
             )
         for language in languages:
             claim(language["path"], rid)
-            files.append(
-                {
-                    "resource": section["resource"],
-                    "language": language["remote"],
-                    "mode": "default",
-                    "path": language["path"],
-                }
-            )
+            entry = {
+                "resource": section["resource"],
+                "language": language["remote"],
+                "mode": "default",
+                "path": language["path"],
+            }
+            files.append(entry)
+            if language.get("reviewed"):
+                files.append({**entry, "mode": "reviewed"})
         resources.append(resource)
+
+    counted = parse.get("files")
+    if push and counted is not None:
+        # a translation file the check neither named nor passed: it may not
+        # parse. The check passed `checked` less the files it names, and it
+        # counts the source files given to it: those of the resources a
+        # translation is pushed for.
+        pushed = len(
+            {f["path"] for f in files if f["language"] is not None}
+            | {r["source_file"] for r in resources if r["languages"]}
+        )
+        passed = counted["checked"] - len(unparseable) - len(plurals)
+        if pushed > passed:
+            fail("parse check incomplete", in_scope=pushed, passed=passed)
+
+    # sample keys for the first files that need a translator only
+    for entry in [entry for entry in left_out if "sample" in entry][5:]:
+        del entry["sample"]
 
     if needed:
         return {"blocked": "resource-stats-needed", "resources": needed}
@@ -518,26 +900,46 @@ def fetch(
     if inside(os.path.realpath(tempfile.gettempdir()), os.path.realpath(root)):
         fail("temp folder inside the repo")
     folder = Path(tempfile.mkdtemp(prefix="transifex-sync-"))
-    tx = folder / "tx"
     commands = download = None
     if mcp:
-        download = _calls(
-            organization, project, [{**f, "path": f"tx/{f['path']}"} for f in files]
-        )
+        fetched = []
+        for f in files:
+            sub = "reviewed" if f.get("mode") == "reviewed" else "tx"
+            fetched.append({**f, "path": f"{sub}/{f['path']}"})
+        download = _calls(organization, project, fetched)
     else:
-        (tx / ".tx").mkdir(parents=True)
-        shutil.copyfile(config, tx / ".tx" / "config")
-        # one command per set of languages, so no resource gets another's
-        groups: Dict[str, List[str]] = {}
+        # without a credential line: a run abandoned at a question leaves the
+        # folder behind
+        lines = config.read_bytes().splitlines(keepends=True)
+        copy = b"".join(line for line in lines if not _CREDENTIAL.match(line))
+        # the translation push compares with a reviewed-mode fetch too
+        for sub in ("tx", "reviewed") if push and reviewed else ("tx",):
+            (folder / sub / ".tx").mkdir(parents=True)
+            (folder / sub / ".tx" / "config").write_bytes(copy)
+        # one command per folder and set of languages, so no resource gets
+        # another's
+        groups: Dict[Tuple[str, str], List[str]] = {}
         for resource in resources:
-            if "name" not in resource and (resource["languages"] or not pull):
-                codes = ",".join(lang["remote"] for lang in resource["languages"])
-                groups.setdefault(codes, []).append(resource["id"])
+            if "name" in resource or (translations and not resource["languages"]):
+                continue
+            codes = ",".join(lang["remote"] for lang in resource["languages"])
+            # a push compares every language, whatever `minimum_perc` says
+            base = "-t -f" if pull else "-s -t -f --minimum-perc 0"
+            options = f"{base} -l {shlex.quote(codes)}" if translations else "-s -f"
+            groups.setdefault(("tx", options), []).append(resource["id"])
+            marked = [
+                lang["remote"] for lang in resource["languages"] if lang.get("reviewed")
+            ]
+            if marked:
+                flags = (
+                    "-t -f -m reviewed --minimum-perc 0"
+                    f" -l {shlex.quote(','.join(marked))}"
+                )
+                groups.setdefault(("reviewed", flags), []).append(resource["id"])
         commands = [
-            f"cd {shlex.quote(str(tx))} && tx pull "
-            + (f"-t -f -l {shlex.quote(codes)}" if pull else "-s -f")
-            + f" -r {shlex.quote(','.join(rids))}"
-            for codes, rids in groups.items()
+            f"cd {shlex.quote(str(folder / sub))} && tx pull {options}"
+            f" -r {shlex.quote(','.join(rids))}"
+            for (sub, options), rids in groups.items()
         ]
     result = {
         "blocked": None,
@@ -547,7 +949,7 @@ def fetch(
         "project": project,
         "resources": resources,
         "named_unknown": [n for n in dict.fromkeys(names or []) if n not in matched]
-        if pull
+        if translations
         else [],
         "commands": commands,
         "download_file": download,
@@ -638,31 +1040,61 @@ def _sha256(path: Path) -> Optional[str]:
     return digest.hexdigest()
 
 
+def _confirmed(folder: Path) -> Set[str]:
+    """The fetched files `check` confirmed, by their path in the fetch folder."""
+    try:
+        found = json.loads((folder / "checked.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return set(found) if isinstance(found, list) else set()
+
+
+def _present(folder: Path, fetched: Path, name: str) -> bool:
+    """Whether the fetch holds `name`, at `fetched`. On the MCP route only a
+    file `check` confirmed counts: a transfer that isn't `done` can leave an
+    error body at the path."""
+    if not fetched.is_file():
+        return False
+    return _record(str(folder)).get("route") != "mcp" or name in _confirmed(folder)
+
+
 def check(folder: Path, files: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Each fetched file against the size and SHA-256 Transifex reported for it."""
+    """Each fetched file against the size and SHA-256 Transifex reported for it.
+    It records the files that match, with those an earlier check confirmed."""
+    _record(str(folder))
     results = []
+    confirmed = _confirmed(folder)
     for file in files:
         reason = _mismatch(folder, file)
         results.append({"path": file["path"], "ok": reason is None, "reason": reason})
+        if reason is None:
+            confirmed.add(file["path"])
+        else:
+            confirmed.discard(file["path"])
+    (folder / "checked.json").write_text(json.dumps(sorted(confirmed)), "utf-8")
     return {"ok": all(r["ok"] for r in results), "files": results}
 
 
-def _strings(entries: List[Entry]) -> Dict[str, Tuple[Any, Optional[str]]]:
+def _strings(
+    entries: List[Entry], fallback: bool = True
+) -> Dict[str, Tuple[Any, Optional[str]]]:
     """Each key's text, or map of plural forms, and note, with CRLF read as LF.
-    A bilingual source file's string is its source text where it has no target:
-    the singular for the first plural form, the plural for the others.
+    With `fallback`, a bilingual source file's string is its source text where
+    it has no target: the singular for the first plural form, the plural for
+    the others. A translation file's has none.
     A note of only blanks is none: Transifex stores "\n" for a PO entry with none.
     """
     found: Dict[str, Tuple[Any, Optional[str]]] = {}
     for entry in entries:
+        source = entry.source if fallback else None
         if entry.plurals:
             forms = entry.plurals
-            if not any(forms.values()) and entry.source is not None:
-                plural = entry.source_plural or entry.source
-                forms = {k: plural if i else entry.source for i, k in enumerate(forms)}
+            if not any(forms.values()) and source is not None:
+                plural = entry.source_plural or source
+                forms = {k: plural if i else source for i, k in enumerate(forms)}
             text: Any = {k: v.replace("\r\n", "\n") for k, v in forms.items()}
         else:
-            text = (entry.text or entry.source or "").replace("\r\n", "\n")
+            text = (entry.text or source or "").replace("\r\n", "\n")
         note = entry.note
         found[entry.key] = (
             text,
@@ -713,7 +1145,7 @@ def _shown(lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             k: _display(v)
             if k == "key"
             else v
-            if k in ("op", "file", "untranslated")
+            if k in ("op", "file", "untranslated", "same_as_source")
             else _cut(v)
             for k, v in line.items()
         }
@@ -727,11 +1159,70 @@ def _window(lines: List[Dict[str, Any]], room: int) -> Tuple[List[Dict[str, Any]
     return shown, len(lines) - len(shown)
 
 
-def _entries(fmt: str, path: Path, name: str) -> List[Entry]:
+def _warning(warned: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The files the warning lines `warned` name, and how many keys they hold."""
+    return {
+        "files": list(dict.fromkeys(w["file"] for w in warned)),
+        "count": len(warned),
+    }
+
+
+def _entries(fmt: str, path: Path, name: str, source: bool = False) -> List[Entry]:
+    parser = _PARSERS[fmt]
+    if source and fmt == android_parser.FORMAT:
+        # a source file's `translatable="false"` strings are strings of it too
+        parser = partial(android_parser.parse, source=True)
     try:
-        return _PARSERS[fmt](path)
+        return parser(path)
     except OSError:
         fail("cannot read the file", path=name)
+
+
+def _parsed(
+    fmt: str, *files: Optional[Tuple[Path, str]], source: bool = False
+) -> Tuple[List[List[Entry]], Optional[str]]:
+    """Each file's entries, a path and its name or None for no file, read as
+    source files when `source` says; or none and why a file isn't read: no
+    parser, or the parse rule it breaks."""
+    reason = "no-parser"
+    if fmt in _PARSERS:
+        try:
+            return [
+                _entries(fmt, *file, source=source) if file else [] for file in files
+            ], None
+        except ParseError as exc:
+            reason = exc.rule
+        except RecursionError:
+            reason = "file-parse"
+    return [[] for _ in files], reason
+
+
+def _typed_values(fmt: str, path: Path, name: str) -> Set[Tuple[str, str]]:
+    """The values of a JSON or YAML file that aren't strings, so no parser here
+    lists them (numbers, booleans and JSON's nulls, YAML's dates), each by its
+    key with its text; none for another type."""
+    if fmt not in (json_parser.KEYVALUE, json_parser.STRUCTURED, *_YAML_TYPES):
+        return set()
+    try:
+        text = read_text(path)[0]
+    except (OSError, TextDecodeError):
+        fail("cannot read the file", path=name)
+    if fmt in _YAML_TYPES:
+        return yaml_parser.typed_values(text)
+    found: Set[Tuple[str, str]] = set()
+
+    def walk(value: Any, key: Tuple[Any, ...]) -> None:
+        if isinstance(value, dict):
+            for field, child in value.items():
+                walk(child, (*key, field))
+        elif isinstance(value, list):
+            for position, child in enumerate(value):
+                walk(child, (*key, position))
+        elif not isinstance(value, str):
+            found.add((json.dumps(key), json.dumps(value)))
+
+    walk(json.loads(text), ())
+    return found
 
 
 def _compare_files(
@@ -739,18 +1230,21 @@ def _compare_files(
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, str]]]:
     """`compare` of two files, each a path and its name or None for no file; or,
     for a file no parser reads, why, as `whole`."""
-    reason = "no-parser"
-    if fmt in _PARSERS:
-        try:
-            mine, theirs = (
-                _entries(fmt, *side) if side else [] for side in (local, remote)
-            )
-            return compare(mine, theirs), None
-        except ParseError as exc:
-            reason = exc.rule
-        except RecursionError:
-            reason = "file-parse"
-    return compare([], []), {"reason": reason}
+    (mine, theirs), reason = _parsed(fmt, local, remote)
+    return compare(mine, theirs), None if reason is None else {"reason": reason}
+
+
+def _upload(slug: str, path: str, local: Path, fmt: str, **more: Any) -> Dict[str, Any]:
+    """A local file's `upload_source` or `upload_translation` entry. A path
+    starting with `~` or `$` gets `./`, so the command never expands it."""
+    return {
+        "resource": slug,
+        "path": f"./{path}" if path.startswith(("~", "$")) else path,
+        "bytes": local.stat().st_size,
+        "sha256": _sha256(local),
+        "i18n_format": fmt,
+        **more,
+    }
 
 
 def push_diff(
@@ -784,7 +1278,7 @@ def push_diff(
         if not local.is_file():
             left_out.append({"path": source, "reason": "missing"})
             continue
-        if not create and not fetched.is_file():
+        if not create and not _present(folder, fetched, f"tx/{source}"):
             left_out.append({"path": source, "reason": "not-fetched"})
             continue
         remote = None if create else (fetched, f"tx/{source}")
@@ -844,16 +1338,15 @@ def push_diff(
             continue
         name = {"name": resource["name"]} if create else {}
         uploads.append(
-            {
-                "resource": rid.split(".", 1)[1],
-                "path": source,
-                "bytes": local.stat().st_size,
-                "sha256": _sha256(local),
-                "i18n_format": fmt,
+            _upload(
+                rid.split(".", 1)[1],
+                source,
+                local,
+                fmt,
                 **name,
-                "replace_edited_strings": replacing,
-                "keep_translations": resource["keep_translations"],
-            }
+                replace_edited_strings=replacing,
+                keep_translations=resource["keep_translations"],
+            )
         )
         sent[rid] = {
             **{part: found[part] for part in PARTS},
@@ -902,7 +1395,7 @@ def _source_texts(root: Path, resource: Dict[str, Any]) -> Dict[str, Any]:
         entries = _entries(resource["type"], source, resource["source_file"])
     except (ParseError, RecursionError):
         return {}
-    return {key: text for key, (text, _) in _strings(entries).items()}
+    return _texts(entries, fallback=True)
 
 
 def pull_diff(
@@ -934,7 +1427,7 @@ def pull_diff(
         rid = resource["id"]
         local = _guarded(root, path, rid)
         fetched = _guarded(folder, f"tx/{path}", rid)
-        if not fetched.is_file():
+        if not _present(folder, fetched, f"tx/{path}"):
             # a language `tx pull` skipped, or a download left out
             left_out.append({"path": path, "reason": "not-fetched"})
             continue
@@ -1004,22 +1497,381 @@ def pull_diff(
     return preview, every, {"op": "pull_translations", "files": digests}
 
 
+def source_diff(
+    root: Path,
+    folder: Path,
+    record: Dict[str, Any],
+    only: Optional[str] = None,
+    warning: bool = False,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], Dict[str, Any]]:
+    """The pull preview of a `pull_source` fetch, or of its file `only`; every
+    preview line, or with `warning` every warning line, in its order, each with
+    its file; and each local file's SHA-256, None for one the pull creates. A
+    string whose text differs is replaced, one only local is dropped, and both
+    lists are never cut.
+    """
+    resources = sorted(
+        (r for r in record["resources"] if only in (None, r["source_file"])),
+        key=lambda r: r["source_file"],
+    )
+    if not resources and only is not None:
+        fail("unknown file", path=only)
+    files: List[Dict[str, Any]] = []
+    left_out: List[Dict[str, str]] = []
+    every: List[Dict[str, Any]] = []
+    digests: Dict[str, Optional[str]] = {}
+    room = MAX_LINES
+
+    def line(op: str, key: str, local: Any, transifex: Any) -> Dict[str, Any]:
+        return {"key": key, "op": op, "local": local, "transifex": transifex}
+
+    for resource in resources:
+        rid, path = resource["id"], resource["source_file"]
+        local = _guarded(root, path, rid)
+        fetched = _guarded(folder, f"tx/{path}", rid)
+        if not _present(folder, fetched, f"tx/{path}"):
+            left_out.append({"path": path, "reason": "not-fetched"})
+            continue
+        digest = _sha256(local)
+        if digest is not None and filecmp.cmp(local, fetched, shallow=False):
+            continue
+        fmt = resource["type"]
+        (mine,), bad = _parsed(
+            fmt, None if digest is None else (local, path), source=True
+        )
+        # a local file that doesn't parse would lose its strings unlisted
+        if bad is not None:
+            reason = "unparseable" if bad == "file-parse" else bad
+            left_out.append({"path": path, "reason": reason})
+            continue
+        (remote,), bad = _parsed(fmt, (fetched, f"tx/{path}"), source=True)
+        if bad is not None:
+            left_out.append({"path": path, "reason": "fetched-unparseable"})
+            continue
+        # a key only in Transifex has no local text, nor one only local its own
+        found = compare(mine, remote)
+        ours, theirs = _strings(mine), _strings(remote)
+        lines = sorted(
+            [line("added", key, None, theirs[key][0]) for key in found["removed"]]
+            + [
+                line("changed", k["key"], k["text"], k["transifex"])
+                for k in found["changed"]
+            ]
+            + [line("removed", k["key"], k["text"], None) for k in found["added"]],
+            key=lambda each: each["key"],
+        )
+        if not lines:
+            continue
+        # the pull writes Transifex's whole file: a local value that is no
+        # string, which no line lists, would be lost unnamed
+        if digest is not None and _typed_values(fmt, local, path) - _typed_values(
+            fmt, fetched, f"tx/{path}"
+        ):
+            left_out.append({"path": path, "reason": "unlisted-content"})
+            continue
+        # the local developer notes the pull replaces or drops
+        notes = found["note_only"] + sum(
+            ours[k["key"]][1] != theirs[k["key"]][1] for k in found["changed"]
+        )
+        digests[path] = digest
+        shown, more = _window(lines, room)
+        room -= len(shown)
+        every += [{"file": path, **each} for each in lines]
+        files.append(
+            {
+                "path": path,
+                "id": rid,
+                "changes": len(lines),
+                **({"notes": notes} if notes else {}),
+                "lines": shown,
+                "lines_more": more,
+                "replaced": [_display(e["key"]) for e in lines if e["op"] == "changed"],
+                "dropped": [_display(e["key"]) for e in lines if e["op"] == "removed"],
+            }
+        )
+    warned = [each for each in every if each["op"] != "added"]
+    preview = {
+        "files": files,
+        "warning": _warning(warned),
+        "left_out": left_out,
+        "nothing": not files,
+    }
+    sends = {"op": "pull_source", "files": digests}
+    return preview, warned if warning else every, sends
+
+
+def _texts(entries: List[Entry], *, fallback: bool) -> Dict[str, Any]:
+    """`_strings` without the notes, with or without a bilingual file's source
+    text as `fallback` says."""
+    return {key: text for key, (text, _) in _strings(entries, fallback).items()}
+
+
+def _icu_forms(text: str) -> Optional[Tuple[Any, ...]]:
+    """A JSON value as written that holds an ICU plural, as its parts with the
+    layout between them dropped and each argument's forms sorted; or None for
+    any other text, or one that doesn't parse."""
+    try:
+        decoded = json.loads(f'"{text}"')
+    except ValueError:
+        return None
+    message = icu_parser.parse(decoded)
+    if message.errors or not any(
+        argument.type in icu_parser.PLURAL_TYPES
+        for argument in icu_parser.arguments(message)
+    ):
+        return None
+    return _icu_parts(message.nodes)
+
+
+def _icu_parts(nodes: List[icu_parser.Node]) -> Tuple[Any, ...]:
+    parts: List[Any] = []
+    for node in nodes:
+        if isinstance(node, icu_parser.Text):
+            # one text, however the parser split it
+            if parts and isinstance(parts[-1], str):
+                parts[-1] += node.value
+            else:
+                parts.append(node.value)
+        elif isinstance(node, icu_parser.Pound):
+            parts.append(("#",))
+        else:
+            forms = sorted((b.selector, _icu_parts(b.nodes)) for b in node.branches)
+            style = node.style.strip()
+            parts.append((node.name, node.type, style, node.offset, tuple(forms)))
+    return tuple(parts)
+
+
+def _same(fmt: str, text: Any, other: Any) -> bool:
+    """Two texts of a key alike as Transifex stores them: a JSON ICU plural by
+    its forms, which Transifex writes back with its own layout."""
+    if text == other:
+        return True
+    if fmt not in ICU_JSON or not (isinstance(text, str) and isinstance(other, str)):
+        return False
+    forms = _icu_forms(text)
+    return forms is not None and forms == _icu_forms(other)
+
+
+def _filled(text: Any) -> bool:
+    return any(text.values()) if isinstance(text, dict) else bool(text)
+
+
+def translation_diff(
+    root: Path,
+    folder: Path,
+    record: Dict[str, Any],
+    ids: Optional[List[str]] = None,
+    names: Optional[List[str]] = None,
+    only: Optional[str] = None,
+    warning: bool = False,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], Dict[str, Any]]:
+    """The push preview of a `push_translations` fetch, of the resources `ids`
+    and languages `names` when given, or of its file `only`; every preview line,
+    or with `warning` every warning line with Transifex's text, in its order,
+    each with its file; and per resource and language the keys the push
+    changes, with their local texts. A name no language of the fetch matches is
+    named in `named_unknown`.
+    """
+    # per resource, the Transifex codes of the languages named, as `fetch`
+    # matches them
+    named_codes: Dict[str, Set[str]] = {}
+    matched: Set[str] = set()
+    for resource in record["resources"]:
+        remote_of = {lang["local"]: lang["remote"] for lang in resource["languages"]}
+        codes = named_codes[resource["id"]] = set()
+        for name in names or []:
+            code = _code(name, set(remote_of.values()), remote_of)
+            if code is not None:
+                codes.add(code)
+                matched.add(name)
+    targets = sorted(
+        (
+            (language, resource)
+            for resource in record["resources"]
+            if ids is None or resource["id"] in ids
+            for language in resource["languages"]
+            if (names is None or language["remote"] in named_codes[resource["id"]])
+            and only in (None, language["path"])
+        ),
+        key=lambda target: target[0]["path"],
+    )
+    if not targets and only is not None:
+        fail("unknown file", path=only)
+    files: List[Dict[str, Any]] = []
+    left_out: List[Dict[str, str]] = []
+    every: List[Dict[str, Any]] = []
+    warned: List[Dict[str, Any]] = []
+    uploads: List[Dict[str, Any]] = []
+    sent: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    # the reviewed translations the push overwrites, with Transifex's texts
+    overwrites: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    # each resource's fetched source file: its texts, or why it isn't read
+    sources: Dict[str, Tuple[Dict[str, Any], Optional[str]]] = {}
+    room = MAX_LINES
+    for language, resource in targets:
+        rid, fmt = resource["id"], resource["type"]
+        path, code = language["path"], language["remote"]
+        local = _guarded(root, path, rid)
+        source_name = f"tx/{resource['source_file']}"
+        copies = [f"tx/{path}", source_name]
+        if language["reviewed"]:
+            copies.append(f"reviewed/{path}")
+        fetched = [(_guarded(folder, name, rid), name) for name in copies]
+        where = {"path": path, "language": code}
+        if not local.is_file():
+            left_out.append({**where, "reason": "missing"})
+            continue
+        # a reviewed file the fetch lacks too: its reviewed keys can't be told
+        if not all(_present(folder, found, name) for found, name in fetched):
+            left_out.append({**where, "reason": "not-fetched"})
+            continue
+        if filecmp.cmp(local, fetched[0][0], shallow=False):
+            continue
+        (ours,), reason = _parsed(fmt, (local, path))
+        if reason is not None:
+            reason = "unparseable" if reason == "file-parse" else reason
+            left_out.append({**where, "reason": reason})
+            continue
+        if rid not in sources:
+            (entries,), reason = _parsed(fmt, fetched[1])
+            sources[rid] = _texts(entries, fallback=True), reason
+        source_texts, reason = sources[rid]
+        if reason is None:
+            parsed, reason = _parsed(fmt, *fetched[:1], *fetched[2:])
+        # Transifex's copy, the source file's or the translation's
+        if reason is not None:
+            left_out.append({**where, "reason": "fetched-unparseable"})
+            continue
+        mine, theirs = (
+            _texts(ours, fallback=False),
+            _texts(parsed[0], fallback=False),
+        )
+        reviewed_texts = _texts(parsed[1], fallback=False) if len(parsed) > 1 else None
+        # Transifex skips a fuzzy PO translation
+        fuzzy = {entry.key for entry in ours if "fuzzy" in entry.flags}
+        lines: List[Dict[str, Any]] = []
+        overwritten: List[str] = []
+        reviewed_keys: Dict[str, Any] = {}
+        unclear = 0
+        ignored = 0
+        for key, text in sorted(mine.items()):
+            if key not in source_texts:
+                ignored += 1
+                continue
+            old = theirs.get(key)
+            if key in fuzzy or not _filled(text) or _same(fmt, text, old):
+                continue
+            # Transifex gives the source text for a string it has no translation of
+            as_source = _same(fmt, old, source_texts[key])
+            untranslated = not _filled(old) or as_source
+            line = {
+                "key": key,
+                "op": "+" if untranslated else "~",
+                "transifex": None if untranslated else old,
+                "local": text,
+                # possibly a translation equal to the source text
+                **({"same_as_source": True} if as_source else {}),
+            }
+            lines.append(line)
+            if reviewed_texts is None:
+                continue
+            if fmt not in SOURCE_FILLED:
+                reviewed = _filled(reviewed_texts.get(key))
+            elif as_source:
+                # reviewed as the source text, or untranslated: counted only.
+                # After the push it must hold the pushed text: still the source
+                # text, it isn't confirmed
+                unclear += 1
+                continue
+            else:
+                reviewed = old is not None and _same(fmt, reviewed_texts.get(key), old)
+            if reviewed:
+                overwritten.append(_display(key))
+                warned.append({"file": path, **line, "transifex": old})
+                reviewed_keys[key] = old
+        if not lines:
+            continue
+        if reviewed_keys:
+            overwrites.setdefault(rid, {})[code] = reviewed_keys
+        shown, more = _window(lines, room)
+        room -= len(shown)
+        every += [{"file": path, **line} for line in lines]
+        slug = rid.split(".", 1)[1]
+        files.append(
+            {
+                "path": path,
+                "id": rid,
+                "resource": slug,
+                "language": code,
+                "changes": len(lines),
+                "lines": shown,
+                "lines_more": more,
+                "reviewed_overwritten": overwritten,
+                **({"unclear_untranslated": unclear} if unclear else {}),
+                "ignored_keys": ignored,
+            }
+        )
+        uploads.append(_upload(slug, path, local, fmt, language=code))
+        sent.setdefault(rid, {})[code] = {line["key"]: line["local"] for line in lines}
+    # one command per set of languages, so no resource gets another's
+    groups: Dict[str, List[str]] = {}
+    for rid, languages in sent.items():
+        groups.setdefault(",".join(sorted(languages)), []).append(rid)
+    preview = {
+        "project": f"{record['organization']}/{record['project']}",
+        "files": files,
+        "warning": _warning(warned),
+        "named_unknown": [n for n in dict.fromkeys(names or []) if n not in matched],
+        "left_out": left_out,
+        "commands": {
+            "cli": [
+                f"tx push -t -f -l {shlex.quote(joined)} -r {shlex.quote(','.join(rids))}"
+                for joined, rids in groups.items()
+            ],
+            "mcp": {
+                "upload_translation": _calls(
+                    record["organization"], record["project"], uploads
+                )
+            },
+        },
+        "nothing": not files,
+    }
+    sends = {"op": "push_translations", "resources": sent, "reviewed": overwrites}
+    return preview, warned if warning else every, sends
+
+
+def _unsent(failed: AbstractSet[str], paths: Set[str]) -> None:
+    """A `failed` path the push didn't send is a usage error."""
+    for path in sorted(failed - paths):
+        fail("unknown file", path=path)
+
+
 def after_check(
-    folder: Path, record: Dict[str, Any], sent: Dict[str, Any]
+    folder: Path,
+    record: Dict[str, Any],
+    sent: Dict[str, Any],
+    failed: AbstractSet[str] = frozenset(),
 ) -> Dict[str, Any]:
     """What a push sent (`sent`, from its preview record) against the fetch
     made after it: per resource, how many strings added, changed and removed
     Transifex holds as pushed, the changed ones it kept as its own text, and
-    those not applied, with the expected and found texts.
+    those not applied, with the expected and found texts. A resource whose
+    source file is in `failed`, an upload that failed, is only `failed`: its
+    strings unchanged would look kept.
     """
     sources = {resource["id"]: resource for resource in record["resources"]}
-    results: List[Dict[str, Any]] = []
-    for rid in sorted(sent):
+    for rid in sent:
         if rid not in sources:
             fail("unknown resource", resource=rid)
+    _unsent(failed, {sources[rid]["source_file"] for rid in sent})
+    results: List[Dict[str, Any]] = []
+    for rid in sorted(sent):
         source = sources[rid]["source_file"]
+        if source in failed:
+            results.append({"id": rid, "failed": True})
+            continue
         fetched = _guarded(folder, f"tx/{source}", rid)
-        if not fetched.is_file():
+        if not _present(folder, fetched, f"tx/{source}"):
             # Transifex doesn't hold it: its push isn't confirmed
             results.append({"id": rid, "not_fetched": True})
             continue
@@ -1080,19 +1932,116 @@ def after_check(
         "ok": not any(
             r.get(problem)
             for r in results
-            for problem in ("not_fetched", "unreadable", "not_applied")
+            for problem in ("failed", "not_fetched", "unreadable", "not_applied")
         ),
         "resources": results,
     }
 
 
+def translation_after(
+    folder: Path,
+    record: Dict[str, Any],
+    sent: Dict[str, Any],
+    reviewed: Dict[str, Any],
+    failed: AbstractSet[str] = frozenset(),
+) -> Dict[str, Any]:
+    """What a translation push sent (`sent`, from the preview record of the
+    earlier fetch `record`) against the fetch made after it: per file and
+    language, how many pushed strings Transifex holds as pushed, the reviewed
+    ones it kept as they were (of `reviewed`), and those it doesn't hold, with
+    the expected and found texts. A file in `failed`, an upload that failed,
+    is only `failed`.
+    """
+    targets = sorted(
+        (
+            (language, resource)
+            for resource in record["resources"]
+            for language in resource["languages"]
+            if language["remote"] in sent.get(resource["id"], {})
+        ),
+        key=lambda target: target[0]["path"],
+    )
+    _unsent(failed, {language["path"] for language, _ in targets})
+    results: List[Dict[str, Any]] = []
+    for language, resource in targets:
+        rid, path, code = resource["id"], language["path"], language["remote"]
+        where = {"path": path, "id": rid, "language": code}
+        if path in failed:
+            results.append({**where, "failed": True})
+            continue
+        fetched = _guarded(folder, f"tx/{path}", rid)
+        if not _present(folder, fetched, f"tx/{path}"):
+            # not fetched after the push: its push isn't confirmed
+            results.append({**where, "not_fetched": True})
+            continue
+        (entries,), reason = _parsed(resource["type"], (fetched, f"tx/{path}"))
+        if reason is not None:
+            results.append({**where, "unreadable": reason})
+            continue
+        now = _texts(entries, fallback=False)
+        pushed = sent[rid][code]
+        # only a reviewer of the language overwrites a reviewed translation
+        before = reviewed.get(rid, {}).get(code, {})
+        kept: List[str] = []
+        misses: List[Dict[str, Any]] = []
+        fmt = resource["type"]
+        for key, text in sorted(pushed.items()):
+            found = now.get(key)
+            if _same(fmt, found, text):
+                continue
+            if key in before and _same(fmt, found, before[key]):
+                kept.append(_display(key))
+            else:
+                # the key as stored: the page shows it as the file does
+                misses.append({"key": key, "expected": text, "found": found})
+        shown, more = _window(misses, MAX_LINES)
+        results.append(
+            {
+                **where,
+                "expected": len(pushed),
+                "found": len(pushed) - len(misses) - len(kept),
+                "kept": kept,
+                "not_applied": shown,
+                "not_applied_more": more,
+            }
+        )
+    return {
+        "ok": not any(
+            r.get(problem)
+            for r in results
+            for problem in ("failed", "not_fetched", "unreadable", "not_applied")
+        ),
+        "files": results,
+    }
+
+
+def _as_local(data: bytes, local: bytes) -> bytes:
+    """`data` with the local file's UTF-8 byte-order mark, or none, and its line
+    endings, CRLF or LF, when it has a line break: a pull changes strings, not
+    the file's layout. A UTF-16 or UTF-32 file is kept as Transifex sent it."""
+    if data.startswith(_WIDE_BOMS) or local.startswith(_WIDE_BOMS):
+        return data
+    if data.startswith(UTF8_BOM):
+        data = data[len(UTF8_BOM) :]
+    end = local.find(b"\n")
+    if end >= 0:
+        data = data.replace(b"\r\n", b"\n")
+        if local[end - 1 : end] == b"\r":
+            data = data.replace(b"\n", b"\r\n")
+    return UTF8_BOM + data if local.startswith(UTF8_BOM) else data
+
+
 def _write(fetched: Path, target: Path, new: bool, mask: int) -> None:
-    """Replace `target` with a copy of `fetched`, through a temporary file beside it."""
+    """Replace `target` with `fetched`, in the target's byte-order mark and line
+    endings, through a temporary file beside it."""
+    data = fetched.read_bytes()
+    if not new:
+        data = _as_local(data, target.read_bytes())
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
     os.close(handle)
     try:
-        shutil.copyfile(fetched, temporary)
+        Path(temporary).write_bytes(data)
         # the local file's mode, or for a new one the mode `open` gives;
         # mkstemp's is private
         if new:
@@ -1119,7 +2068,7 @@ def apply(
     mask = os.umask(0)
     os.umask(mask)
     for path, digest, local, fetched in targets:
-        if not fetched.is_file():
+        if not _present(folder, fetched, f"tx/{path}"):
             reason: Optional[str] = "not-fetched"
         elif _sha256(local) != digest or (digest is None and os.path.lexists(local)):
             reason = "changed-since-preview"
@@ -1159,6 +2108,11 @@ def _check_main(args: List[str]) -> None:
 
 
 def _diff_main(args: List[str]) -> None:
+    # the one option without a value; a second one is a usage error
+    warning = "--warning" in args
+    if warning:
+        args = args[:]
+        args.remove("--warning")
     options = parse_options(
         args,
         (
@@ -1168,6 +2122,9 @@ def _diff_main(args: List[str]) -> None:
             "--page",
             "--file",
             "--after",
+            "--failed",
+            "--resources",
+            "--languages",
         )
         + APPROVALS,
     )
@@ -1175,28 +2132,48 @@ def _diff_main(args: List[str]) -> None:
     op = options.get("--op")
     if op not in OPS or record.get("op") != op:
         fail("usage", option="--op")
-    # the resources each separate yes approved
-    approvals: Dict[str, Tuple[str, ...]] = {}
+    # the resources each option names, and the operation that takes it: the
+    # source push's separate yeses, and a translation push's narrowing
+    chosen: Dict[str, Optional[List[str]]] = {}
     known = {resource["id"] for resource in record["resources"]}
-    for option in APPROVALS:
-        ids = _list(options.get(option), option)
-        if ids is not None and op != "push_source":
+    for option, taker in RESOURCE_OPTIONS.items():
+        ids = chosen[option] = _list(options.get(option), option)
+        if ids is not None and op != taker:
             fail("usage", option=option)
         for rid in ids or []:
             if rid not in known:
                 fail("unknown resource", resource=rid)
-        approvals[option] = tuple(ids or ())
+    names = _list(options.get("--languages"), "--languages")
+    if names is not None and op != "push_translations":
+        fail("usage", option="--languages")
+    if warning and ("--page" not in options or op not in CHECKED_OPS):
+        fail("usage", option="--warning")
     earlier = options.get("--after")
+    # the files whose upload failed, as the upload tools name them
+    failed = {
+        path[2:] if path.startswith("./") else path
+        for path in _list(options.get("--failed"), "--failed") or []
+    }
+    if failed and earlier is None:
+        fail("usage", option="--failed")
     if earlier is not None:
-        # a check of two fetch folders: no repo, page or approval
-        if op != "push_source":
+        # a check of two fetch folders: no repo, page or approval. A
+        # translation push's `--resources` and `--languages` are ignored: the
+        # earlier preview holds only the files it narrowed to.
+        if op not in ("push_source", "push_translations"):
             fail("usage", option="--op")
         for option in ("--repo", "--page", "--file") + APPROVALS:
             if option in options:
                 fail("usage", option=option)
-        _record(earlier)
-        sent = _preview(earlier, "push_source", "resources")
-        ok(after_check(Path(folder), record, sent), overflow_dir=folder)
+        before = _record(earlier)
+        sent = _preview(earlier, op, "resources")
+        if op == "push_source":
+            checked = after_check(Path(folder), record, sent, failed)
+        else:
+            # the paths of the files pushed are those of the earlier fetch
+            reviewed = _preview(earlier, op, "reviewed")
+            checked = translation_after(Path(folder), before, sent, reviewed, failed)
+        ok(checked, overflow_dir=folder)
     page = options.get("--page")
     if page is not None and not (page.isdigit() and int(page) > 0):
         fail("usage", option="--page")
@@ -1209,9 +2186,15 @@ def _diff_main(args: List[str]) -> None:
             root,
             Path(folder),
             record,
-            approvals["--replace-edited"],
-            approvals["--allow-empty"],
+            tuple(chosen["--replace-edited"] or ()),
+            tuple(chosen["--allow-empty"] or ()),
             file,
+        )
+    elif op == "pull_source":
+        preview, every, sends = source_diff(root, Path(folder), record, file, warning)
+    elif op == "push_translations":
+        preview, every, sends = translation_diff(
+            root, Path(folder), record, chosen["--resources"], names, file, warning
         )
     else:
         preview, every, sends = pull_diff(root, Path(folder), record, file)
@@ -1232,7 +2215,8 @@ def _progress_main(args: List[str]) -> None:
 def _apply_main(args: List[str]) -> None:
     options = parse_options(args, ("--repo", "--fetch", "--files"))
     folder, record = _folder(options)
-    digests = _preview(folder, "pull_translations", "files")
+    pulled = "pull_source" if record.get("op") == "pull_source" else "pull_translations"
+    digests = _preview(folder, pulled, "files")
     named = _list(options.get("--files"), "--files")
     if named is not None:
         for path in named:
@@ -1244,13 +2228,22 @@ def _apply_main(args: List[str]) -> None:
     )
     # a skipped file is previewed again from this folder
     if not result["skipped"]:
-        shutil.rmtree(folder)
+        _remove(folder)
     ok(result)
+
+
+def _remove(folder: str) -> None:
+    """Delete a fetch folder. The CLI fetch line can leave the working
+    directory inside it, and Windows can't delete that: step out first."""
+    gone = os.path.realpath(folder)
+    if inside(os.path.realpath(os.getcwd()), gone):
+        os.chdir(os.path.dirname(gone))
+    shutil.rmtree(folder)
 
 
 def _clean_main(args: List[str]) -> None:
     folder, _ = _folder(parse_options(args, ("--fetch",)))
-    shutil.rmtree(folder)
+    _remove(folder)
     ok({"removed": folder})
 
 
@@ -1279,7 +2272,7 @@ def _fetch_main(args: List[str]) -> None:
         fail("usage", option="--op")
     if route not in ROUTES:
         fail("usage", option="--route")
-    request = _request(sys.stdin.buffer.read())
+    request = _request(sys.stdin.buffer.read(), op)
     # the resources the earlier push created exist now, whatever the listing says
     request["resources"]["resources"] += [
         resource["id"].split(".", 1)[1]
@@ -1294,6 +2287,8 @@ def _fetch_main(args: List[str]) -> None:
         project=options.get("--project", earlier.get("project")),
         ids=ids,
         names=_list(options.get("--languages"), "--languages"),
+        # the check after a push reads only the default files
+        reviewed=after is None,
     )
     # a result too long to print goes into the fetch folder, which `clean` removes
     ok(result, overflow_dir=result.get("fetch"))

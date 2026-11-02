@@ -386,7 +386,9 @@ def validate(state: Any) -> List[Problem]:
         _check_choice(out, "connection.server", connection.get("server"), SERVERS)
         _check_choice(out, "connection.auth", connection.get("auth"), AUTHS)
     if isinstance(top.get("user"), dict):
-        _check_map(out, "user", top["user"], {"username": "str"})
+        user = _check_map(out, "user", top["user"], {"username": "str"}) or {}
+        if "can_review" in user:
+            _check_list(out, "user.can_review", user["can_review"], _check_string)
     if isinstance(top.get("organizations"), list):
         _check_list(out, "organizations", top["organizations"], _check_organization)
     if "known_languages" in top:

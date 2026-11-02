@@ -194,7 +194,11 @@ def test_real_map_runs_the_evals_when_what_they_exercise_changes() -> None:
         "plugin/skills/sync/references/notes.md",
         "plugin/skills/sync/scripts/push.py",
     ):
-        assert affected_specs([changed], spec_map)["specs"] == ["001", "011"], changed
+        assert affected_specs([changed], spec_map)["specs"] == [
+            "001",
+            "011",
+            "012",
+        ], changed
     for changed in (
         "plugin/scripts/textfile.py",
         "plugin/.claude-plugin/plugin.json",
@@ -203,6 +207,35 @@ def test_real_map_runs_the_evals_when_what_they_exercise_changes() -> None:
         specs = affected_specs([changed], spec_map)["specs"]
         assert isinstance(specs, list) and "003" in specs, changed
     assert affected_specs(["README.md"], spec_map)["specs"] == []
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "plugin/scripts/json_parser.py",
+        "plugin/scripts/tx_config.py",
+        "plugin/skills/connect/SKILL.md",
+        "plugin/skills/sync/references/push-translations.md",
+        "plugin/skills/sync/references/pull-source.md",
+        "tools/evals/stubstate.py",
+        "tools/evals/session.py",
+        "tools/evals/graders/stub_state.py",
+        "evals/harness.json",
+    ],
+)
+def test_real_map_runs_the_sync_evals_on_what_both_sync_specs_share(
+    changed: str,
+) -> None:
+    spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
+    specs = affected_specs([changed], spec_map)["specs"]
+    assert isinstance(specs, list) and {"011", "012"} <= set(specs), changed
+
+
+def test_real_map_gives_spec_012_the_shared_paths_spec_011_lists() -> None:
+    spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
+    own = ("evals/cases/", "evals/fixtures/", "evals/stub-states/")
+    shared = {p for p in spec_map["011"] if not p.startswith(own)}
+    assert shared <= set(spec_map["012"])
 
 
 @pytest.mark.parametrize("bad", ["", "**"])

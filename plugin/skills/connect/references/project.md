@@ -46,7 +46,7 @@ Keep in the conversation only: the setup type, the source language and the apps 
       - the resource slug is the source file's name, with `<app folder>-` before it when there are several apps and `<parent folder>-` when two slugs clash, in lower case, each run of characters other than a-z, 0-9, `_` and `-` turned into one `-` (`en.json` is `en-json`);
       - a `.tx/config` with only `[main]` keeps it and gets the sections added.
    2. **Check** the text with the config check and the project's source and languages. On a problem, correct the text and check again. When it can't be corrected (for example a path holding `#` or `;`, which the CLI would cut), show the problem and preview nothing.
-   3. **Preview:** `.tx/config` with its path and whole text (a new file), or the added lines. Then "Apply this change? yes / no".
+   3. **Preview**, only once the check has passed, in one message with nothing run after it: `.tx/config` with its path and whole text (a new file), or the added lines, then "Apply this change? yes / no".
    4. **On an explicit yes:** write exactly the previewed text with the Write tool (Edit for added sections), then run the config check with `--file .tx/config`. When it reports a problem or the file differs from the preview, say so and show a new preview.
    5. **On anything else:** "`.tx/config` was not written, so the `tx` CLI stays unconfigured."
 4. **Linked `.tx/config`:** follow "Step G" in `references/project-linked.md`, then go on with point 5.

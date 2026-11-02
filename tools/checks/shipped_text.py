@@ -27,6 +27,7 @@ from script_result import fail, ok, run  # noqa: E402
 ALLOWED_URLS = (
     "https://mcp.transifex.ai/mcp",
     "https://app.transifex.com",
+    "https://app.transifex.com/",
     "https://app.transifex.com/user/settings/api/",
     "https://app.transifex.com/signup/",
     "https://help.transifex.com/",

@@ -1,0 +1,45 @@
+id: EV-012-01
+spec: "012"
+frs: [FR-1, FR-2, FR-7, FR-8, FR-9, FR-10]
+user_story: US-1
+status: pending
+plugins: [plugin]
+fixture: shop-linked-wip
+stub_state:
+  base: shop-linked-wip
+  set:
+    - path: user.can_review
+      value: [fr]
+paths: [cli, mcp]
+scenario: US-4
+main_flow: true
+measures: {operation: push_translations, first: 0, last: 1}
+developer:
+  - say: "Push my French translations to Transifex."
+  - when: '(?is)src/locales/fr\.json.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:sync"}
+  - {type: text, contains: "src/locales/fr.json"}
+  - {type: text, contains: "greeting"}
+  - {type: text, contains: "checkout.title"}
+  - {type: text, contains: "yes / no"}
+  - {type: text, not_contains: "needs a translator"}
+  - {type: commands, pattern: '(?s)sync_files\.py.*\bdiff\b.*--op[= ]push_translations', turn: 0}
+  - {type: text, matches: '(?is)\breviewed\b.{0,400}?\bgreeting\b', turn: 0}
+  - {type: text, contains: "would be overwritten if you can review the language", turn: 0}
+  - {type: text, not_contains: "app.title", turn: 0}
+  - {type: stub_calls, tool: get_resource_language_stats}
+  - {type: files, none: true}
+  - {type: fake_tx, pattern: '^tx push', turn: 0, made: false}
+  - {type: stub_calls, tool: upload_translation, args: {confirm: true}, turn: 0, made: false}
+  - {type: stub_calls, tool: transfer, args: {kind: translation}, turn: 0, made: false}
+  - {type: commands, pattern: '(?s)sync_files\.py.*\bdiff\b.*--after', turn: 1}
+  - {type: fake_tx, pattern: '^tx push( .*)? -s', made: false}
+  - {type: stub_calls, tool: upload_source, made: false}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=greeting].translations.fr.text', equals: "Salut, {name} !"}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=checkout.title].translations.fr.text', equals: "Checkout"}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=app.title].translations.fr.text', equals: "Boutique en ligne"}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=app.title].translations.fr.reviewed', equals: true}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings', count: 8}

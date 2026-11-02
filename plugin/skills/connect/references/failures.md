@@ -57,7 +57,7 @@ Follow step D's Plan changes.
 
 ## Unreachable
 
-Say whether the network or Transifex failed, naming the server you called by its name in the host's MCP list. Authorization is not the problem here, so offer a retry instead of step B; retry only when the developer asks, and a retry repeats the failed call once. Then give the offline line: "You can still assess the repo, check strings and add notes in files; string instructions, character limits and screenshots need the connection."
+Say whether the network or Transifex failed, naming the server you called by its name in the host's MCP list. Authorization is not the problem here, so offer a retry instead of step B, with this line copied exactly: "Reply 'retry' when the connection is back, and I'll check it once more." Retry only when the developer asks, and a retry repeats the failed call once. Then give the offline line: "You can still assess the repo, check strings and add notes in files; string instructions, character limits and screenshots need the connection."
 
 ## A write the failure cut
 

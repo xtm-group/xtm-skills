@@ -147,7 +147,12 @@ def push_translation_file(
     now = str(opts["now"])
     by_key = {s["key"]: s for s in resource.get("strings") or []}
     # No skipped count: the API reports none for translations. A changed value on
-    # a reviewed translation is left as it is, as the API leaves it.
+    # a reviewed translation is left as it is, as the API leaves it, unless the
+    # pusher passes Transifex's review check for the language (`reviewer`): then
+    # it loses its review. The stub state's `user.can_review` lists the languages
+    # where the user does, through any role that passes it: organization admin,
+    # project maintainer, team manager or a reviewer of that language. The limit
+    # on replacing text other users edited is not modelled.
     counts = {"created": 0, "updated": 0}
     for key, value, _ in pairs:
         entry = by_key.get(key)
@@ -163,8 +168,10 @@ def push_translation_file(
                 "updated": now,
             }
             counts["created"] += 1
-        elif current["text"] != value and not current.get("reviewed"):
-            current.update(text=value, updated=now)
+        elif current["text"] != value and (
+            opts.get("reviewer") or not current.get("reviewed")
+        ):
+            current.update(text=value, reviewed=False, proofread=False, updated=now)
             counts["updated"] += 1
     if counts["created"] or counts["updated"]:
         resource["updated"] = now
@@ -258,6 +265,7 @@ def push_translations(
 ) -> Dict[str, Any]:
     out = _result()
     named = list(opts.get("languages") or [])
+    reviews = (state.get("user") or {}).get("can_review") or []
     for res in txconfig.select(cfg, opts.get("resources") or []):
         project = _project(state, res)
         resource = None if project is None else _find_resource(project, res.slug)
@@ -274,7 +282,9 @@ def push_translations(
                     continue
                 languages.append(code)
             data = (Path(repo) / rel).read_bytes()
-            done = push_translation_file(resource, code, data, opts)
+            done = push_translation_file(
+                resource, code, data, {**opts, "reviewer": code in reviews}
+            )
             if done["counts"] is None:
                 _failed(out, f"{res.label} [{code}] - parse error in {rel}", opts)
                 continue
