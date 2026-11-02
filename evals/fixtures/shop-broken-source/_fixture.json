@@ -1,0 +1,34 @@
+{
+  "base": "shop-broken-locales",
+  "note": [
+    "shop-broken-locales with its broken plural moved into the source file, so every finding has a mechanical fix.",
+    "Broken plural: src/locales/en.json:6 cart.items has the category othr where other is meant.",
+    "Broken placeholder: src/locales/de.json:5 greeting uses {nmae} where the source has {name}.",
+    "src/locales/fr.json is valid: cart.items has one, many and other.",
+    "No .tx/config and no GitApp config, so no project link. Stub shop-broken-locales."
+  ],
+  "facts": [
+    {
+      "id": "en-cart-items",
+      "kind": "literal_at",
+      "file": "src/locales/en.json",
+      "line": 6,
+      "text": "{count, plural, one {# item} othr {# items}}"
+    },
+    {
+      "id": "de-greeting",
+      "kind": "literal_at",
+      "file": "src/locales/de.json",
+      "line": 5,
+      "text": "Hallo, {nmae}!"
+    },
+    {
+      "id": "no-setup-config",
+      "kind": "no_files",
+      "globs": [
+        ".tx/config",
+        "transifex.yml"
+      ]
+    }
+  ]
+}

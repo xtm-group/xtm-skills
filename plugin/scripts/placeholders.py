@@ -7,17 +7,21 @@ names, never values). Syntaxes: `icu`, `i18next`, `vue`, `rails`, `printf`,
 `java`, `python-brace`, `generic`. For `icu` the tokens are `icu_parser`'s
 arguments, none when the message does not parse. A `%` that is no valid printf
 token is text in `generic` and an error only in `printf` and `java`.
+A `Cache` keeps each text's ICU parse and tokens, so the checks of one file
+parse each text once; in XLIFF it blanks the inline elements before the ICU
+parse (`mask_xliff_inline`), since they are markup.
 Standard library only; no network access.
 """
 
 from __future__ import annotations
 
 import bisect
+import operator
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Counter as CounterType
-from typing import List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 import icu_parser
 from icu_parser import is_index
@@ -115,17 +119,25 @@ def syntax_for_framework(framework: Optional[str]) -> str:
     }.get(framework or "", "generic")
 
 
-def extract(text: str, syntax: str = "generic") -> Tokens:
+_SPAN = operator.attrgetter("start", "end")  # text order
+
+
+def extract(
+    text: str, syntax: str = "generic", message: Optional[icu_parser.Message] = None
+) -> Tokens:
+    """The tokens of `text`; for `icu`, `message` is its parse when the caller has one."""
     if syntax not in SYNTAXES:
         raise ValueError("unknown token syntax: " + syntax)
     result = Tokens()
     if syntax == "icu":
-        _icu_tokens(text, result)
+        if message is None:
+            message = icu_parser.parse(text)
+        _icu_tokens(text, result, message)
     else:
         _scan(text, syntax, result)
     _markup(text, result, syntax == "icu")
-    result.tokens.sort(key=lambda t: (t.start, t.end))
-    result.errors.sort(key=lambda e: (e.start, e.end))
+    result.tokens.sort(key=_SPAN)
+    result.errors.sort(key=_SPAN)
     return result
 
 
@@ -377,14 +389,18 @@ def _printf(
     return i + 1
 
 
-def _icu_tokens(text: str, result: Tokens) -> None:
-    message = icu_parser.parse(text)
+def _icu_tokens(text: str, result: Tokens, message: icu_parser.Message) -> None:
     if message.errors:
         return
+    tokens = result.tokens
     for arg in icu_parser.arguments(message):
         # a typed argument's token covers its head only (`{count`)
-        end = text.find(",", arg.start) if arg.type else arg.end
-        _name_token(result, arg.name, text, arg.start, end)
+        start, name = arg.start, arg.name
+        end = text.find(",", start) if arg.type else arg.end
+        if is_index(name):
+            _positional(result, int(name), "", text, start, end)
+        else:  # `_variable`, inline: a long message holds many
+            tokens.append(Token(VARIABLE, name, text[start:end], start, end))
 
 
 # the lookahead stops a long name being retried at every shorter length (an unclosed `<aaa…` stays linear);
@@ -460,6 +476,8 @@ def _is_text(key: str, icu: bool) -> bool:
 
 
 def _markup(text: str, result: Tokens, icu: bool) -> None:
+    if "<" not in text:
+        return
     stack: List[Tuple[str, Token]] = []  # (comparison name, token)
     opened: CounterType[str] = Counter()
     dropped: Set[int] = set()  # ids of unclosed words that are text
@@ -552,3 +570,73 @@ def _close(
     for name, _ in stack[depth:]:
         opened[name] -= 1
     del stack[depth:]
+
+
+# --- XLIFF inline elements and the cache ----------------------------------------
+
+# XLIFF 1.2 and 2.0 inline elements: a start, end or empty tag of one (an
+# attribute value may hold braces, as Angular's `equiv-text="{{ name }}"`)
+_XLIFF_TAG = re.compile(
+    r"<(/?)(x|g|ph|bx|ex|bpt|ept|it|mrk|pc|sc|ec|sm|em)(?![\w:.-])"
+    r"(?:[^<>\"']|\"[^\"]*\"|'[^']*')*?(/?)>"
+)
+# 1.2 elements whose content is native code, not text
+_NATIVE_CODE = ("ph", "bpt", "ept", "it")
+
+
+def mask_xliff_inline(text: str) -> str:
+    """`text` with each XLIFF inline element's tags, and the native code inside a
+    1.2 `ph`, `bpt`, `ept` or `it`, as spaces: same length, so offsets hold.
+    What `g`, `mrk` and `pc` hold stays: it is text."""
+    if "<" not in text:
+        return text
+    spans: List[Tuple[int, int]] = []
+    at = 0
+    while True:
+        tag = _XLIFF_TAG.search(text, at)
+        if tag is None:
+            break
+        end = tag.end()
+        name = tag.group(2)
+        if name in _NATIVE_CODE and not tag.group(1) and not tag.group(3):
+            close = re.compile(r"</" + name + r"\s*>").search(text, end)
+            if close is not None:
+                end = close.end()
+        spans.append((tag.start(), end))
+        at = end
+    if not spans:
+        return text
+    kept: List[str] = []
+    position = 0
+    for start, end in spans:
+        kept.append(text[position:start])
+        kept.append(" " * (end - start))
+        position = end
+    kept.append(text[position:])
+    return "".join(kept)
+
+
+class Cache:
+    """Each text's ICU parse and its tokens per syntax, computed once while the
+    cache lives: the checks of one file share one, and a source file's serves
+    its translations. With `xliff`, the ICU parse reads the text with its XLIFF
+    inline elements masked; the tokens still name them as markup."""
+
+    def __init__(self, xliff: bool = False) -> None:
+        self.xliff = xliff
+        self._messages: Dict[str, icu_parser.Message] = {}
+        self._tokens: Dict[Tuple[str, str], Tokens] = {}
+
+    def message(self, text: str) -> icu_parser.Message:
+        found = self._messages.get(text)
+        if found is None:
+            read = mask_xliff_inline(text) if self.xliff else text
+            found = self._messages[text] = icu_parser.parse(read)
+        return found
+
+    def tokens(self, text: str, syntax: str) -> Tokens:
+        found = self._tokens.get((text, syntax))
+        if found is None:
+            message = self.message(text) if syntax == "icu" else None
+            found = self._tokens[(text, syntax)] = extract(text, syntax, message)
+        return found

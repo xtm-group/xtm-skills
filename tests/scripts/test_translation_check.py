@@ -7,13 +7,16 @@ import time
 from typing import Dict, List, Tuple
 
 import android_parser
+import icu_parser
 import json_parser
+import plural_check
 import po_parser
 import pytest
 import translation_check
 import xliff_parser
 import yaml_parser
 from locale_entries import Entry, Finding
+from placeholders import Cache
 from translation_check import NotCompared, Result, check
 
 
@@ -697,21 +700,43 @@ def test_the_shared_helpers_replace_the_per_check_ones() -> None:
         assert not hasattr(translation_check, gone)
 
 
-def test_each_value_is_tokenized_and_parsed_once() -> None:
-    translation_check._extract.cache_clear()
-    translation_check._parse.cache_clear()
-    source = js({"a": "{n, plural, one {# x {u}} other {# xs {u}}}"})
+def _parses(monkeypatch: pytest.MonkeyPatch) -> List[str]:
+    """Record the text of every ICU parse from now on."""
+    seen: List[str] = []
+    real = icu_parser.parse
+
+    def parse(text: str) -> icu_parser.Message:
+        seen.append(text)
+        return real(text)
+
+    monkeypatch.setattr(icu_parser, "parse", parse)
+    return seen
+
+
+def test_each_value_is_tokenized_and_parsed_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = _parses(monkeypatch)
+    source_text = "{n, plural, one {# x {u}} other {# xs {u}}}"
+    text = "{n, plural, one {# y {u}} other {# ys {u}}}"
+    source = js({"a": source_text})
+    source_cache = Cache()
     for name in ("de.json", "fr.json", "es.json"):
+        cache = Cache()
+        entries = js({"a": text})
+        plural_check.check(entries, name, "de", icu=True, parse=cache.message)
         check(
-            js({"a": "{n, plural, one {# y {u}} other {# ys {u}}}"}),
+            entries,
             name,
             role="translation",
             source=source,
             syntax="icu",
             language="de",
+            cache=cache,
+            source_cache=source_cache,
         )
-    assert translation_check._extract.cache_info().misses == 2
-    assert translation_check._parse.cache_info().misses == 2
+    # the source text once for its three translations, each translation once
+    assert seen == [text, source_text, text, text]
 
 
 def test_many_distinct_icu_plurals_check_quickly() -> None:
@@ -846,20 +871,13 @@ def test_a_translation_with_no_plural_at_that_path_falls_back_on_the_union() -> 
     assert compare({"k": translation}, {"k": GENDER_PLURAL}, "icu").findings == []
 
 
-def test_the_caches_are_bounded_and_long_values_are_not_cached() -> None:
-    for cached in (translation_check._extract, translation_check._parse):
-        assert cached.cache_info().maxsize == 4096
-    translation_check._extract.cache_clear()
-    translation_check._parse.cache_clear()
-    translation_check._text_parts.cache_clear()
+def test_a_long_value_is_parsed_once_per_check_and_not_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = _parses(monkeypatch)
     long_text = "{n, plural, one {# x} other {# xs}} " * 200
-    assert len(long_text) > 4096
-    source = [Entry("k", long_text, line=1)]
-    check(source, "f", role="translation", source=source, syntax="icu")
-    assert translation_check._extract.cache_info().currsize == 0
-    assert translation_check._parse.cache_info().currsize == 0
-    assert translation_check._text_parts.cache_info().maxsize == 4096
-    assert translation_check._text_parts.cache_info().currsize == 0
-    short = [Entry("k", "Hello {n}", line=1)]
-    check(short, "f", role="translation", source=short, syntax="icu")
-    assert translation_check._extract.cache_info().currsize == 1
+    entries = [Entry("k", long_text, line=1)]
+    for _ in range(2):
+        check(entries, "f", role="translation", source=entries, syntax="icu")
+    # with no cache passed, each check has its own: nothing outlives it
+    assert len(seen) == 2

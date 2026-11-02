@@ -7,7 +7,8 @@ attribute values. In a plural any form may drop a token the source's forms
 hold, but `other` must keep the source `other`'s and no form may add one no
 source form holds; `#` counts as the plural argument. Untranslated entries and
 values with an ICU syntax error are not compared, and a missing source is
-listed as not compared, never as a finding.
+listed as not compared, never as a finding. Each text is parsed and tokenized
+once per `placeholders.Cache`.
 Standard library only; no network access.
 """
 
@@ -16,7 +17,6 @@ from __future__ import annotations
 import bisect
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
 from typing import (
     Callable,
     Dict,
@@ -35,9 +35,8 @@ from placeholders import (
     MARKUP,
     PLACEHOLDER,
     VARIABLE,
+    Cache,
     Token,
-    Tokens,
-    extract,
     po_syntax,
 )
 
@@ -58,8 +57,6 @@ MARKUP_DIFFERS = "markup-differs"
 BILINGUAL = ("PO", "XLIFF")
 
 _EXCERPT = 80
-_CACHE = 4096  # entries each cache holds
-_CACHED_CHARS = 4096  # a longer value is read again each time, not kept
 
 _OUTSIDE = "outside"
 _HEAD = "head"
@@ -116,26 +113,6 @@ class _Side:
         return not self.plural or any(p.other for p in self.parts)
 
 
-@lru_cache(maxsize=_CACHE)
-def _extract(text: str, syntax: str) -> Tokens:
-    return extract(text, syntax)
-
-
-@lru_cache(maxsize=_CACHE)
-def _parse(text: str) -> icu_parser.Message:
-    return icu_parser.parse(text)
-
-
-def _tokens_of(text: str, syntax: str) -> Tokens:
-    return (
-        _extract(text, syntax) if len(text) <= _CACHED_CHARS else extract(text, syntax)
-    )
-
-
-def _parsed(text: str) -> icu_parser.Message:
-    return _parse(text) if len(text) <= _CACHED_CHARS else icu_parser.parse(text)
-
-
 def check(
     entries: Sequence[Entry],
     file: str,
@@ -146,6 +123,8 @@ def check(
     i18next: bool = False,
     language: Optional[str] = None,
     fmt: str = "",
+    cache: Optional[Cache] = None,
+    source_cache: Optional[Cache] = None,
 ) -> Result:
     """Check the entries of one file of `role` `source`, `translation` or `unknown`.
 
@@ -153,7 +132,13 @@ def check(
     `syntax` the token syntax (a PO entry's flags override it), `fmt` `PO` or
     `XLIFF` for a bilingual file, `i18next` turns on suffix plural groups, and
     `language` tells an unknown file with a language from one without.
+    `cache` holds the parses of this file's texts and `source_cache` those of
+    the source's, so a caller can share them with its other checks and files.
     """
+    if cache is None:
+        cache = Cache(xliff=fmt == "XLIFF")
+    if source_cache is None:
+        source_cache = cache
     result = Result()
     bilingual = fmt in BILINGUAL
     translation = role == TRANSLATION
@@ -181,13 +166,14 @@ def check(
     for entry in entries:
         entry_syntax = po_syntax(entry.flags) if fmt == "PO" else syntax
         result.findings.extend(
-            _well_formed(file, entry, entry_syntax, bilingual, translation)
+            _well_formed(cache, file, entry, entry_syntax, bilingual, translation)
         )
         if not translation:
             continue
         if bilingual:
             if not entry.untranslated:
-                result.findings.extend(_compare_own_source(file, entry, entry_syntax))
+                found = _compare_own_source(cache, file, entry, entry_syntax)
+                result.findings.extend(found)
         elif source is not None:
             group = member_of.get(entry.key) if i18next and not entry.plurals else None
             if group is not None and group in source_groups:
@@ -196,8 +182,8 @@ def check(
                 done.add(group)
                 name = f"{group[0]}_ordinal" if group[1] else group[0]
                 members = translation_groups[group]
-                src = _group_side(source_groups[group], syntax)
-                tr = _group_side(members, syntax)
+                src = _group_side(source_cache, source_groups[group], syntax)
+                tr = _group_side(cache, members, syntax)
                 result.findings.extend(
                     _compare(file, name, members[0][1].line, src, tr)
                 )
@@ -209,8 +195,8 @@ def check(
                 continue
             if entry.untranslated:
                 continue
-            src = _entry_side(counterpart, syntax)
-            tr = _entry_side(entry, syntax)
+            src = _entry_side(source_cache, counterpart, syntax)
+            tr = _entry_side(cache, entry, syntax)
             result.findings.extend(_compare(file, entry.key, entry.line, src, tr))
     return result
 
@@ -222,21 +208,32 @@ def _texts(entry: Entry) -> Iterator[str]:
 
 
 def _well_formed(
-    file: str, entry: Entry, syntax: str, bilingual: bool, translation: bool
+    cache: Cache,
+    file: str,
+    entry: Entry,
+    syntax: str,
+    bilingual: bool,
+    translation: bool,
 ) -> List[Finding]:
     found: List[Finding] = []
     if bilingual:
         for text in (entry.source, entry.source_plural):
             if text:
-                found.extend(_text_findings(file, entry, text, syntax, translation))
+                found.extend(
+                    _text_findings(cache, file, entry, text, syntax, translation)
+                )
     for text in _texts(entry):
-        found.extend(_text_findings(file, entry, text, syntax, False))
+        found.extend(_text_findings(cache, file, entry, text, syntax, False))
     return found
 
 
 def _text_findings(
-    file: str, entry: Entry, text: str, syntax: str, in_source: bool
+    cache: Cache, file: str, entry: Entry, text: str, syntax: str, in_source: bool
 ) -> List[Finding]:
+    errors = cache.tokens(text, syntax).errors
+    icu_errors = cache.message(text).errors if syntax == "icu" else []
+    if not errors and not icu_errors:
+        return []
     found: List[Tuple[int, Finding]] = []
 
     def add(offset: int, type_: str, rule: str, detail: str, excerpt: str) -> None:
@@ -252,17 +249,16 @@ def _text_findings(
         )
         found.append((offset, finding))
 
-    for err in _tokens_of(text, syntax).errors:
+    for err in errors:
         add(err.start, err.type, err.rule, err.detail, text[err.start : err.end])
-    if syntax == "icu":
-        for ierr in _parsed(text).errors:
-            add(
-                ierr.offset,
-                ierr.type,
-                ierr.rule,
-                ierr.message,
-                text[ierr.offset : ierr.offset + _EXCERPT],
-            )
+    for ierr in icu_errors:
+        add(
+            ierr.offset,
+            ierr.type,
+            ierr.rule,
+            ierr.message,
+            text[ierr.offset : ierr.offset + _EXCERPT],
+        )
     found.sort(key=lambda pair: pair[0])
     return [finding for _, finding in found]
 
@@ -295,19 +291,23 @@ def _pounds(nodes: Sequence[icu_parser.Node], name: str) -> Iterator[Token]:
                     yield token
 
 
-@lru_cache(maxsize=_CACHE)
-def _text_parts(text: str, syntax: str) -> _Side:
-    """The parts of one string value; the result is shared by every caller: do not change it."""
-    tokens = _tokens_of(text, syntax).tokens
+def _text_parts(cache: Cache, text: str, syntax: str) -> _Side:
+    """The parts of one string value."""
+    tokens = cache.tokens(text, syntax).tokens
     whole = _Side([_Part(tokens, _OUTSIDE, text=text)])
     if syntax != "icu":
         return whole
-    message = _parsed(text)
+    message = cache.message(text)
     if message.errors:
         whole.broken = True
         return whole
-    select = any(a.type == "select" for a in icu_parser.arguments(message))
+    # an argument's type is written in the text: no word, no walk of a long message
+    select = "select" in text and any(
+        a.type == "select" for a in icu_parser.arguments(message)
+    )
     whole.select = select
+    if "plural" not in text and "selectordinal" not in text:
+        return whole
     plurals = list(_outer_plurals(message.nodes))
     if not plurals:
         return whole
@@ -343,13 +343,7 @@ def _text_parts(text: str, syntax: str) -> _Side:
     return _Side(parts, select=select)
 
 
-def _parts_of(text: str, syntax: str) -> _Side:
-    if len(text) <= _CACHED_CHARS:
-        return _text_parts(text, syntax)
-    return _text_parts.__wrapped__(text, syntax)
-
-
-def _entry_side(entry: Entry, syntax: str) -> _Side:
+def _entry_side(cache: Cache, entry: Entry, syntax: str) -> _Side:
     side = _Side()
     if entry.plurals:
         last = list(entry.plurals)[-1]
@@ -358,21 +352,23 @@ def _entry_side(entry: Entry, syntax: str) -> _Side:
                 continue
             # a named form is `other` by name; a numbered PO form as the last
             other = form == last if icu_parser.is_index(form) else form == "other"
-            tokens = _tokens_of(text, syntax).tokens
+            tokens = cache.tokens(text, syntax).tokens
             side.parts.append(_Part(tokens, _FORM, other, form, text))
     elif entry.text:
-        inner = _parts_of(entry.text, syntax)
+        inner = _text_parts(cache, entry.text, syntax)
         side.parts.extend(inner.parts)
         side.broken = inner.broken
         side.select = inner.select
     return side
 
 
-def _group_side(members: Sequence[Tuple[str, Entry]], syntax: str) -> _Side:
+def _group_side(
+    cache: Cache, members: Sequence[Tuple[str, Entry]], syntax: str
+) -> _Side:
     side = _Side()
     for category, entry in members:
         if entry.text and not entry.untranslated:
-            tokens = _tokens_of(entry.text, syntax).tokens
+            tokens = cache.tokens(entry.text, syntax).tokens
             side.parts.append(
                 _Part(
                     tokens, _FORM, category == "other", category, entry.text, entry.line
@@ -381,28 +377,33 @@ def _group_side(members: Sequence[Tuple[str, Entry]], syntax: str) -> _Side:
     return side
 
 
-def _source_side(entry: Entry, syntax: str) -> _Side:
+def _source_side(cache: Cache, entry: Entry, syntax: str) -> _Side:
     text = entry.source or ""
     if entry.plurals:
         plural = entry.source_plural or ""
         return _Side(
             [
-                _Part(_tokens_of(text, syntax).tokens, _FORM, False, "one", text),
-                _Part(_tokens_of(plural, syntax).tokens, _FORM, True, "other", plural),
+                _Part(cache.tokens(text, syntax).tokens, _FORM, False, "one", text),
+                _Part(
+                    cache.tokens(plural, syntax).tokens, _FORM, True, "other", plural
+                ),
             ]
         )
-    return _parts_of(text, syntax)
+    return _text_parts(cache, text, syntax)
 
 
-def _compare_own_source(file: str, entry: Entry, syntax: str) -> List[Finding]:
-    tr = _entry_side(entry, syntax)
+def _compare_own_source(
+    cache: Cache, file: str, entry: Entry, syntax: str
+) -> List[Finding]:
+    tr = _entry_side(cache, entry, syntax)
     if not tr.parts:
         return []
-    return _compare(file, entry.key, entry.line, _source_side(entry, syntax), tr)
+    src = _source_side(cache, entry, syntax)
+    return _compare(file, entry.key, entry.line, src, tr)
 
 
 def _compare(file: str, key: str, line: int, src: _Side, tr: _Side) -> List[Finding]:
-    if not tr.parts or tr.broken or src.broken:
+    if not tr.parts or tr.broken or src.broken or _same(src, tr):
         return []
     src, tr = _implicit(src, tr), _implicit(tr, src)
     found: List[Finding] = []
@@ -411,6 +412,33 @@ def _compare(file: str, key: str, line: int, src: _Side, tr: _Side) -> List[Find
         if finding is not None:
             found.append(finding)
     return found
+
+
+def _token_key(token: Token) -> Tuple[object, ...]:
+    """What any comparison reads of a token."""
+    return (
+        token.kind,
+        token.name,
+        token.index,
+        token.conversion,
+        token.attrs,
+        token.closing,
+    )
+
+
+def _same(src: _Side, tr: _Side) -> bool:
+    """The same parts with the same tokens in the same order: no comparison
+    can find a difference, so the common case skips them."""
+    if len(src.parts) != len(tr.parts):
+        return False
+    for a, b in zip(src.parts, tr.parts):
+        if (a.kind, a.other, a.form, a.path) != (b.kind, b.other, b.form, b.path):
+            return False
+        if len(a.tokens) != len(b.tokens):
+            return False
+        if list(map(_token_key, a.tokens)) != list(map(_token_key, b.tokens)):
+            return False
+    return True
 
 
 def _implicit(side: _Side, other: _Side) -> _Side:
@@ -496,10 +524,12 @@ def _diff(
         )
         if tr.can_miss:
             delta.missing = sorted(_missing(src, tr, kind, keyfn), key=str)
-    extra_labels = _labels(target_all, keyfn, labelfn)
-    missing_labels = _labels(source_all, keyfn, labelfn)
-    delta.extra_text = [extra_labels[k] for k in delta.extra]
-    delta.missing_text = [missing_labels[k] for k in delta.missing]
+    if delta.extra:
+        extra_labels = _labels(target_all, keyfn, labelfn)
+        delta.extra_text = [extra_labels[k] for k in delta.extra]
+    if delta.missing:
+        missing_labels = _labels(source_all, keyfn, labelfn)
+        delta.missing_text = [missing_labels[k] for k in delta.missing]
     return delta
 
 

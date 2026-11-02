@@ -20,6 +20,7 @@ from textfile import (
     _parts_under,
     guard_path,
     read_and_parse,
+    read_for_parse,
     read_text,
 )
 
@@ -825,6 +826,14 @@ def test_read_and_parse_passes_the_declared_kind(tmp_path: Path) -> None:
     data = b'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=ISO-8859-1\\n"\n\xe9\n'
     path = _write(tmp_path, data)
     assert read_and_parse(path, _entries, declared="po")[0].text.endswith("é\n")
+
+
+def test_read_for_parse_gives_the_text_and_its_encoding(tmp_path: Path) -> None:
+    path = _write(tmp_path, b"\xef\xbb\xbfhi\n")
+    assert read_for_parse(path) == ("hi\n", "utf-8-sig")
+    with pytest.raises(ParseError) as caught:
+        read_for_parse(_write(tmp_path, b"\xff\n"))
+    assert caught.value.message == "the file is not valid utf-8"
 
 
 def test_read_and_parse_lets_a_parser_error_through(tmp_path: Path) -> None:

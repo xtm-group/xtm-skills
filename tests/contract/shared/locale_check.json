@@ -1,0 +1,9 @@
+[
+  {"args": ["check", "--repo", "tests/fixtures/locale/repo-ok", "--glob", "src/locales/<lang>.json"], "expect": "ok"},
+  {"args": ["check", "--repo", "tests/fixtures/locale/repo-ok"], "expect": "ok"},
+  {"args": ["check", "--repo", "tests/fixtures/locale/repo-ok", "--parse-only"], "expect": "ok"},
+  {"args": ["check", "--repo", "tests/fixtures/locale/repo-ok", "--files", "src/locales/de.json", "./src/locales/xx.json"], "expect": "ok"},
+  {"args": ["check", "--repo", "tests/fixtures/locale/repo-ok", "--source-language", "xx-nope"], "expect": "error"},
+  {"args": ["check", "--repo", "txfake-missing"], "expect": "error"},
+  {"args": ["check", "--bogus"], "expect": "error"}
+]

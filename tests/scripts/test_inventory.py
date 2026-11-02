@@ -1479,6 +1479,41 @@ def test_with_no_group_argument_root_configs_are_used(tmp_path: Path) -> None:
         "tx.yml",
     ]
     assert result["errors"] == []
+    # every config read, with its setup type; a YAML file that is no GitApp
+    # config is none
+    assert result["configs"] == [
+        {"path": ".tx/config", "type": "file-based"},
+        {"path": "tx.yml", "type": "gitapp"},
+    ]
+
+
+def test_the_configs_are_named_even_with_no_group(tmp_path: Path) -> None:
+    gitapp = (
+        "git:\n  filters:\n    - filter_type: file\n      file_format: KEYVALUEJSON\n"
+        "      source_language: en\n      source_file: web/en.json\n"
+        "      translation_files_expression: 'web/<lang>.json'\n"
+    )
+    _tree(
+        tmp_path,
+        {
+            ".tx/config": "[main]\nhost = https://www.transifex.com\n",
+            "Transifex.YML": gitapp,
+            "other.yml": "a: 1\n",
+        },
+    )
+    result = inventory.collect(
+        tmp_path,
+        tx_configs=[".tx/config"],
+        gitapp_configs=["Transifex.YML", "other.yml", "missing.yml"],
+    )
+    # a file that can't be read or is no GitApp config is an error, not a config
+    assert result["configs"] == [
+        {"path": ".tx/config", "type": "file-based"},
+        {"path": "Transifex.YML", "type": "gitapp"},
+    ]
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert inventory.collect(empty)["configs"] == []
 
 
 def test_with_no_group_argument_files_a_root_config_leaves_out_are_unmatched(
@@ -1925,3 +1960,11 @@ def test_an_unknown_source_language_fails(tmp_path: Path) -> None:
         "error": "unknown source language",
         "code": "unknown-language",
     }
+
+
+@pytest.mark.parametrize(
+    ("name", "known"),
+    [("en", True), ("pt_BR", True), ("pt-br", True), ("xx", False), ("english", False)],
+)
+def test_is_language_follows_the_cli_rules(name: str, known: bool) -> None:
+    assert inventory.is_language(name) is known

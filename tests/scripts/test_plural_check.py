@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import List, Optional, Tuple
 
 import android_parser
+import icu_parser
 import json_parser
 import plural_check
 import po_parser
@@ -494,3 +495,16 @@ def test_icu_in_a_multiline_value_points_at_the_entry_line() -> None:
     parsed = yaml_parser.parse_text(text, yaml_parser.RAILS)
     found = check(parsed, "en.yml", "en", icu=True)
     assert [f.line for f in found] == [parsed[0].line]
+
+
+def test_the_icu_parse_can_be_shared() -> None:
+    seen: List[str] = []
+
+    def parse(text: str) -> icu_parser.Message:
+        seen.append(text)
+        return icu_parser.parse(text)
+
+    value = "{n, plural, one {# a} othr {# b}}"
+    found = check(icu_file(value), "en.json", "en", icu=True, parse=parse)
+    assert seen == [value]
+    assert [f.rule for f in found] == ["plural-category-unknown"]

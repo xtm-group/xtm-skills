@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import List, Tuple
 
+import icu_parser
 import placeholders
 import pytest
 from icu_parser import MAX_NESTING
@@ -634,3 +635,72 @@ def test_only_ascii_digits_make_a_numbered_tag() -> None:
     assert not extract("<٣>x", "generic").errors  # an Arabic-Indic digit
     assert not extract("<12345678901>x", "generic").errors
     assert errors(extract("<0>x", "generic")) == [("html_xml", "markup-malformed")]
+
+
+# --- XLIFF inline elements and the cache --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ('Hi <x id="INTERPOLATION" equiv-text="{{ name }}"/>!', "Hi !"),
+        ('Hi <ph id="0" equiv="INTERPOLATION" disp="{{ name }}"/>!', "Hi !"),
+        ('Hi <ph id="1">{{ name }}</ph>!', "Hi !"),
+        ('<bpt id="1">{</bpt>bold<ept id="1">}</ept>', "bold"),
+        ('<g id="1" ctype="x-{b}">bold {name}</g>', "bold {name}"),
+        (
+            '<mrk mtype="x">{n, plural, one {#} other {#}}</mrk>',
+            "{n, plural, one {#} other {#}}",
+        ),
+        ("<b>{x}</b> <xy/> <exa/>", "<b>{x}</b> <xy/> <exa/>"),
+    ],
+)
+def test_xliff_inline_elements_are_blanked_for_the_icu_parse(
+    text: str, kept: str
+) -> None:
+    masked = placeholders.mask_xliff_inline(text)
+    assert len(masked) == len(text)
+    assert " ".join(masked.split()) == kept
+    assert icu_parser.parse(masked).errors == []
+
+
+def test_extract_takes_the_icu_parse_it_is_given() -> None:
+    text = 'Hi {name} <x id="INTERPOLATION" equiv-text="{{ n }}"/>'
+    # the braces in the attribute break the parse, and with it the arguments
+    assert names(extract(text, "icu"), VARIABLE) == []
+    message = icu_parser.parse(placeholders.mask_xliff_inline(text))
+    given = extract(text, "icu", message)
+    assert names(given, VARIABLE) == ["name"]
+    assert names(given, MARKUP) == ["x"]
+    assert given.errors == []
+
+
+def test_a_cache_parses_and_tokenizes_each_text_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    parsed: List[str] = []
+    real = icu_parser.parse
+
+    def parse(text: str) -> icu_parser.Message:
+        parsed.append(text)
+        return real(text)
+
+    monkeypatch.setattr(icu_parser, "parse", parse)
+    cache = placeholders.Cache()
+    long_text = "{n, plural, one {# x} other {# xs}} " * 200
+    for _ in range(3):
+        for text in ("Hi {name}", long_text):
+            assert cache.message(text) is cache.message(text)
+            assert cache.tokens(text, "icu") is cache.tokens(text, "icu")
+            assert cache.tokens(text, "generic") is cache.tokens(text, "generic")
+    assert parsed == ["Hi {name}", long_text]
+
+
+def test_an_xliff_cache_reads_icu_without_the_inline_elements() -> None:
+    text = 'Hi {name} <x id="INTERPOLATION" equiv-text="{{ n }}"/>'
+    assert placeholders.Cache().message(text).errors
+    cache = placeholders.Cache(xliff=True)
+    assert cache.message(text).errors == []
+    tokens = cache.tokens(text, "icu")
+    assert names(tokens, VARIABLE) == ["name"]
+    assert names(tokens, MARKUP) == ["x"]
