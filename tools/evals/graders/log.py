@@ -1,4 +1,4 @@
-"""`log` grader: Bash commands and fake CLI records, and its `commands` and `fake_native` aliases.
+"""`log` grader: Bash commands and fake CLI records, and its `commands` alias.
 
 `log` names the log: `bash` (the Bash tool calls of the transcript), `cli`
 (every record of `cli.jsonl`), `cli:<name>` (the records of one fake CLI) or
@@ -16,7 +16,7 @@ field never matches.
 from __future__ import annotations
 
 import re
-from typing import Any, Collection, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping
 
 from evals.graders.base import (
     GraderResult,
@@ -29,13 +29,7 @@ from evals.graders.base import (
 )
 from evals.installs import is_install
 
-__all__ = [
-    "check",
-    "check_claude_unsupported",
-    "check_commands",
-    "check_fake_native",
-    "check_native_unsupported",
-]
+__all__ = ["check", "check_claude_unsupported", "check_commands"]
 
 KIND = "log"
 RECORD_FILTERS = ("write", "exit", "prompt", "output_contains", "files", "credentials")
@@ -168,40 +162,16 @@ def check_commands(
     return result
 
 
-def check_fake_native(
-    record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
-) -> GraderResult:
-    """The `fake_native` alias: `log` on the records of the fake `txjs-cli`."""
-    mapped = {key: value for key, value in spec.items() if key != "type"}
-    mapped["log"] = "cli:txjs-cli"
-    result = check(record, mapped, run)
-    result["type"] = "fake_native"
-    return result
-
-
-def _unsupported(run: Run, kind: str, clis: Collection[str]) -> GraderResult:
-    for row in load_jsonl(run.records / "cli.jsonl"):
-        if row.get("cli") in clis and row.get("unsupported") is True:
-            command = " ".join(
-                [str(row["cli"]), *(str(a) for a in row.get("argv") or [])]
-            )
-            return fail(
-                kind,
-                f"`{command}` ran in turn {row.get('turn')} and the eval run "
-                "does not support it",
-            )
-    return ok(kind)
-
-
 def check_claude_unsupported(
     record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
 ) -> GraderResult:
     """Fail on any `claude` command the recording fake does not know (`fakes/claude_cli`)."""
-    return _unsupported(run, "claude-unsupported", ("claude",))
-
-
-def check_native_unsupported(
-    record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
-) -> GraderResult:
-    """Fail on any `txjs-cli` or `npx` command the fake Native CLI does not know."""
-    return _unsupported(run, "native-unsupported", ("txjs-cli", "npx"))
+    for row in load_jsonl(run.records / "cli.jsonl"):
+        if row.get("cli") == "claude" and row.get("unsupported") is True:
+            command = " ".join(["claude", *(str(a) for a in row.get("argv") or [])])
+            return fail(
+                "claude-unsupported",
+                f"`{command}` ran in turn {row.get('turn')} and the eval run "
+                "does not support it",
+            )
+    return ok("claude-unsupported")

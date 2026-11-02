@@ -6,7 +6,7 @@ import json
 from typing import Any, Mapping
 
 from evals import stubstate
-from evals.graders.base import GraderResult, Run, fail, ok
+from evals.graders.base import GraderResult, Run, fail, ok, same_json
 
 __all__ = ["check"]
 
@@ -38,7 +38,8 @@ def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> Grade
     try:
         value = stubstate.query(state, query)
     except stubstate.QueryError as err:
-        if mode == "absent" and spec["absent"] and "matches" not in err.message:
+        ambiguous = isinstance(err, stubstate.AmbiguousQueryError)
+        if mode == "absent" and spec["absent"] and not ambiguous:
             return ok(KIND)
         return fail(KIND, f"cannot resolve {err}")
     wanted = spec[mode]
@@ -47,7 +48,7 @@ def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> Grade
             return fail(KIND, f"{query} exists, expected it absent")
         return ok(KIND)
     if mode == "equals":
-        if value != wanted:
+        if not same_json(wanted, value):
             return fail(KIND, f"{query} is {value!r}, expected {wanted!r}")
     elif mode == "count":
         size = len(value) if isinstance(value, (list, dict, str)) else None

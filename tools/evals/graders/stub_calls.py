@@ -68,9 +68,9 @@ def parse_result_path(path: str) -> List[Segment]:
 
     Field names follow the stub-state query grammar (`stubstate.NAME_RE`), but the
     parser is not shared: the empty path, a leading `[n]` and `[*]` are valid here
-    and not there, and its `[slug=x]` selectors and `[01]` indexes are not valid
-    here. One parser would need a flag for each of those five rules, and each
-    caller would read past the other's.
+    and not there, and its `[field=value]` selectors, `["a.b"]` quoted keys and
+    `[01]` indexes are not valid here. One parser would need a flag for each of
+    those rules, and each caller would read past the other's.
     """
     segments: List[Segment] = []
     position = 0

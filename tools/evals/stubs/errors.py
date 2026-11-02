@@ -4,7 +4,8 @@
 it as the tool's error text. One from `plugin_errors` also carries its error
 object as `body`, which the server logs as it is; the checks below fail with
 plain text. Any other exception a handler raises is masked, as the hosted
-server masks failures it does not choose to show.
+server masks failures it does not choose to show. `Unstubbed` marks a call
+the stub cannot model, so the `unstubbed` grader fails the case.
 
 - `check_connection(state)` fails with the masked text when the state says
   the user is not signed in or the token is not valid: the hosted server does
@@ -24,6 +25,10 @@ class ToolError(Exception):
     def __init__(self, message: str, body: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(message)
         self.body = body
+
+
+class Unstubbed(Exception):
+    """A call the stub cannot model; the server logs it as `unstubbed`."""
 
 
 def masked(name: str) -> str:

@@ -3,13 +3,12 @@
 A fixture folder may hold `_fixture.json`:
 `{"base": "shop-linked", "uncommitted": "_uncommitted", "times": {"*": "...",
 "<path>": "..."}, "note": [...], "facts": [...], "git": {"remotes": {...},
-"remote_head": {...}, "remote_branches": {...}}, "native_strings": [{"key": "...",
-"text": "..."}]}`. Every key is optional.
+"remote_head": {...}, "remote_branches": {...}}}`. Every key is optional.
 `workspace.prepare` calls `copy_tree` before its single commit and
 `after_commit` after it. A base's files, overlay and times come first and the
-fixture's own after them; the `git` and `native_strings` keys are the fixture's own
-only. Neither the manifest nor the overlay folder ever reaches the repo. `git` runs
-one git command for the whole harness. Dev tooling; never shipped.
+fixture's own after them; the `git` key is the fixture's own only. Neither the
+manifest nor the overlay folder ever reaches the repo. `git` runs one git
+command for the whole harness. Dev tooling; never shipped.
 """
 
 from __future__ import annotations
@@ -31,7 +30,6 @@ __all__ = [
     "files",
     "git",
     "manifest",
-    "native_strings",
 ]
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,21 +56,6 @@ def manifest(name: str, root: Optional[Path] = None) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise HarnessError(f"fixture {name}: {MANIFEST} must hold an object")
     return data
-
-
-def native_strings(name: str, root: Optional[Path] = None) -> List[Dict[str, str]]:
-    """The fixture's own `native_strings`, the strings the fake Native CLI finds."""
-    strings = manifest(name, root).get("native_strings", [])
-    if not isinstance(strings, list):
-        raise HarnessError(f"fixture {name}: native_strings must be a list")
-    for index, entry in enumerate(strings):
-        where = f"fixture {name}: native_strings[{index}]"
-        if not isinstance(entry, dict):
-            raise HarnessError(f"{where} must be a {{key, text}} object")
-        for field in ("key", "text"):
-            if not isinstance(entry.get(field), str) or not entry[field]:
-                raise HarnessError(f"{where}.{field} must be a non-empty string")
-    return list(strings)
 
 
 def _chain(name: str, root: Path) -> List[Tuple[str, Dict[str, Any]]]:

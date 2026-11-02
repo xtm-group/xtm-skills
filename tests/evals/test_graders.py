@@ -311,6 +311,12 @@ def test_stub_state_each_check() -> None:
     )
 
 
+def test_stub_state_equals_keeps_json_types_apart() -> None:
+    q = "connection.token_valid"
+    _passes("graders-good", {"type": "stub_state", "query": q, "equals": True})
+    _fails("graders-good", {"type": "stub_state", "query": q, "equals": 1}, q)
+
+
 def test_stub_state_unresolvable_path_fails_naming_it() -> None:
     _fails(
         "graders-good",

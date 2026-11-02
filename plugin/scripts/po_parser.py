@@ -135,6 +135,7 @@ class _Reader:
         self.last_str: Optional[_Str] = None
         self._reset_pending()
         self.last_target: Tuple[str, Optional[int]] = ("", None)
+        self.at_start = True  # only translator comments read so far
 
     def _reset_pending(self) -> None:
         """Forget the flags and comments read for the next entry."""
@@ -253,6 +254,7 @@ class _Reader:
                 continue
             if stripped.startswith("#"):
                 if stripped.startswith("#~"):
+                    self.at_start = False
                     self._finish()
                     self._reset_pending()
                     continue
@@ -265,12 +267,19 @@ class _Reader:
                     self.flags = self.flags + names
                 comment = stripped.strip()  # as polib reads comments
                 tokens = comment.split(None, 1)
+                if tokens[0] == "#" or tokens[0].startswith("##"):
+                    text = comment.lstrip("#")
+                    # polib gives the lines that start the file to its header,
+                    # and drops bare lines before an entry's first one with text
+                    if not self.at_start and (text or self.tcomments):
+                        self.tcomments.append(text[1:] if text[:1] == " " else text)
+                    continue
+                if len(tokens) > 1:  # polib skips a bare `#.`, `#,` or `#:`
+                    self.at_start = False
                 if tokens[0] == "#." and len(tokens) > 1:
                     self.comments.append(comment[3:])
-                elif tokens[0] == "#" or tokens[0].startswith("##"):
-                    text = comment.lstrip("#")
-                    self.tcomments.append(text[1:] if text[:1] == " " else text)
                 continue
+            self.at_start = False
             if stripped.startswith('"'):
                 self._continue(stripped, index, indent)
                 continue
@@ -355,7 +364,7 @@ def parse_catalog(text: str) -> Tuple[List[Entry], Dict[str, str]]:
             text_value = entry.msgstr.text
         first = entry.ctxt if entry.ctxt is not None else entry.msgid
         note = None
-        if entry.comments or any(entry.tcomments):  # a bare `#` adds ""
+        if entry.comments or entry.tcomments:
             # Transifex's note: the `#.` lines, a newline, the translator lines.
             note = "\n".join(entry.comments) + "\n" + "\n".join(entry.tcomments)
         found.append(

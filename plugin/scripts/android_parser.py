@@ -174,9 +174,9 @@ def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
     with no text is skipped (a plural with only some empty items is an error).
     A `string` and a `plurals` sharing a name and product: the second one gets
     its tag added to its context. The note is the last comment before the
-    element that no earlier string has taken (an empty string leaves it to the
-    next one; a `translatable="false"` string takes it and is then dropped), as
-    Transifex reads it.
+    element that no earlier string has taken (a string, array or plural with no
+    text leaves it to the next one; a `translatable="false"` one takes it and is
+    then dropped), as Transifex reads it.
     """
     items: List[_Item] = []
     tags: Dict[Tuple[str, str], List[str]] = {}  # (name, product) -> element tags
@@ -195,19 +195,22 @@ def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
         texts = {
             id(item): document.inner(item).strip() for item in element.find_all("item")
         }
+        fixed = element.attrs.get("translatable") == "false"
+        blank = [text == "" for text in texts.values()]
         if element.tag == "string":
-            if not document.inner(element).strip():
-                continue
-        elif element.tag == "plurals":
-            blank = [text == "" for text in texts.values()]
-            if all(blank):
-                continue
-            if any(blank):
+            empty = not document.inner(element).strip()
+        else:
+            empty = all(blank)
+            if element.tag == "plurals" and any(blank) and not empty:
                 raise ParseError(
                     f"an item of the plural {name!r} has no text",
                     element.line,
                     element.col,
                 )
+        if empty:
+            if fixed and element.comment is not None:
+                taken = element.comment[0]  # Transifex drops it
+            continue
         # the arrays live under their own names (`name[0]`): they never collide
         slot = (name + "[]" if element.tag == "string-array" else name, product)
         used = tags.setdefault(slot, [])
@@ -224,7 +227,7 @@ def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
         if element.comment is not None and element.comment[0] > taken:
             taken = element.comment[0]
             note = element.comment[1] or None
-        if element.attrs.get("translatable") == "false" and not source:
+        if fixed and not source:
             continue
         key = f"{context}\x04{name}" if context else name
         owner = context or None

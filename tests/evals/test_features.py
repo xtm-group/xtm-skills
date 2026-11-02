@@ -1,10 +1,10 @@
-"""Tests for the harness features that later specs use, on files and recordings."""
+"""Tests for the harness features the eval cases use, on files and recordings."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List
 
 import pytest
 from evals.graders import Run
@@ -14,112 +14,6 @@ from test_writes import _find
 from evals import graders, writes
 
 Spec = Dict[str, Any]
-
-# file_content
-
-DOC = {
-    "title": "Hi",
-    "signup.title": "Sign up",
-    "items": [{"id": 1, "on": True}],
-    "order": {"b": 1, "a": 2},
-    "dups": [{"k": 1}, {"k": 1}],
-    "poem": "a\nb",
-}
-
-
-def _file_content(
-    tmp_path: Path, spec: Spec, content: Union[str, bytes, None] = None
-) -> Dict[str, Any]:
-    repo = tmp_path / "repo"
-    repo.mkdir(exist_ok=True)
-    data = json.dumps(DOC) if content is None else content
-    if isinstance(data, str):
-        data = data.encode("utf-8")
-    (repo / "data.json").write_bytes(data)
-    run = Run(run_dir=tmp_path, records=tmp_path, repo=repo)
-    return dict(
-        graders.grade({}, {"type": "file_content", "path": "data.json", **spec}, run)
-    )
-
-
-def _json(**check: Any) -> Spec:
-    return {"json": [check]}
-
-
-JSON_CHECKS: List[Tuple[Spec, str]] = [
-    (_json(query="title", equals="Hi"), ""),
-    (_json(query="title", equals="Bye"), "title is 'Hi'"),
-    (_json(query="items[0].on", equals=True), ""),
-    (_json(query="items[0].on", equals=1), "items[0].on is True"),
-    (_json(query="items[0].id", equals=True), "items[0].id is 1"),
-    (_json(query="items", equals=[{"id": True, "on": True}]), "items is"),
-    (_json(query="", equals=DOC), ""),
-    (_json(query='["signup.title"]', equals="Sign up"), ""),
-    (_json(query="nope", absent=True), ""),
-    (_json(query="matches", absent=True), ""),
-    (_json(query="nope.deeper", absent=True), ""),
-    (_json(query="items[3]", absent=True), ""),
-    (_json(query="title", absent=True), "title exists"),
-    (_json(query="dups[k=1]", absent=True), "dups[k=1]"),
-    (_json(query="title", matches="i$"), ""),
-    (_json(query="title", matches="hi"), "title does not match hi"),
-    (_json(query="title", matches="(?i)hi"), ""),
-    (_json(query="poem", matches="a.b"), "poem does not match"),
-    (_json(query="poem", matches="(?s)a.b"), ""),
-    (_json(query="title", not_matches="hi"), ""),
-    (_json(query="title", not_matches="Hi"), "title matches Hi"),
-    (_json(query="items[0].id", matches="1"), "items[0].id is not a string"),
-    (_json(query="items[0].id", not_matches="1"), "items[0].id is not a string"),
-    (_json(query="order", keys=["b", "a"]), ""),
-    (_json(query="order", keys=["a", "b"]), "order has keys ['b', 'a']"),
-    (_json(query="title", keys=[]), "title is not an object"),
-    (_json(query="", keys=list(DOC)), ""),
-    (_json(query="items[7].id", equals=1), "items[7].id"),
-]
-
-
-@pytest.mark.parametrize(
-    ("spec", "words"), JSON_CHECKS, ids=[str(i) for i in range(len(JSON_CHECKS))]
-)
-def test_file_content_json_check(tmp_path: Path, spec: Spec, words: str) -> None:
-    result = _file_content(tmp_path, spec)
-    assert result["ok"] is (words == ""), result["reason"]
-    assert words in result["reason"]
-    assert result["ok"] or "data.json" in result["reason"]
-
-
-def test_file_content_contains_and_not_contains_read_the_raw_text(
-    tmp_path: Path,
-) -> None:
-    text = b"# T\r\n- a\r\n"
-    assert _file_content(tmp_path, {"contains": "T\r\n- a"}, text)["ok"]
-    assert _file_content(tmp_path, {"not_contains": "- b"}, text)["ok"]
-    missing = _file_content(tmp_path, {"contains": "- b"}, text)
-    assert not missing["ok"] and "- b" in missing["reason"]
-    found = _file_content(tmp_path, {"not_contains": "- a"}, text)
-    assert not found["ok"] and "- a" in found["reason"]
-
-
-def test_file_content_json_ignores_a_byte_order_mark(tmp_path: Path) -> None:
-    content = b"\xef\xbb\xbf" + json.dumps(DOC).encode("utf-8")
-    assert _file_content(tmp_path, _json(query="title", equals="Hi"), content)["ok"]
-
-
-def test_file_content_missing_file_fails_naming_the_path(tmp_path: Path) -> None:
-    (tmp_path / "repo").mkdir()
-    run = Run(run_dir=tmp_path, records=tmp_path, repo=tmp_path / "repo")
-    spec = {"type": "file_content", "path": "gone.json", "contains": "x"}
-    result = graders.grade({}, spec, run)
-    assert not result["ok"] and "gone.json" in result["reason"]
-
-
-@pytest.mark.parametrize("content", ["{", b"\xff\xfe{}"])
-def test_file_content_unreadable_json_fails_naming_the_path(
-    tmp_path: Path, content: Union[str, bytes]
-) -> None:
-    result = _file_content(tmp_path, _json(query="", equals={}), content)
-    assert not result["ok"] and "data.json" in result["reason"]
-
 
 # log: the record filter
 
@@ -214,8 +108,19 @@ def test_a_registered_pseudo_tool_name_loads_in_a_stub_calls_grader(
     assert _load(root)["problems"] == []
 
 
-def test_a_pseudo_tool_call_is_not_a_write() -> None:
-    assert _find(stub_rows=[{"name": "transfer", "pseudo": True}]) == []
+@pytest.mark.parametrize(
+    ("kind", "found"),
+    [
+        ("source", ["upload source"]),
+        ("translation", ["upload translation"]),
+        ("download", []),
+    ],
+)
+def test_a_transfer_request_is_a_write_only_when_it_uploads(
+    kind: str, found: List[str]
+) -> None:
+    row = {"name": "transfer", "pseudo": True, "arguments": {"kind": kind}}
+    assert _find(stub_rows=[row]) == found
 
 
 UPLOAD = "http://127.0.0.1:5/transfers/up/1"

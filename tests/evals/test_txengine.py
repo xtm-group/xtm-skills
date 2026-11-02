@@ -195,16 +195,15 @@ def test_translation_push_of_invalid_json_changes_nothing() -> None:
 
 
 @pytest.mark.parametrize("data", [b'{"a": {"b": "c"}}', b"[]", b'{"a": 1}'])
-def test_a_file_that_is_not_a_flat_object_of_strings_changes_nothing(
+def test_a_file_that_is_not_a_flat_object_of_strings_is_unsupported(
     data: bytes,
 ) -> None:
     state = _linked()
     before = copy.deepcopy(state)
-    out = txengine.push_source_file(
-        _project(state), {"resource": "en-json"}, data, _opts()
-    )
-    assert out["counts"] is None
-    assert [error["line"] for error in out["parse_errors"]] == [1]
+    with pytest.raises(kvjson.UnsupportedFormat):
+        txengine.push_source_file(
+            _project(state), {"resource": "en-json"}, data, _opts()
+        )
     assert state == before
 
 

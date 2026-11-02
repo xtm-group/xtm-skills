@@ -165,6 +165,14 @@ UNTOUCHED = ("awaiting_bytes", False)
         ({"limits": {"upload_bytes": 5}}, BODY, "", 413, "too_large", USED_UP),
         ({}, SAME_SIZE, "", 422, "hash_mismatch", USED_UP),
         ({}, BODY[:-1], "", 422, "hash_mismatch", USED_UP),
+        (
+            {"organizations[0].projects[0].resources[0].i18n_format": "PO"},
+            BODY,
+            "",
+            501,
+            "unsupported_format",
+            UNTOUCHED,
+        ),
     ],
     ids=[
         "used",
@@ -178,6 +186,7 @@ UNTOUCHED = ("awaiting_bytes", False)
         "over the upload limit",
         "other SHA-256",
         "other size",
+        "a resource in another format",
     ],
 )
 def test_a_refused_body_prints_the_error_and_applies_nothing(
@@ -304,6 +313,7 @@ def test_a_good_translation_file_is_applied_and_reviewed_text_stays(
     "changes, body, line, message",
     [
         ({}, b'{\n  "a" "x"\n}\n', 2, None),
+        ({}, b'{"a": {"b": "c"}}', 1, None),
         (
             {
                 f"{RESOURCE}.stub_upload": {
@@ -316,7 +326,7 @@ def test_a_good_translation_file_is_applied_and_reviewed_text_stays(
             "Unexpected token",
         ),
     ],
-    ids=["a file that does not parse", "the resource's stub_upload"],
+    ids=["a file that does not parse", "a nested file", "the resource's stub_upload"],
 )
 def test_a_file_that_fails_prints_its_lines_and_applies_nothing(
     start: Any, changes: Dict[str, Any], body: bytes, line: int, message: Any

@@ -1,15 +1,16 @@
 """Transfer route of the stub Transifex server.
 
-Mirrors the hosted Transifex MCP server's routes, `PUT
-/transfers/<kind>/<ticket_id>` for uploads and `GET
+Serves `PUT /transfers/<kind>/<ticket_id>` for uploads and `GET
 /transfers/download/<ticket_id>` for downloads, over the stub state's `tickets`
 and `transfers`, with no upstream. `install(registry)` serves them on the
 stub's local HTTP host and logs each request as the pseudo-tool `transfer`,
 with the URL's kind as its arguments and the answer as its result.
 
-A ticket that is used gets 409 `ticket_used`; one that is missing or
-`expired`, 410 `ticket_expired`; an id that is not a ticket id, or is one of the
-other kind, gets 404 `not_found`. A body over the ticket's `bytes` or the
+A ticket that is used gets 409 `ticket_used`; one that is missing, `expired`
+or of another upload kind, 410 `ticket_expired`; a malformed id, or a URL kind
+the method does not take, 404 `not_found`. An upload to a resource whose
+format is not `KEYVALUEJSON` gets 501 `unsupported_format` and keeps its
+ticket: the stub applies files as the fake `tx` does. A body over the ticket's `bytes` or the
 state's `limits.upload_bytes` gets 413 `too_large` before it is read, and a
 body of another size or SHA-256 gets 422 `hash_mismatch`: both use the ticket
 up and store the transfer as `failed`. With `connection.auth: api_token`, a
@@ -41,7 +42,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Dict, List, Tuple
 
-from evals.fakes import txengine
+from evals.fakes import kvjson, txengine
 from evals.stubs import errors, plugin_errors
 from evals.stubs.registry import Context, Registry
 
@@ -51,6 +52,8 @@ DOWNLOAD_KIND = "download"
 UPLOAD_LIMIT_BYTES = 80_000_000
 DOWNLOAD_LIMIT_BYTES = UPLOAD_LIMIT_BYTES
 TICKET_ID = re.compile(r"[A-Za-z0-9_-]{43}")
+# The one format an upload is applied in, as the fake `tx` applies it.
+APPLIED_FORMAT = "KEYVALUEJSON"
 
 _TICKET_ERRORS = {
     "not_found": (
@@ -67,6 +70,11 @@ _TICKET_ERRORS = {
         410,
         "This transfer URL has expired.",
         "Call the tool again for a new URL.",
+    ),
+    "unsupported_format": (
+        501,
+        f"The eval stub applies only {APPLIED_FORMAT} files.",
+        f"Give the case's resource the format {APPLIED_FORMAT}.",
     ),
     "wrong_credential": (
         401,
@@ -144,6 +152,30 @@ def _find(
     return project, resource
 
 
+def _push(
+    ticket: Dict[str, Any],
+    transfer: Dict[str, Any],
+    project: Dict[str, Any],
+    resource: Dict[str, Any],
+    body: bytes,
+    now: str,
+) -> Dict[str, Any]:
+    """Apply `body` with the per-file push the fake `tx` applies."""
+    if ticket["kind"] == "translation":
+        return txengine.push_translation_file(
+            resource, transfer["language"], body, {"now": now}
+        )
+    options = ticket.get("options", {})
+    opts = {
+        "now": now,
+        "replace_edited": options.get("replace_edited_strings"),
+        "keep_translations": options.get("keep_translations"),
+    }
+    return txengine.push_source_file(
+        project, {"resource": transfer["resource"]}, body, opts
+    )
+
+
 def _apply(
     ctx: Context, ticket: Dict[str, Any], transfer: Dict[str, Any], body: bytes
 ) -> Answer:
@@ -157,20 +189,11 @@ def _apply(
             "counts": None,
             "parse_errors": forced.get("parse_errors", []),
         }
-    elif ticket["kind"] == "source":
-        options = ticket.get("options", {})
-        opts = {
-            "now": now,
-            "replace_edited": options.get("replace_edited_strings"),
-            "keep_translations": options.get("keep_translations"),
-        }
-        done = txengine.push_source_file(
-            project, {"resource": transfer["resource"]}, body, opts
-        )
     else:
-        done = txengine.push_translation_file(
-            resource, transfer["language"], body, {"now": now}
-        )
+        try:
+            done = _push(ticket, transfer, project, resource, body, now)
+        except kvjson.UnsupportedFormat as err:
+            done = {"counts": None, "parse_errors": [{"line": 1, "detail": str(err)}]}
     transfer_id = transfer["transfer_id"]
     if done["counts"] is None:
         lines = [
@@ -209,6 +232,9 @@ def _upload(ctx: Context, request: BaseHTTPRequestHandler, parts: List[str]) -> 
         ticket, transfer = _lookup(ctx, UPLOAD_KINDS, parts)
     except LookupError as refused:
         return _ticket_error(str(refused))
+    _, resource = _find(ctx, transfer)
+    if resource.get("i18n_format", "").upper() != APPLIED_FORMAT:
+        return _ticket_error("unsupported_format")
     raw = request.headers.get("Content-Length")
     if raw is None:  # a streamed body: refuse it without using the ticket up
         error = {
@@ -260,7 +286,7 @@ def _download(ctx: Context, parts: List[str]) -> Tuple[int, Any]:
         return _ticket_error(str(refused))
     _, resource = _find(ctx, transfer)
     body = txengine.render(
-        resource, transfer["language"], transfer["mode"] or "default"
+        resource, transfer.get("language"), transfer.get("mode") or "default"
     )
     limits = ctx.state.get("limits", {})
     limit = limits.get("download_bytes", DOWNLOAD_LIMIT_BYTES)

@@ -8,6 +8,8 @@ fake `tx` applies. `push_source` and `push_translations` choose the files from
 `.tx/config` and call them per file; `pull` and `render` write files from the
 state. Every change sets `updated` to the injected `now`. There is no time
 check: the skills always pass `-f`, which turns the real CLI's off.
+A file that is valid JSON but not a flat object of strings raises
+`kvjson.UnsupportedFormat`, which the fake `tx` reports as unsupported.
 The folder functions return `resources`, the labels whose resource step
 passed (the real CLI prints `<label> - Done` for each), and `messages`, the
 per-file and failure lines in the real CLI's `<label>[ [<lang>]] - <text>`
@@ -61,8 +63,6 @@ def _parse(data: bytes) -> Tuple[Optional[List[Tuple[str, str, int]]], List[Any]
         return kvjson.parse(data), []
     except kvjson.ParseError as err:
         return None, [{"line": err.line, "detail": err.detail}]
-    except kvjson.UnsupportedFormat as err:
-        return None, [{"line": 1, "detail": str(err)}]
 
 
 # Per-file pushes
