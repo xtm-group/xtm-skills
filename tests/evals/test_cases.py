@@ -86,23 +86,12 @@ BAD: List[Tuple[str, str]] = [
     ("stub-set-null-index", "developer[1].stub_set[0].path"),
     ("stub-set-not-in-state", "developer[1].stub_set[0].path"),
     ("stub-set-other-path", "developer[2].stub_set[0].path"),
+    ("stub-set-bad-type", "developer[1]"),
     ("first-on-path-stub-set", "developer[0].on_path"),
     ("first-on-path-stub-set", "developer[0].stub_set"),
     ("single-turn-prompt-no-state", "developer[1].graders"),
-    ("file-content-no-check", "graders[0]"),
-    ("file-content-bad-fields", "graders[0].json[0].query"),
-    ("file-content-bad-fields", "graders[0].json[1].matches"),
-    ("file-content-bad-fields", "graders[0].json[2].absent"),
-    ("file-content-bad-fields", "graders[0].json[3].keys"),
-    ("file-content-bad-fields", "graders[0].json[4]"),
-    ("file-content-bad-fields", "graders[0].json[6].equalz"),
-    ("file-content-bad-fields", "graders[0].json[5].query"),
-    ("file-content-bad-fields", "graders[1].path"),
-    ("file-content-bad-fields", "graders[1].contains"),
-    ("file-content-path-escapes", "graders[0].path"),
-    ("file-content-path-escapes", "graders[1].path"),
-    ("file-content-path-escapes", "graders[2].path"),
-    ("fake-native-grader-bad", "graders[0].prompt"),
+    ("grader-file-content", "graders[0].type"),
+    ("grader-fake-native", "graders[0].type"),
     ("grader-typo-key", "graders[0].not_startd"),
     ("fake-tx-credentials", "graders[0].credentials"),
     ("fake-tx-install", "graders[0].install"),
@@ -111,22 +100,6 @@ BAD: List[Tuple[str, str]] = [
     ("stub-calls-no-tool", "graders[0].tool"),
     ("log-record-bad", "graders[0].record"),
     ("log-record-bad", "graders[1].record"),
-    ("local-browser-absolute", "local_browser.dir"),
-    ("local-browser-absolute", "local_browser.playwright"),
-    ("local-browser-absolute", "local_browser.browsers[1]"),
-    ("local-browser-absolute", "local_browser.extra"),
-    ("local-browser-dotdot", "local_browser.dir"),
-    ("local-browser-dotdot", "local_browser.browsers"),
-    ("fake-installers-unknown", "fake_installers[1]"),
-    ("fake-installers-unknown", "fake_installers[2]"),
-    ("fake-installers-not-a-list", "fake_installers"),
-    ("fake-native-cli-bad-values", "fake_native_cli.cli"),
-    ("fake-native-cli-bad-values", "fake_native_cli.project"),
-    ("fake-native-cli-bad-values", "fake_native_cli.resource"),
-    ("fake-native-cli-bad-values", "fake_native_cli.version"),
-    ("fake-native-cli-bad-values", "fake_native_cli.extra"),
-    ("fake-native-cli-not-a-map", "fake_native_cli"),
-    ("fake-native-cli-no-project", "fake_native_cli.project"),
 ]
 
 
@@ -195,12 +168,6 @@ def test_full_case_loads(tmp_path: Path) -> None:
     result = _load(root)
     assert result["problems"] == []
     assert result["cases"][0]["timeout_s"] == 120
-
-
-def test_case_graded_only_by_file_content_loads(tmp_path: Path) -> None:
-    root = _make_root(tmp_path)
-    _place(root, "good", ["file-content-only"])
-    assert _load(root)["problems"] == []
 
 
 def test_single_turn_case_with_five_prompts_and_own_graders_loads(

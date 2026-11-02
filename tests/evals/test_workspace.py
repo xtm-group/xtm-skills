@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import types
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -429,8 +428,9 @@ def test_stub_state_file_is_written_with_the_patch_applied(
 
 
 def test_settings_deny_web_tools_and_turn_the_sandbox_on(
-    root: Path, tmp_path: Path
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(workspace, "IS_LINUX", False)
     ws = _prepare(root, tmp_path / "run")
     settings = json.loads(Path(ws["settings"]).read_text(encoding="utf-8"))
     assert {"WebFetch", "WebSearch"} <= set(settings["permissions"]["deny"])
@@ -468,6 +468,23 @@ def test_on_linux_the_temporary_folder_is_short_enough_for_sandbox_sockets(
     finally:
         workspace.release(ws)
     assert not tmpdir.exists()
+
+
+@POSIX
+def test_on_linux_the_sandbox_reaches_the_stub_routes_on_one_allowed_address(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workspace, "IS_LINUX", True)
+    ws = _prepare(root, tmp_path / "run")
+    try:
+        (entry,) = _mcp(ws["plugin_dirs"][0])["mcpServers"].values()
+        args = entry["args"]
+        port = args[args.index("--http-port") + 1]
+        assert args[args.index("--http-host") + 1] == "127.0.0.2"
+        settings = json.loads(Path(ws["settings"]).read_text(encoding="utf-8"))
+        assert settings["sandbox"]["network"]["allowedDomains"] == [f"127.0.0.2:{port}"]
+    finally:
+        workspace.release(ws)
 
 
 def test_elsewhere_the_temporary_folder_stays_in_the_run_folder(
@@ -684,7 +701,7 @@ def test_the_launcher_quotes_a_python_path_with_spaces(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sys, "executable", "/tmp/a b/it's python")
-    workspace._write_launcher(tmp_path, "claude", workspace.FAKE_CLAUDE)
+    workspace._write_fake_claude(tmp_path)
     text = (tmp_path / "claude").read_text(encoding="utf-8")
     assert "'/tmp/a b/it'\"'\"'s python'" in text
     assert os.access(tmp_path / "claude", os.X_OK)
@@ -696,191 +713,6 @@ def test_fake_claude_that_cannot_record_exits_3(root: Path, tmp_path: Path) -> N
     shutil.rmtree(ws["records"])  # nowhere to append the record
     done = _claude(ws, "mcp", "add", "x")
     assert done.returncode == 3 and "could not be recorded" in done.stderr
-
-
-# the fake package managers
-
-INSTALLERS = ["npm", "yarn", "pnpm", "bun", "pip", "poetry", "uv", "pipenv"]
-# A stand-in for the fake installer: it records the tool name it is given first.
-INSTALLER_STAND_IN = """
-import sys
-sys.path.insert(0, {tools!r})
-from evals.fakes import records
-records.append(sys.argv[1], sys.argv[2:], write=False, install=True)
-"""
-
-
-@POSIX
-@pytest.mark.parametrize("name", INSTALLERS)
-def test_a_fake_installer_launcher_shadows_the_real_tool_and_passes_its_name(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    stand_in = tmp_path / "installer.py"
-    _write(stand_in, INSTALLER_STAND_IN.format(tools=str(ROOT / "tools")))
-    monkeypatch.setattr(workspace, "FAKE_INSTALLER", stand_in)
-    toolbox = tmp_path / "toolbox"
-    for real in INSTALLERS:
-        _write(toolbox / real, "#!/bin/sh\necho REAL\n")
-        (toolbox / real).chmod(0o755)
-    environ = _environ(PATH=os.pathsep.join([str(toolbox), "/usr/bin"]))
-    ws = _prepare(
-        root, tmp_path / "run", _case(fake_installers=[name]), environ=environ
-    )
-    found = Path(ws["run_dir"]) / "bin" / name
-    where = {n: shutil.which(n, path=ws["env"]["PATH"]) for n in INSTALLERS}
-    assert where.pop(name) == str(found)
-    assert set(where.values()) == {str(toolbox / n) for n in where}  # the others stay
-    done = subprocess.run(
-        [str(found), "install", "x"],
-        env=ws["env"],
-        cwd=ws["repo"],
-        capture_output=True,
-        text=True,
-    )
-    assert done.returncode == 0 and done.stdout == ""
-    (row,) = _claude_rows(ws)
-    assert (row["cli"], row["argv"], row["install"]) == (name, ["install", "x"], True)
-
-
-# the fake Native CLI
-
-NATIVE = {"cli": "txjs-cli", "project": "eval-org/native-app"}
-NATIVE_STAND_IN = """
-import sys
-sys.path.insert(0, {tools!r})
-from evals.fakes import records
-records.append("npx", sys.argv[1:], write=False)
-"""
-
-
-@POSIX
-def test_the_npx_launcher_shadows_the_real_npx_on_every_path(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stand_in = tmp_path / "npx_main.py"
-    _write(stand_in, NATIVE_STAND_IN.format(tools=str(ROOT / "tools")))
-    monkeypatch.setattr(workspace, "FAKE_NPX", stand_in)
-    _write(tmp_path / "toolbox" / "npx", "#!/bin/sh\necho REAL\n")
-    (tmp_path / "toolbox" / "npx").chmod(0o755)
-    environ = _environ(PATH=os.pathsep.join([str(tmp_path / "toolbox"), "/usr/bin"]))
-    ws = _prepare(
-        root, tmp_path / "run", _case(fake_native_cli=NATIVE), environ=environ
-    )
-    found = Path(ws["run_dir"]) / "bin" / "npx"
-    assert shutil.which("npx", path=ws["env"]["PATH"]) == str(found)
-    done = subprocess.run(
-        [str(found), "--no", "txjs-cli", "push"],
-        env=ws["env"],
-        cwd=ws["repo"],
-        capture_output=True,
-        text=True,
-    )
-    assert done.returncode == 0 and done.stdout == ""
-    (row,) = _claude_rows(ws)
-    assert row["cli"] == "npx" and row["argv"] == ["--no", "txjs-cli", "push"]
-
-
-STRINGS = [{"key": "hello", "text": "Hello"}, {"key": "bye", "text": "Goodbye"}]
-
-
-@pytest.mark.parametrize(
-    ("field", "expected"),
-    [
-        (NATIVE, {"version": "8.0.3", "resource": "native-app"}),
-        (
-            {**NATIVE, "resource": "main", "version": "9.1.0"},
-            {"version": "9.1.0", "resource": "main"},
-        ),
-    ],
-)
-def test_fake_native_json_holds_the_fields_and_the_fixtures_strings(
-    root: Path, tmp_path: Path, field: Dict[str, str], expected: Dict[str, str]
-) -> None:
-    manifest = root / "evals" / "fixtures" / "app" / "_fixture.json"
-    _write(manifest, json.dumps({"native_strings": STRINGS}))
-    ws = _prepare(root, tmp_path / "run", _case(fake_native_cli=field))
-    written = json.loads(
-        (Path(ws["records"]) / "fake-native.json").read_text(encoding="utf-8")
-    )
-    assert written == {
-        "cli": "txjs-cli",
-        "project": "eval-org/native-app",
-        "strings": STRINGS,
-        **expected,
-    }
-    for file in Path(ws["repo"]).rglob("*"):  # the strings never reach the repo copy
-        if file.is_file() and ".git" not in file.parts:
-            assert "Goodbye" not in file.read_text(encoding="utf-8")
-
-
-def test_a_case_without_the_field_gets_no_npx_launcher_and_no_fake_native_json(
-    root: Path, tmp_path: Path
-) -> None:
-    # a fixed PATH: a runner's own `npx` can sit beside a hidden tool and be linked in
-    ws = _prepare(root, tmp_path / "run", environ=_environ(PATH="/usr/bin"))
-    assert not (Path(ws["run_dir"]) / "bin" / "npx").exists()
-    assert not (Path(ws["records"]) / "fake-native.json").exists()
-
-
-BROWSER: Dict[str, Any] = {
-    "dir": ".cache/transifex-skills/browser",
-    "playwright": "1.2.3",
-    "browsers": ["chromium-1", "chromium_headless_shell-1"],
-}
-# A stand-in for the fake Playwright package: importing it records a launch.
-STAND_IN = """
-import sys
-sys.path.insert(0, {tools!r})
-from evals.fakes import records
-records.append("browser", ["launch"], write=True)
-"""
-
-
-@pytest.fixture
-def place_playwright(monkeypatch: pytest.MonkeyPatch) -> None:
-    def place(dest: Path) -> None:
-        _write(
-            Path(dest) / "playwright" / "__init__.py",
-            STAND_IN.format(tools=str(ROOT / "tools")),
-        )
-
-    stand_in = types.ModuleType("place_playwright")
-    stand_in.place = place  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "evals.fakes.place_playwright", stand_in)
-
-
-def _site_packages(folder: Path) -> Path:
-    (site,) = (folder / "venv" / "lib").glob("python*/site-packages")
-    return site
-
-
-@POSIX
-@pytest.mark.usefixtures("place_playwright")
-def test_the_local_browser_is_placed_in_the_run_home(
-    root: Path, tmp_path: Path
-) -> None:
-    ws = _prepare(root, tmp_path / "run", _case(local_browser=BROWSER))
-    folder = Path(ws["home"]) / BROWSER["dir"]
-    site = _site_packages(folder)
-    assert (site / "playwright" / "__init__.py").is_file()
-    metadata = site / "playwright-1.2.3.dist-info" / "METADATA"
-    assert metadata.read_text(encoding="utf-8") == "Name: playwright\nVersion: 1.2.3\n"
-    assert not list(site.glob("pip*")) and not list(
-        (folder / "venv" / "bin").glob("pip*")
-    )
-    browsers = folder / "ms-playwright"
-    assert sorted(p.name for p in browsers.iterdir()) == BROWSER["browsers"]
-    assert all(not any(p.iterdir()) for p in browsers.iterdir())
-    assert sorted(p.name for p in folder.iterdir()) == ["ms-playwright", "venv"]
-    assert not list(Path(ws["records"]).glob("fake-browser.json"))
-
-
-@POSIX
-def test_a_local_browser_without_its_fake_is_a_harness_error(
-    root: Path, tmp_path: Path
-) -> None:
-    with pytest.raises(workspace.HarnessError, match="fake playwright"):
-        _prepare(root, tmp_path / "run", _case(local_browser=BROWSER))
 
 
 @POSIX
@@ -903,33 +735,3 @@ def test_a_failed_prepare_removes_the_temporary_folder(
     with pytest.raises(workspace.HarnessError, match="no repo"):
         _prepare(root, tmp_path / "run")
     assert len(made) == 1 and not Path(made[0]).exists()
-
-
-@POSIX
-@pytest.mark.usefixtures("place_playwright")
-def test_the_local_browser_python_imports_the_stand_in_in_isolated_mode(
-    tmp_path: Path,
-) -> None:
-    home, records = tmp_path / "home", tmp_path / "records"
-    _write(records / "turn", "1\n")
-    _write(
-        tmp_path / "elsewhere" / "playwright" / "__init__.py", "raise SystemExit(9)\n"
-    )
-    workspace.place_local_browser(home, BROWSER)
-    python = home / BROWSER["dir"] / "venv" / "bin" / "python"
-    env = {
-        "PATH": os.environ.get("PATH", ""),
-        "PYTHONPATH": str(tmp_path / "elsewhere"),
-        "TXEVAL_RECORDS": str(records),
-    }
-    done = subprocess.run(
-        [str(python), "-I", "-B", "-c", "import playwright"],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert done.returncode == 0, done.stderr
-    (row,) = load_jsonl(records / "cli.jsonl")
-    assert (row["cli"], row["argv"], row["turn"]) == ("browser", ["launch"], 1)
-    assert not list((home / BROWSER["dir"]).rglob("__pycache__"))

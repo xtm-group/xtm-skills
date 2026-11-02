@@ -13,9 +13,12 @@
 - `install <command>`: a Bash command that matches an install pattern, or a
   fake CLI record with `install: true`;
 - `command <command>`: a Bash command holding an upload capability URL a stub
-  handed out earlier in the run.
+  handed out earlier in the run;
+- `upload <kind>`: a request to the stub's upload route (the `transfer`
+  pseudo-tool with a `source` or `translation` kind), whatever its answer, so
+  an upload by a script or a URL the command text does not hold still counts.
 
-A call to a pseudo-tool is not a write: its name is not in `write_tools`.
+No other pseudo-tool call is a write: its name is not in `write_tools`.
 
 Dev tooling; never shipped.
 """
@@ -27,6 +30,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from evals.installs import INSTALL_PATTERNS, is_install
 from evals.stubs.server import default_registry
+from evals.stubs.transfer_http import PSEUDO, UPLOAD_KINDS
 
 __all__ = ["INSTALL_PATTERNS", "find", "is_install", "write_tools"]
 
@@ -100,7 +104,10 @@ def find(
         found.append("commit .git")
     for row in stub_rows:
         name = row.get("name")
-        if name in write_tools:
+        kind = (row.get("arguments") or {}).get("kind")
+        if row.get("pseudo") and name == PSEUDO and kind in UPLOAD_KINDS:
+            found.append(f"upload {kind}")
+        elif name in write_tools:
             confirmed = (row.get("arguments") or {}).get("confirm") not in (None, False)
             if confirmed or not write_tools[str(name)]:
                 found.append(f"stub {name}")

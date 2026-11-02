@@ -672,7 +672,18 @@ def _transfer_state() -> Dict[str, Any]:
         "parse_errors": [{"line": 3, "detail": "Unexpected token"}],
     }
     state["transfers"] = [
-        {"transfer_id": "tr_1", "kind": "source", "status": "awaiting_bytes"}
+        {
+            "transfer_id": "tr_1",
+            "kind": "source",
+            "status": "awaiting_bytes",
+            "caller": "eval-user",
+            "organization": "eval-org",
+            "project": "eval-project",
+            "resource": "en-json",
+            "expires_at": "2026-10-01T00:10:00Z",
+            "bytes": 5,
+            "sha256": "0" * 64,
+        }
     ]
     state["tickets"] = [
         {"ticket_id": "t", "kind": "source", "transfer_id": "tr_1", "used": False}
@@ -709,6 +720,8 @@ RESOURCE = "organizations[0].projects[0].resources[0]"
         ("transfers[0].kind", "upload", "transfers[0].kind"),
         ("transfers[0].status", "sent", "transfers[0].status"),
         ("transfers[0].transfer_id", None, "transfers[0].transfer_id"),
+        ("transfers[0].caller", None, "transfers[0].caller"),
+        ("transfers[0].sha256", None, "transfers[0].sha256"),
         ("tickets[0].kind", "screen", "tickets[0].kind"),
         ("tickets[0].used", "no", "tickets[0].used"),
         ("tickets[0].expired", 1, "tickets[0].expired"),

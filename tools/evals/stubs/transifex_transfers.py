@@ -15,6 +15,10 @@ A confirmation issues tickets once: it is marked with the transfer ids it
 issued, and a second confirmed call with it is an error. A confirmed call with
 no file left issues nothing and leaves the confirmation as it was.
 
+A file the preview would accept in a format other than `KEYVALUEJSON` makes
+the call `unstubbed`: the route applies only that format, as the fake `tx`
+does.
+
 `get_transfer_status` reads the `transfers` of the caller and answers each id
 with the state of its upload. An upload the route left `processing` is `done`
 on this read. A ticket that expired with no bytes ever claimed is stored as
@@ -605,14 +609,14 @@ def _entry(transfer: Dict[str, Any]) -> Dict[str, Any]:
     entry = {
         "transfer_id": transfer["transfer_id"],
         "resource": transfer["resource"],
-        "language": transfer["language"],
-        "mode": transfer["mode"],
+        "language": transfer.get("language"),
+        "mode": transfer.get("mode"),
         "status": transfer["status"],
-        "bytes": transfer["bytes"] if fetched else None,
-        "sha256": transfer["sha256"] if fetched else None,
+        "bytes": transfer.get("bytes") if fetched else None,
+        "sha256": transfer.get("sha256") if fetched else None,
         "counts": result.get("counts"),
         "parse_errors": result.get("parse_errors"),
-        "error": transfer["error"],
+        "error": transfer.get("error"),
         "expires_at": transfer["expires_at"]
         if transfer["status"] == "awaiting_bytes"
         else None,
@@ -638,6 +642,8 @@ def _settle(state: Dict[str, Any], transfer: Dict[str, Any]) -> Dict[str, Any]:
             return {**transfer, "status": "processing"}
         if lapsed:
             transfer.update(status="failed", error=TICKET_EXPIRED)
+            for ticket in tickets:  # so the upload route refuses them too
+                ticket["expired"] = True
     return transfer
 
 
@@ -780,6 +786,12 @@ def upload(ctx: Context, args: Dict[str, Any], kind: str) -> Any:
         resource = known.get(file["resource"])
         problem = _problem(operation, kind, file, project, resource, limit)
         if problem is None:
+            i18n_format = (resource or file)["i18n_format"]
+            if i18n_format.upper() != transfer_http.APPLIED_FORMAT:
+                raise errors.Unstubbed(
+                    f"the stub applies only {transfer_http.APPLIED_FORMAT} files, "
+                    f"not {i18n_format}"
+                )
             accepted.append((file, resource))
         else:
             rejected.append({**_identity(kind, file), "error": problem})

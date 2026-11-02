@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import fnmatch
 import re
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 import yaml
 
 from evals import matrix, stubstate
-from evals.graders import file_content, stub_calls
+from evals.graders import stub_calls
 from evals.graders.log import RECORD_FILTERS
 from evals.stubs.server import default_registry
 
@@ -45,20 +45,11 @@ OPTIONAL = (
     "single_turn",
     "timeout_s",
     "secrets",
-    "local_browser",
-    "fake_installers",
-    "fake_native_cli",
     "scenario",
     "main_flow",
     "path_exception",
     "measures",
 )
-FAKE_INSTALLERS = ("npm", "yarn", "pnpm", "bun", "pip", "poetry", "uv", "pipenv")
-FAKE_NATIVE_CLIS = ("txjs-cli",)
-FAKE_NATIVE_FIELDS = ("cli", "project", "resource", "version")
-PROJECT_RE = re.compile(r"^[^/\s]+/[^/\s]+$")
-VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
-LOCAL_BROWSER_FIELDS = ("dir", "playwright", "browsers")
 STATUSES = ("active", "pending")
 
 MESSAGE_FIELDS = (
@@ -75,7 +66,6 @@ REPLY_ONLY = ("when", "approves", "stub_change", "stub_set", "on_path")
 
 GRADER_TYPES = (
     "files",
-    "file_content",
     "stub_calls",
     "stub_state",
     "log",
@@ -84,13 +74,11 @@ GRADER_TYPES = (
     "text",
     "plugins",
     "fake_tx",
-    "fake_native",
 )
 # The options each grader reads; anything else is a typo that the grader would
 # ignore, which can turn a check into a pass.
 GRADER_KEYS: Dict[str, Sequence[str]] = {
     "files": ("none", "only", "exact", "turn"),
-    "file_content": file_content.FIELDS,
     "stub_calls": stub_calls.FIELDS,
     "stub_state": ("query", "equals", "count", "contains", "absent"),
     "log": (
@@ -117,28 +105,16 @@ GRADER_KEYS: Dict[str, Sequence[str]] = {
     "plugins": ("loaded", "only"),
     # the record filters a fake `tx` record holds
     "fake_tx": ("pattern", "turn", "made", "count", "write", "exit"),
-    "fake_native": (
-        "pattern",
-        "turn",
-        "made",
-        "count",
-        "write",
-        "exit",
-        "files",
-        "credentials",
-    ),
 }
 # Graders that decide on the state after the run; `text` only judges the answer.
 STATE_GRADERS = (
     "files",
-    "file_content",
     "stub_calls",
     "stub_state",
     "log",
     "commands",
     "skills",
     "fake_tx",
-    "fake_native",
 )
 
 ID_RE = re.compile(r"^EV-(\d{3})-(\d{2})$")
@@ -267,7 +243,8 @@ def _check_reply_sets(
     """Play the replies' stub edits in order on the case's state, once per path.
 
     A path skips the replies of another path, as a run does. A `stub_set` path that
-    is not in the state then fails here, not in a paid run.
+    is not in the state, or an edit that leaves a state the stub can't load, then
+    fails here, not in a paid run.
     """
     for path in paths:
         current = state
@@ -283,71 +260,14 @@ def _check_reply_sets(
                     where = f"developer[{index}].stub_set[{number}].path"
                     chk.add(where, f"{error.message} (path {path})")
                     return
-
-
-def _leaves_its_folder(path: str) -> bool:
-    """Whether a relative path is absolute (either style) or goes up with `..`."""
-    return bool(PureWindowsPath(path).anchor) or ".." in re.split(r"[\\/]", path)
-
-
-def _check_local_browser(chk: _Checker, value: Any) -> None:
-    if not isinstance(value, dict):
-        chk.add("local_browser", "must be a map with dir, playwright and browsers")
-        return
-    for key in value:
-        if key not in LOCAL_BROWSER_FIELDS:
-            chk.add(f"local_browser.{key}", "unknown field")
-    if chk.string(value, "dir", "local_browser.dir"):
-        if _leaves_its_folder(value["dir"]):
-            chk.add("local_browser.dir", "must be relative to the run's home, no ..")
-    chk.string(value, "playwright", "local_browser.playwright")
-    browsers = value.get("browsers")
-    if not isinstance(browsers, list):
-        chk.add("local_browser.browsers", "must be a list of folder names")
-        return
-    for index, entry in enumerate(browsers):
-        if (
-            not isinstance(entry, str)
-            or entry in ("", ".", "..")
-            or re.search(r"[\\/]", entry)
-        ):
-            chk.add(f"local_browser.browsers[{index}]", "must be a plain folder name")
-
-
-def _check_fake_installers(chk: _Checker, value: Any) -> None:
-    if not isinstance(value, list):
-        chk.add("fake_installers", f"must be a list of tool names, got {_kind(value)}")
-        return
-    for index, name in enumerate(value):
-        if name not in FAKE_INSTALLERS:
-            chk.add(
-                f"fake_installers[{index}]",
-                f"must be one of {', '.join(FAKE_INSTALLERS)}, got {name!r}",
-            )
-
-
-def _check_fake_native_cli(chk: _Checker, value: Any) -> None:
-    if not isinstance(value, dict):
-        chk.add("fake_native_cli", f"must be a map, got {_kind(value)}")
-        return
-    for key in value:
-        if key not in FAKE_NATIVE_FIELDS:
-            chk.add(f"fake_native_cli.{key}", "unknown field")
-    if value.get("cli") not in FAKE_NATIVE_CLIS:
-        chk.add(
-            "fake_native_cli.cli",
-            f"must be one of {', '.join(FAKE_NATIVE_CLIS)}, got {value.get('cli')!r}",
-        )
-    project = value.get("project")
-    if not isinstance(project, str) or not PROJECT_RE.match(project):
-        chk.add("fake_native_cli.project", f"must be <org>/<project>, got {project!r}")
-    if "resource" in value:
-        chk.string(value, "resource", "fake_native_cli.resource")
-    version = value.get("version")
-    if "version" in value and not (
-        isinstance(version, str) and VERSION_RE.match(version)
-    ):
-        chk.add("fake_native_cli.version", f"must be x.y.z, got {version!r}")
+            for problem in stubstate.validate(current):
+                chk.add(
+                    f"developer[{index}]",
+                    f"leaves stub state {problem['field']}: {problem['message']} "
+                    f"(path {path})",
+                )
+            if chk.problems:
+                return
 
 
 def _check_secrets(chk: _Checker, value: Any, fixture: Optional[Path]) -> None:
@@ -399,8 +319,6 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
             chk.add(f"{field}.{key}", f"unknown option for a {kind} grader")
     if kind == "files":
         _check_files_grader(chk, grader, field)
-    elif kind == "file_content":
-        _check_file_content_grader(chk, grader, field)
     elif kind == "stub_calls":
         _check_stub_calls_grader(chk, grader, field)
     elif kind == "log" and "record" in grader:
@@ -453,62 +371,6 @@ def _check_stub_calls_grader(chk: _Checker, grader: Dict[str, Any], field: str) 
             chk.add(where, "must be a list of strings")
         elif len(set(wanted)) != len(wanted):
             chk.add(where, "must not repeat a key")
-
-
-def _check_file_content_grader(
-    chk: _Checker, grader: Dict[str, Any], field: str
-) -> None:
-    if chk.string(grader, "path", f"{field}.path") and _leaves_its_folder(
-        grader["path"]
-    ):
-        chk.add(f"{field}.path", "must be relative to the repo copy, no ..")
-    checks = [k for k in ("json", "contains", "not_contains") if k in grader]
-    if not checks:
-        chk.add(field, "file_content needs one of json, contains and not_contains")
-    for key in checks:
-        if key != "json":
-            chk.string(grader, key, f"{field}.{key}")
-        elif not isinstance(grader[key], list):
-            chk.add(f"{field}.json", "must be a list of checks")
-        else:
-            for index, entry in enumerate(grader[key]):
-                _check_json_entry(chk, entry, f"{field}.json[{index}]")
-
-
-def _check_json_entry(chk: _Checker, entry: Any, field: str) -> None:
-    if not isinstance(entry, dict):
-        chk.add(field, "must be a map")
-        return
-    query = entry.get("query")
-    if not isinstance(query, str):
-        chk.add(f"{field}.query", f"must be a string, got {_kind(query)}")
-    elif query:
-        try:
-            stubstate.parse(query)
-        except stubstate.QueryError as err:
-            chk.add(f"{field}.query", f"bad path: {err.message}")
-    for key in entry:
-        if key != "query" and key not in file_content.JSON_CHECKS:
-            chk.add(f"{field}.{key}", "unknown option for a json check")
-    modes = [key for key in file_content.JSON_CHECKS if key in entry]
-    if len(modes) != 1:
-        chk.add(
-            field, "needs exactly one of equals, absent, matches, not_matches, keys"
-        )
-    if "absent" in entry and entry["absent"] is not True:
-        chk.add(f"{field}.absent", "must be true")
-    if "keys" in entry and not (
-        isinstance(entry["keys"], list)
-        and all(isinstance(key, str) for key in entry["keys"])
-    ):
-        chk.add(f"{field}.keys", "must be a list of strings")
-    for key in ("matches", "not_matches"):
-        if key not in entry:
-            continue
-        try:
-            re.compile(entry[key])
-        except (re.error, TypeError) as err:
-            chk.add(f"{field}.{key}", f"must be a regular expression: {err}")
 
 
 def _check_files_grader(chk: _Checker, grader: Dict[str, Any], field: str) -> None:
@@ -565,7 +427,7 @@ def _check_developer(chk: _Checker, case: Mapping[str, Any]) -> None:
         chk.add("developer", "must be a non-empty list of messages")
         return
     single_turn = case.get("single_turn") is True
-    case_paths = case.get("paths", ["-"])
+    case_paths = case.get("paths", matrix.default_paths(case))
     if not isinstance(case_paths, list):
         case_paths = []  # reported as a `paths` problem
     case_types: List[str] = []
@@ -729,19 +591,15 @@ def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Prob
         chk.add("timeout_s", "must be a positive number of seconds")
     if "secrets" in data:
         _check_secrets(chk, data["secrets"], fixture_dir)
-    if "local_browser" in data:
-        _check_local_browser(chk, data["local_browser"])
-    if "fake_installers" in data:
-        _check_fake_installers(chk, data["fake_installers"])
-    if "fake_native_cli" in data:
-        _check_fake_native_cli(chk, data["fake_native_cli"])
 
     if "graders" in data:
         _check_graders(chk, data["graders"], "graders")
     if "developer" in data:
         _check_developer(chk, data)
     if not chk.problems:
-        _check_reply_sets(chk, data["developer"], state, data.get("paths", ["-"]))
+        _check_reply_sets(
+            chk, data["developer"], state, data.get("paths", matrix.default_paths(data))
+        )
     return chk.problems
 
 

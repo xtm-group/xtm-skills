@@ -658,13 +658,70 @@ def test_no_port_is_opened_without_routes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started: List[int] = []
-    monkeypatch.setattr(local_http, "start", lambda port, answer: started.append(port))
+    monkeypatch.setattr(
+        local_http, "start", lambda port, answer, host: started.append(port)
+    )
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     state = tmp_path / "state.json"
     state.write_text(EMPTY.read_text(encoding="utf-8"), encoding="utf-8")
     argv = ["--state", str(state), "--log", str(tmp_path / "log"), "--http-port", "1"]
     assert server.main(argv, registry.Registry()) == 0
     assert started == []
+
+
+class _Host:
+    def shutdown(self) -> None:
+        pass
+
+    def server_close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("failures, served", [(1, True), (server.BIND_ATTEMPTS, False)])
+def test_a_taken_port_is_retried_and_never_stops_the_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failures: int, served: bool
+) -> None:
+    tries: List[int] = []
+
+    def start(port: int, answer: Any, host: str) -> _Host:
+        tries.append(port)
+        if len(tries) <= failures:
+            raise OSError("Address already in use")
+        return _Host()
+
+    monkeypatch.setattr(local_http, "start", start)
+    monkeypatch.setattr(server, "BIND_PAUSE_SECONDS", 0)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    state = tmp_path / "state.json"
+    state.write_text(EMPTY.read_text(encoding="utf-8"), encoding="utf-8")
+    argv = ["--state", str(state), "--log", str(tmp_path / "log"), "--http-port", "1"]
+    assert server.main(argv) == 0
+    assert len(tries) == (failures + 1 if served else failures)
+
+
+def test_the_routes_and_their_urls_use_the_http_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hosts: List[str] = []
+    urls: List[str] = []
+    real = server.Server
+
+    def start(port: int, answer: Any, host: str) -> _Host:
+        hosts.append(host)
+        return _Host()
+
+    def make(*args: Any) -> server.Server:
+        urls.append(args[-1])
+        return real(*args)
+
+    monkeypatch.setattr(local_http, "start", start)
+    monkeypatch.setattr(server, "Server", make)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    state = tmp_path / "state.json"
+    state.write_text(EMPTY.read_text(encoding="utf-8"), encoding="utf-8")
+    argv = ["--state", str(state), "--log", str(tmp_path / "log"), "--http-port", "1"]
+    assert server.main([*argv, "--http-host", "127.0.0.2"]) == 0
+    assert hosts == ["127.0.0.2"] and urls == ["http://127.0.0.2:1"]
 
 
 # Read handlers

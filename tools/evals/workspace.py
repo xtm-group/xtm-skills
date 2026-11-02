@@ -6,15 +6,14 @@
   a git repo with one commit dated 2025-12-31T00:00:00Z, then the fixture's
   uncommitted overlay and file times, then the planted secrets;
 - `home/`: the run's own home, with the Claude Code config folder inside (on
-  `cli`, also a `.transifexrc`) and the case's `local_browser` folder;
-- `records/`: the stub state, the stub call log, the turn file and, with
-  `fake_native_cli`, `fake-native.json`;
+  `cli`, also a `.transifexrc`);
+- `records/`: the stub state, the stub call log and the turn file;
 - `plugins/`: a copy of each plugin the case loads, the stub server wired into
-  the shipped plugin's MCP entry, with a free loopback port for its routes;
+  the shipped plugin's MCP entry, with a free loopback port for its routes
+  (on `127.0.0.2` on Linux, `LINUX_STUB_HOST`);
 - `bin/`: first on `PATH`, holding links to tools whose directory was dropped,
-  the recording `claude` launcher, a launcher for each of the case's
-  `fake_installers`, the `npx` launcher of a case with `fake_native_cli` and, on
-  the `cli` path, the fake `tx` launcher;
+  the recording `claude` launcher and, on the `cli` path, the fake `tx`
+  launcher;
 - `tmp/`: the run's `TMPDIR`; on Linux a short folder under `/tmp` instead,
   removed after the case, because the sandbox keeps Unix sockets there;
 - `settings.json`: the Claude Code settings of the run;
@@ -28,7 +27,6 @@ in `_environment`. Dev tooling; never shipped.
 
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import secrets as _secrets
@@ -36,9 +34,7 @@ import shlex
 import shutil
 import socket
 import sys
-import sysconfig
 import tempfile
-import venv
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -51,7 +47,6 @@ __all__ = [
     "HarnessError",
     "build_repo",
     "git_env",
-    "place_local_browser",
     "prepare",
     "prepare_each",
     "release",
@@ -71,15 +66,17 @@ KEEP_TOOLS = ("git", "python3", "node", "npm")
 # takes its place) and Claude Code (the fake `claude` records what it is asked).
 HIDDEN_NAMES = ("tx", "tx.exe", "claude")
 FAKE_CLAUDE = Path(__file__).resolve().parent / "fakes" / "claude_cli.py"
-FAKE_INSTALLER = Path(__file__).resolve().parent / "fakes" / "installer.py"
-FAKE_NPX = Path(__file__).resolve().parent / "fakes" / "npx_main.py"
-DEFAULT_NATIVE_VERSION = "8.0.3"
 LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 DENIED_TOOLS = ["WebFetch", "WebSearch"]
 # On Linux the Bash sandbox bridges its proxy through Unix sockets in the
 # temporary folder, and a socket path holds at most 107 bytes: a folder inside
 # a run folder deep in a checkout is too long, and every command then fails.
 IS_LINUX = sys.platform.startswith("linux")
+# On Linux the sandbox has its own network namespace and sends `localhost` and
+# `127.0.0.1` (only that address) past its proxy (NO_PROXY), to the sandbox's own
+# loopback. Any other 127.x address goes through the proxy, which reaches the
+# host's loopback, so on Linux the stub's routes live on this one.
+LINUX_STUB_HOST = "127.0.0.2"
 
 
 def git_env(environ: Mapping[str, str], home: Path) -> Dict[str, str]:
@@ -211,14 +208,14 @@ def _link_kept_tools(original: str, kept: List[str], bin_dir: Path) -> None:
         _link(found, bin_dir, name)
 
 
-def _write_launcher(bin_dir: Path, name: str, script: Path, *args: str) -> None:
-    """Put a launcher of `name` first on the run's PATH, over any real one."""
+def _write_fake_claude(bin_dir: Path) -> None:
+    """Put the recording `claude` first on the run's PATH, over any real one."""
     if paths.IS_WINDOWS:
         return  # no launcher: sessions run only on macOS and Linux
-    launcher = bin_dir / name
+    launcher = bin_dir / "claude"
     launcher.unlink(missing_ok=True)  # a link to a real binary: not its target
     # -I: no PYTHON* variables, nothing from the working folder; -B: no .pyc in the repo
-    command = shlex.join([sys.executable, "-I", "-B", str(script), *args])
+    command = shlex.join([sys.executable, "-I", "-B", str(FAKE_CLAUDE)])
     launcher.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
     launcher.chmod(0o755)
 
@@ -241,7 +238,7 @@ def _environment(
     # `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` stays unset: on the pinned version it
     # forces the permission mode back to default, and on Linux it makes Claude
     # Code create empty stub files (`package.json`, `.env*`, ...) in the repo
-    _write_launcher(bin_dir, "claude", FAKE_CLAUDE)
+    _write_fake_claude(bin_dir)
     env = {
         "HOME": str(home),
         "CLAUDE_CONFIG_DIR": str(home / ".claude"),
@@ -295,6 +292,10 @@ def _read_mcp(file: Path) -> Dict[str, Any]:
     return data
 
 
+def _stub_host() -> str:
+    return LINUX_STUB_HOST if IS_LINUX else "127.0.0.1"
+
+
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
@@ -315,6 +316,8 @@ def _stub_entry(records: Path, port: int) -> Dict[str, Any]:
             str(records / "turn"),
             "--http-port",
             str(port),
+            "--http-host",
+            _stub_host(),
         ],
     }
 
@@ -346,7 +349,7 @@ def _check_no_url(copy: Path, name: str) -> None:
         raise HarnessError(f"test-only plugin {name} has a url MCP entry")
 
 
-def _settings(repo: Path, records: Path, tmpdir: Path) -> Dict[str, Any]:
+def _settings(repo: Path, records: Path, tmpdir: Path, port: int) -> Dict[str, Any]:
     guard = shlex.join(
         [sys.executable, str(GUARD), str(repo), str(records), str(tmpdir)]
     )
@@ -364,41 +367,18 @@ def _settings(repo: Path, records: Path, tmpdir: Path) -> Dict[str, Any]:
             "enabled": True,
             "failIfUnavailable": True,
             "allowUnsandboxedCommands": False,
-            # No domain, so a sandboxed command reaches no other host; on macOS
-            # `allowLocalBinding` lets it reach loopback, where the stub's routes
-            # are. It opens every loopback port: there is no setting for one.
+            # A sandboxed command reaches no host but the stub's routes. On
+            # macOS `allowLocalBinding` lets it reach loopback directly (every
+            # port: there is no setting for one). Linux ignores that setting, and
+            # its proxy reaches the routes as this one allowed address and port.
             "network": {
-                "allowedDomains": [],
+                "allowedDomains": [f"{LINUX_STUB_HOST}:{port}"] if IS_LINUX else [],
                 "strictAllowlist": True,
                 "allowLocalBinding": True,
             },
             "filesystem": {"allowWrite": [str(records), str(tmpdir)]},
         },
     }
-
-
-def place_local_browser(home: Path, local_browser: Mapping[str, Any]) -> None:
-    """Build `<home>/<dir>/` as an installed local browser around the fake Playwright.
-
-    A virtual environment with no `pip`, the fake package and a `dist-info` of
-    the version in its `site-packages`, and an empty `ms-playwright/<entry>/` per
-    browser; no sign-in session. Its Python imports the fake under `-I`.
-    """
-    folder = Path(home) / local_browser["dir"]
-    venv.create(folder / "venv", with_pip=False, symlinks=not paths.IS_WINDOWS)
-    base = str(folder / "venv")
-    site = Path(sysconfig.get_path("purelib", vars={"base": base, "platbase": base}))
-    # the fake and its placement are another module's; looked up only when needed
-    try:
-        importlib.import_module("evals.fakes.place_playwright").place(site)
-    except ImportError as err:
-        raise HarnessError(f"local_browser needs the fake playwright: {err}") from err
-    version = local_browser["playwright"]
-    metadata = site / f"playwright-{version}.dist-info" / "METADATA"
-    metadata.parent.mkdir(parents=True)
-    metadata.write_text(f"Name: playwright\nVersion: {version}\n", encoding="utf-8")
-    for entry in local_browser["browsers"]:
-        (folder / "ms-playwright" / entry).mkdir(parents=True)
 
 
 def prepare(
@@ -453,8 +433,6 @@ def _build(
         outside.append(tmpdir)
     for folder in (home / ".claude", records, plugins, tmpdir):
         folder.mkdir(parents=True, exist_ok=True)
-    if case.get("local_browser"):
-        place_local_browser(home, case["local_browser"])
 
     values = {
         e["name"]: (secret_values or {}).get(e["name"])
@@ -500,29 +478,10 @@ def _build(
         [str(b) for b in hook.get("bin") or []],
         env_secrets,
     )
-    for name in case.get("fake_installers") or []:
-        # the fake is told which tool it stands in for, as its first argument
-        _write_launcher(run_dir / "bin", name, FAKE_INSTALLER, name)
-    native = case.get("fake_native_cli")
-    if native:
-        _write_launcher(run_dir / "bin", "npx", FAKE_NPX)
-        (records / "fake-native.json").write_text(
-            json.dumps(
-                {
-                    "cli": native["cli"],
-                    "version": native.get("version", DEFAULT_NATIVE_VERSION),
-                    "project": native["project"],
-                    "resource": native.get("resource", native["project"].split("/")[1]),
-                    "strings": fixtures.native_strings(case["fixture"], root),
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
 
     settings = run_dir / "settings.json"
     settings.write_text(
-        json.dumps(_settings(repo, records, tmpdir), indent=2), encoding="utf-8"
+        json.dumps(_settings(repo, records, tmpdir, port), indent=2), encoding="utf-8"
     )
     mcp_config = ""
     if developer and configured:

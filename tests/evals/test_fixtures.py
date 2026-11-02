@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -234,25 +233,3 @@ def test_a_missing_git_is_a_fixture_error(
     repo, env = _build(root, "child", tmp_path)
     with pytest.raises(HarnessError, match="git"):
         fixtures.git(repo, {**env, "PATH": str(tmp_path / "nowhere")}, "status")
-
-
-@pytest.mark.parametrize(
-    ("value", "field"),
-    [
-        ("x", "native_strings"),
-        ([{"key": "a", "text": "A"}, "b"], "native_strings[1]"),
-        ([{"key": "a"}], "native_strings[0].text"),
-        ([{"key": "", "text": "A"}], "native_strings[0].key"),
-        ([{"key": "a", "text": 1}], "native_strings[0].text"),
-    ],
-)
-def test_a_bad_native_strings_is_a_fixture_error_naming_the_field(
-    root: Path, value: Any, field: str
-) -> None:
-    _grandchild(root, {"native_strings": value})
-    with pytest.raises(HarnessError, match=rf"grandchild: {re.escape(field)}"):
-        fixtures.native_strings("grandchild", root)
-
-
-def test_a_fixture_without_native_strings_has_none(root: Path) -> None:
-    assert fixtures.native_strings("child", root) == []

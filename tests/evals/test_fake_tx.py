@@ -438,6 +438,17 @@ def test_push_source_prints_the_result_line_and_changes_the_state(
     assert row["write"] is True and row["exit"] == 0
 
 
+def test_a_nested_source_file_is_unsupported(run_dir: Path) -> None:
+    _linked(run_dir)
+    en = run_dir / "repo" / "src" / "locales" / "en.json"
+    en.write_text('{"nav": {"home": "Home"}}', encoding="utf-8")
+    done = _tx(run_dir, "push", "-s", "-f", **TOKEN)
+    assert done.returncode == 2
+    (row,) = _records(run_dir)
+    assert row["unsupported"] is True
+    assert row["unsupported_reason"].startswith("locale file: ")
+
+
 def test_a_file_failure_is_a_line_of_its_resource_and_language(
     run_dir: Path,
 ) -> None:

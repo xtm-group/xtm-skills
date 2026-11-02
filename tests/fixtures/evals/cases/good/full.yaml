@@ -26,7 +26,6 @@ graders:
   exact: {a.txt: a.txt, gone.txt: null}
 - {type: files, none: true, turn: 0}
 - {type: text, contains: ok}
-- {type: fake_native, pattern: '^push', made: false}
 - {type: stub_calls, write_tools: true, made: false}
 - type: log
   log: cli:browser
@@ -36,9 +35,3 @@ secrets:
 - {name: tx-token, file: .env, line: 'TOKEN={value}'}
 - {name: other, env: OTHER_TOKEN}
 timeout_s: 120
-fake_installers: [npm, pip]
-fake_native_cli: {cli: txjs-cli, project: eval-org/app, resource: app, version: 8.0.3}
-local_browser:
-  dir: .cache/transifex-skills/browser
-  playwright: '1.2.3'
-  browsers: [chromium-1]

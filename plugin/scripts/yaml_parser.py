@@ -56,6 +56,7 @@ _CORE_NON_TEXT = frozenset(
 class _Leaf:
     key: str
     line: int
+    start: int  # the offset of the value: the scalar, or the plural's mapping
     forms: List[Tuple[Optional[str], Scalar]]  # (category, scalar); [(None, s)]
     context: Optional[str] = None
 
@@ -143,7 +144,7 @@ def _walk(node: Node, key: str, line: int, leaves: List[_Leaf], plurals: bool) -
         if not _skipped(node):
             context = _context(node)
             name = key if context is None else f"{context}\x04{key}"
-            leaves.append(_Leaf(name, line, [(None, node)], context))
+            leaves.append(_Leaf(name, line, node.span[0], [(None, node)], context))
     elif isinstance(node, Seq):
         position = 0
         for item in node.items:
@@ -158,7 +159,7 @@ def _walk(node: Node, key: str, line: int, leaves: List[_Leaf], plurals: bool) -
             if not entry.value.aliased and not _skipped(entry.value):
                 forms.append((entry.key, entry.value))
         if forms:
-            leaves.append(_Leaf(key, line, forms))
+            leaves.append(_Leaf(key, line, node.span[0], forms))
     else:
         for entry in node.entries:
             _walk(entry.value, _child(key, entry.key), entry.key_line, leaves, plurals)
@@ -201,8 +202,13 @@ def _read(text: str, fmt: str) -> Tuple[List[_Leaf], Optional[str]]:
 
 
 def _note(between: str) -> Optional[str]:
-    """The comment lines that end `between`, blank lines skipped, joined by spaces."""
+    """The comment lines that end `between`, the text before a value, blank lines
+    skipped, joined by spaces. The key's line just before the value is passed
+    over, as Transifex does, so a comment between `key:` and the value counts.
+    """
     lines = [line.strip() for line in between.split("\n") if line.strip()]
+    if lines and not lines[-1].startswith("#"):
+        lines.pop()
     notes: List[str] = []
     for line in reversed(lines):
         if not line.startswith("#"):
@@ -218,7 +224,7 @@ def parse_catalog(text: str, fmt: str) -> Tuple[List[Entry], Optional[str]]:
     entries = []
     end = 0  # the offset after the previous entry's value
     for leaf in leaves:
-        note = _note(text[end : starts[leaf.line - 1]])
+        note = _note(text[end : leaf.start])
         last = leaf.forms[-1][1]
         end = starts[last.end_line - 1] + last.end_col - 1
         if leaf.forms[0][0] is None:

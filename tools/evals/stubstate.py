@@ -288,15 +288,31 @@ def _check_confirmation(out: List[Problem], field: str, value: Any) -> None:
         _check_created(out, _join(field, "created"), entry["created"])
 
 
+# The fields the transfer tools and routes read with no default
+_TRANSFER = {
+    "transfer_id": "str",
+    "kind": "str",
+    "status": "str",
+    "caller": "str",
+    "organization": "str",
+    "project": "str",
+    "resource": "str",
+    "expires_at": "str",
+}
+_UPLOAD = {"bytes": "int", "sha256": "str"}
+
+
 def _check_transfer(out: List[Problem], field: str, value: Any) -> None:
-    entry = _check_map(
-        out, field, value, {"transfer_id": "str", "kind": "str", "status": "str"}
-    )
+    entry = _check_map(out, field, value, _TRANSFER)
     if entry is not None:
-        _check_choice(out, _join(field, "kind"), entry.get("kind"), TRANSFER_KINDS)
+        kind = entry.get("kind")
+        _check_choice(out, _join(field, "kind"), kind, TRANSFER_KINDS)
         _check_choice(
             out, _join(field, "status"), entry.get("status"), TRANSFER_STATUSES
         )
+        if kind in ("source", "translation"):
+            language = {"language": "str"} if kind == "translation" else {}
+            _check_map(out, field, entry, {**_UPLOAD, **language})
 
 
 def _check_ticket(out: List[Problem], field: str, value: Any) -> None:

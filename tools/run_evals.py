@@ -56,13 +56,6 @@ LIMIT = 4096
 SHOWN_PROBLEMS = 20
 
 
-def _always_on(case: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """The graders every run gets; `native-unsupported` only with a fake Native CLI."""
-    if case.get("fake_native_cli"):
-        return [*ALWAYS_ON, {"type": "native-unsupported"}]
-    return ALWAYS_ON
-
-
 class _UsageError(Exception):
     pass
 
@@ -206,7 +199,7 @@ def _execute(
             settings,
             left,
             graders.grade,
-            always_on=_always_on(case),
+            always_on=ALWAYS_ON,
             path=path,
             claude=claude,
             expected=expected,

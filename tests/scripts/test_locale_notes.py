@@ -2,7 +2,8 @@
 
 The Android, YAML and PO notes below were recorded from Transifex's open-source
 parsers (openformats, commit 8b2cd1936ccabad9c741ad86b63de8f46d452cd4, as each
-string's `developer_comment`; PO with polib 1.0.3 and 1.2.0). A PO entry with no
+string's `developer_comment`; PO with polib 1.0.3 and 1.2.0). XLIFF 1.2 follows
+Transifex's XLIFF handler. A PO entry with no
 comment text, which Transifex gives a lone newline, has None.
 """
 
@@ -49,6 +50,7 @@ def test_po_reads_extracted_and_translator_comments() -> None:
         'msgstr[0] ""\nmsgstr[1] ""\n\n'
         '#.\n#\nmsgid "Empty"\nmsgstr ""\n\n'
         '#.\n#. after an empty one\nmsgid "After empty"\nmsgstr ""\n\n'
+        '#\n##\n#   after bare lines\n#\nmsgid "Bare first"\nmsgstr ""\n\n'
         '#. old\n#~ msgid "Old"\n#~ msgstr ""\n\n'
         'msgid "After obsolete"\nmsgstr ""\n'
     )
@@ -60,15 +62,22 @@ def test_po_reads_extracted_and_translator_comments() -> None:
         "an apple": "Number of apples\n",
         "Empty": None,
         "After empty": "after an empty one\n",
+        "Bare first": "\n  after bare lines\n",
         "After obsolete": None,
     }
 
 
-def test_xliff_reads_the_notes_of_a_unit() -> None:
+def test_po_with_no_header_entry_leaves_the_first_comments_to_the_header() -> None:
+    text = '# header note\n#. extracted\n# translator\nmsgid "Pay"\nmsgstr ""\n'
+    assert notes(po_parser.parse_text(text)) == {"Pay": "extracted\ntranslator"}
+
+
+def test_xliff_reads_the_notes_of_a_unit_and_its_groups() -> None:
     version1 = (
         '<xliff version="1.2"><file original="f"><body>'
-        '<trans-unit id="a"><source>A</source><note> First </note>'
-        "<note>Second</note></trans-unit>"
+        '<group id="g"><note>Group</note>'
+        '<trans-unit id="a"><source>A</source><note from="dev"> First </note>'
+        "<note>Tom &amp; Jerry</note></trans-unit></group>"
         '<trans-unit id="b"><source>B</source><note/></trans-unit>'
         "</body></file></xliff>"
     )
@@ -77,7 +86,10 @@ def test_xliff_reads_the_notes_of_a_unit() -> None:
         '<unit id="a"><notes><note>Title</note></notes>'
         "<segment><source>A</source></segment></unit></file></xliff>"
     )
-    assert notes(xliff_parser.parse_text(version1)) == {"a": "First\nSecond", "b": None}
+    assert notes(xliff_parser.parse_text(version1)) == {
+        "a": "Group\n[from:dev] First\nTom & Jerry",
+        "b": None,
+    }
     assert notes(xliff_parser.parse_text(version2)) == {"a": "Title"}
 
 
@@ -128,6 +140,12 @@ ANDROID = """\
     <!-- before an empty one -->
     <string name="empty"></string>
     <string name="after_empty">After empty</string>
+    <!-- before an empty array -->
+    <string-array name="blank"><item> </item></string-array>
+    <string name="after_blank">After blank</string>
+    <!-- before an empty fixed one -->
+    <string name="empty_fixed" translatable="false"></string>
+    <string name="after_empty_fixed">After empty fixed</string>
 </resources>
 """
 
@@ -145,6 +163,8 @@ def test_android_reads_the_last_comment_before_a_string() -> None:
         "days[0]": " Days ",
         "days[1]": " Days ",
         "after_empty": " before an empty one ",
+        "after_blank": " before an empty array ",
+        "after_empty_fixed": None,
     }
 
 
@@ -183,6 +203,10 @@ en:
     # item note
     - first
     - second
+  # above the key
+  split:
+    # between key and value
+    value
 """
 
 
@@ -202,4 +226,5 @@ def test_yaml_reads_the_comment_lines_above_a_key() -> None:
         "numbered": "after a number",
         "list.[0]": "item note",
         "list.[1]": None,
+        "split": "between key and value",
     }

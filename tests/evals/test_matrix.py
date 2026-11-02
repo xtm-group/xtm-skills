@@ -204,6 +204,13 @@ GOOD: Dict[str, Tuple[Dict[str, Any], List[str]]] = {
     ),
     "measures": (measures("pull_translations", 0, 1), ["cli"]),
     "main-default": (main("US-2"), ["cli", "mcp"]),
+    "message-on-a-default-path": (
+        main(
+            "US-2",
+            developer=[{"say": "a"}, {"say": "b", "when": "a", "on_path": "cli"}],
+        ),
+        ["cli", "mcp"],
+    ),
     "mcp-only": (main(MCP_ONLY, "mcp", path_exception="mcp-only-scenario"), ["mcp"]),
     "size-limit": (main("US-3", "mcp", path_exception="mcp-size-limit"), ["mcp"]),
 }
@@ -295,7 +302,7 @@ def test_the_matrix_has_a_status_per_scenario_and_required_path() -> None:
     [
         (["pass", "fail"], "fail"),
         (["fail", "error"], "fail"),
-        (["error", "pending"], "pending"),
+        (["fail", "pending"], "fail"),
         (["pass", "pass"], "pass"),
     ],
 )

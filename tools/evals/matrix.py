@@ -22,8 +22,8 @@ __all__ = ["EXCEPTIONS", "OPERATIONS", "build", "default_paths", "validate"]
 
 ROOT = Path(__file__).resolve().parents[2]
 PATHS = ("-", "cli", "mcp")
-# the report's status order, worst first
-WORST_FIRST = ("pending", "error", "fail", "pass")
+# worst first: a failing case is never hidden behind a pending one
+WORST_FIRST = ("error", "fail", "pending", "pass")
 EXCEPTIONS = ("mcp-only-scenario", "mcp-size-limit")
 SCENARIO_RE = re.compile(r"^US-\d+$")
 OPERATIONS = ("push_source", "push_translations", "pull_source", "pull_translations")
@@ -120,7 +120,7 @@ def build(rows: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     A row is a report row: `id`, `path`, `status` and the case's `scenario`,
     `main_flow` and `path_exception`. Each scenario needs `cli` and `mcp`,
     but `mcp` only when it is MCP-only or its cases all hit the size limit.
-    A path's status is the worst of its cases in the report's order, with
+    A path's status is the worst of its cases (error, fail, pending, pass), with
     `error` shown as `fail`; a required path with no case is `missing`.
     """
     main = [r for r in rows if r["main_flow"]]

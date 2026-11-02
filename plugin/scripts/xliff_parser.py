@@ -1,8 +1,10 @@
 """Parser for XLIFF 1.2 and 2.0 bilingual files (`XLIFF`).
 
 `parse_text` returns one entry per `trans-unit` (1.2) or `segment` (2.0): `text`
-is the raw `target`, `source` the raw `source`, the target `state` a flag, the
-unit's `note` texts the note. A missing, empty or whitespace-only target is
+is the raw `target`, `source` the raw `source`, the target `state` a flag. The
+note is the `note` texts of the enclosing groups, then of the unit, decoded,
+each prefixed `[from:X] ` when it has a `from`, as Transifex reads XLIFF 1.2
+source files (2.0 follows the same rule). A missing, empty or whitespace-only target is
 untranslated; `translate="no"` is not an entry. The key is the unit `id`,
 prefixed with the file's `original` when there are several. Malformed XML, a
 DOCTYPE and a repeated key raise `ParseError`.
@@ -11,6 +13,7 @@ Standard library only; no network access.
 
 from __future__ import annotations
 
+import html
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional, Set, Tuple, Union
@@ -35,22 +38,36 @@ class _Item:
     unit: xml_reader.Element  # the trans-unit or unit
     container: xml_reader.Element  # the element holding source and target
     flags: Tuple[str, ...]
+    notes: List[xml_reader.Element]  # the groups' notes, then the unit's
 
 
-def _units(
-    file_element: xml_reader.Element, tag: str
-) -> List[Tuple[xml_reader.Element, str]]:
+def _own_notes(element: xml_reader.Element) -> List[xml_reader.Element]:
+    notes = element.find_all("note")  # 1.2; 2.0 holds them in `notes`
+    for holder in element.find_all("notes"):
+        notes.extend(holder.find_all("note"))
+    return notes
+
+
+_Unit = Tuple[xml_reader.Element, str, List[xml_reader.Element]]
+
+
+def _units(file_element: xml_reader.Element, tag: str) -> List[_Unit]:
     """The units below a file in document order, each with its `translate`
-    (the nearest attribute wins: the unit's, the group's, the file's).
+    (the nearest attribute wins: the unit's, the group's, the file's) and its
+    notes, the enclosing groups' first.
     """
-    found: List[Tuple[xml_reader.Element, str]] = []
-    pending = [(file_element, "")]
+    found: List[_Unit] = []
+    pending: List[_Unit] = [(file_element, "", [])]
     while pending:
-        element, inherited = pending.pop()
+        element, inherited, notes = pending.pop()
         translate = element.attrs.get("translate", inherited)
+        if element.tag == "group" or element.tag == tag:
+            notes = notes + _own_notes(element)
         if element is not file_element and element.tag == tag:
-            found.append((element, translate))
-        pending.extend((child, translate) for child in reversed(element.children))
+            found.append((element, translate, notes))
+        pending.extend(
+            (child, translate, notes) for child in reversed(element.children)
+        )
     return found
 
 
@@ -71,7 +88,7 @@ def _items(
         if language is None:
             language = file_element.attrs.get("target-language")
         prefix = _file_name(file_element) + ":" if prefix_keys else ""
-        for unit_element, translate in _units(file_element, tag):
+        for unit_element, translate, notes in _units(file_element, tag):
             unit_id = unit_element.attrs.get("id")
             if unit_id is None:
                 continue
@@ -88,7 +105,7 @@ def _items(
                 continue
             if not version2:
                 items.append(
-                    _Item(key, unit_element, unit_element, _state(unit_element))
+                    _Item(key, unit_element, unit_element, _state(unit_element), notes)
                 )
                 continue
             segments = unit_element.find_all("segment")
@@ -96,7 +113,7 @@ def _items(
                 name = key if len(segments) == 1 else f"{key}[{index}]"
                 state = segment.attrs.get("state")
                 items.append(
-                    _Item(name, unit_element, segment, (state,) if state else ())
+                    _Item(name, unit_element, segment, (state,) if state else (), notes)
                 )
     return items, language
 
@@ -107,11 +124,16 @@ def _state(unit: xml_reader.Element) -> Tuple[str, ...]:
     return (state,) if state else ()
 
 
-def _note(document: xml_reader.XmlDocument, unit: xml_reader.Element) -> Optional[str]:
-    notes = unit.find_all("note")  # 1.2; 2.0 holds them in `notes`
-    for holder in unit.find_all("notes"):
-        notes.extend(holder.find_all("note"))
-    texts = [document.inner(note).strip() for note in notes]
+def _note_text(document: xml_reader.XmlDocument, note: xml_reader.Element) -> str:
+    text = html.unescape(document.inner(note)).strip()
+    author = note.attrs.get("from", "").strip()
+    return f"[from:{author}] {text}" if text and author else text
+
+
+def _note(
+    document: xml_reader.XmlDocument, notes: List[xml_reader.Element]
+) -> Optional[str]:
+    texts = [_note_text(document, note) for note in notes]
     return "\n".join(text for text in texts if text) or None
 
 
@@ -131,7 +153,7 @@ def parse_catalog(text: str) -> Tuple[List[Entry], Optional[str]]:
                 line=item.unit.line,
                 flags=item.flags,
                 source=document.inner(sources[0]) if sources else None,
-                note=_note(document, item.unit),
+                note=_note(document, item.notes),
             )
         )
     return entries, language

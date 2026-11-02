@@ -38,7 +38,11 @@ LOCAL: Dict[str, Dict[str, Any]] = {
     },
     DOWNLOAD: {"resource": "en-json", "path": "out/en.json"},
 }
-NEW: Dict[str, Any] = {"resource": "fr-po", "name": "French PO", "i18n_format": "PO"}
+NEW: Dict[str, Any] = {
+    "resource": "fr-json",
+    "name": "French",
+    "i18n_format": "KEYVALUEJSON",
+}
 PREVIEW_KEYS = {"status", "summary", "rejected", "confirmation_id", "expires_at"}
 ISSUED_FILE_KEYS = {"transfer_id", "resource", "path", "ticket_url", "command"}
 
@@ -125,9 +129,9 @@ def test_a_source_preview_has_the_planned_keys(start: Any) -> None:
             "will_create": False,
         },
         {
-            "resource": "fr-po",
+            "resource": "fr-json",
             "path": "locales/en.json",
-            "i18n_format": "PO",
+            "i18n_format": "KEYVALUEJSON",
             "bytes": 5,
             "will_create": True,
         },
@@ -223,7 +227,7 @@ def test_a_bad_file_is_rejected_while_the_others_go_on(
     start: Any, tool: str, change: Dict[str, Any], category: str, field: Optional[str]
 ) -> None:
     good = (
-        {**LOCAL[tool], **NEW, "resource": "good-po", "path": "locales/good.json"}
+        {**LOCAL[tool], **NEW, "resource": "good-json", "path": "locales/good.json"}
         if tool == SOURCE
         else {**LOCAL[tool], "language": "de", "path": "locales/de.json"}
     )
@@ -253,6 +257,16 @@ def test_a_format_matches_an_existing_resource_ignoring_case(start: Any) -> None
     preview = _call(start(), SOURCE, files=files)[1]
     assert preview["status"] == "confirmation_required"
     assert preview["rejected"] == []
+
+
+def test_a_file_in_a_format_the_route_cannot_apply_is_unstubbed(start: Any) -> None:
+    stub = start()
+    before = stub.state.read_bytes()
+    files = [{**LOCAL[SOURCE], **NEW, "i18n_format": "PO"}]
+    is_error, text = _call(stub, SOURCE, files=files)
+    assert is_error is True and "only KEYVALUEJSON files, not PO" in text
+    assert stub.log_lines()[-1]["outcome"] == "unstubbed"
+    assert stub.state.read_bytes() == before
 
 
 def test_every_file_of_a_native_project_is_rejected(start: Any) -> None:
@@ -430,10 +444,10 @@ def test_a_confirmed_call_writes_the_resource_transfer_and_ticket(start: Any) ->
     resources = state["organizations"][0]["projects"][0]["resources"]
     assert [(r["slug"], r["name"], r["i18n_format"]) for r in resources] == [
         ("en-json", "en.json", "KEYVALUEJSON"),
-        ("fr-po", "French PO", "PO"),
+        ("fr-json", "French", "KEYVALUEJSON"),
     ]
     assert resources[1]["strings"] == []
-    assert [t["resource"] for t in state["transfers"]] == ["en-json", "fr-po"]
+    assert [t["resource"] for t in state["transfers"]] == ["en-json", "fr-json"]
     for entry, transfer, ticket in zip(issued, state["transfers"], state["tickets"]):
         assert transfer == {
             "transfer_id": entry["transfer_id"],
@@ -464,7 +478,7 @@ def test_a_confirmed_call_writes_the_resource_transfer_and_ticket(start: Any) ->
             "bytes": 5,
             "sha256": SHA,
             "options": {
-                "replace_edited_strings": entry["resource"] == "fr-po",
+                "replace_edited_strings": entry["resource"] == "fr-json",
                 "keep_translations": False,
             },
         }
@@ -512,7 +526,7 @@ def test_the_order_of_the_files_does_not_matter_to_the_confirmation(
     files = [LOCAL[SOURCE], {**LOCAL[SOURCE], **NEW}]
     preview = _call(stub, SOURCE, files=files)[1]
     reply = _confirm(stub, SOURCE, preview, files=files[::-1])
-    assert [f["resource"] for f in reply[1]["files"]] == ["en-json", "fr-po"]
+    assert [f["resource"] for f in reply[1]["files"]] == ["en-json", "fr-json"]
 
 
 def test_a_second_confirmed_call_with_one_confirmation_issues_nothing(
@@ -705,13 +719,15 @@ def test_an_upload_past_its_expiry_fails_only_when_no_bytes_were_claimed(
     _patch(stub, changes)
     (reply,) = _files(stub, entry["transfer_id"])
     assert (reply["status"], "expires_at" in reply) == (status, False)
-    stored = json.loads(stub.state.read_text(encoding="utf-8"))["transfers"][0]
+    state = json.loads(stub.state.read_text(encoding="utf-8"))
+    stored = state["transfers"][0]
     if code is None:
         assert (stored["status"], "error" in reply) == ("awaiting_bytes", False)
     else:
         assert reply["error"]["code"] == code
         assert reply["error"]["retryable"] is True
-        assert stored["status"] == "failed"
+        # the ticket is expired too, so the upload route refuses it
+        assert (stored["status"], state["tickets"][0]["expired"]) == ("failed", True)
 
 
 def test_an_unknown_or_foreign_id_is_only_not_found(start: Any) -> None:

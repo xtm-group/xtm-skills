@@ -10,13 +10,15 @@ earlier server process, is seen by the next call. A handler that changes the
 state has it written back before the reply. Each call appends one line to the
 log: `seq`, `turn`, `name`, `arguments`, `_meta`, `outcome` and `result`, and
 `capabilities` (`[{"url", "upload"}]`) when the handler handed out URLs.
-`outcome` is `ok`, `error` or `unstubbed`. `result` is the tool's result; for an
+`outcome` is `ok`, `error` or `unstubbed` (no handler, or one that raised
+`errors.Unstubbed`). `result` is the tool's result; for an
 error it is the error object the tool raised (`ToolError.body`), else the text.
 A pseudo-tool call a handler or route logs is a line of its own with the same
 fields and `pseudo: true`. The turn is the integer held in the `--turn` file,
 0 when the file is missing.
 With `--http-port` and any route registered, the routes are served on
-`127.0.0.1` at that port (`local_http`) while the server runs. Route requests
+`--http-host` (default `127.0.0.1`) at that port (`local_http`) while the server runs; a port still
+taken after about two seconds leaves the tools served without routes. Route requests
 and tool calls take turns on one lock, so the state file and the log stay
 consistent; a route that fails answers 500 and changes nothing.
 While the state says the user is not signed in, `tools/list` lists no tools,
@@ -31,7 +33,8 @@ import copy
 import json
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import IO, Any, Dict, List, Optional, Tuple
 
@@ -59,6 +62,8 @@ PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
+BIND_ATTEMPTS = 10
+BIND_PAUSE_SECONDS = 0.2
 
 
 def _read_turn(path: Optional[Path]) -> int:
@@ -164,6 +169,11 @@ class Server:
                 text = value if isinstance(value, str) else json.dumps(value)
                 reply = _text_result(text, False)
                 result = value
+            except errors.Unstubbed as gap:  # beyond the stub: fails the case
+                outcome = "unstubbed"
+                text = f"{errors.unstubbed(name)}: {gap}"
+                reply = _text_result(text, True)
+                result = text
             except errors.ToolError as error:  # a message meant to be seen
                 outcome = "error"
                 text = str(error)
@@ -299,21 +309,38 @@ def default_registry() -> Registry:
     return registry
 
 
+def _start_routes(host: str, port: int, server: Server) -> Optional[HTTPServer]:
+    """The routes' host, or None when the port stays taken.
+
+    Every turn's server uses the same port, so the last turn's may hold it for
+    a moment. A port that stays taken leaves the tools served without routes."""
+    for attempt in range(BIND_ATTEMPTS):
+        try:
+            return local_http.start(port, server.answer, host)
+        except OSError as err:
+            if attempt == BIND_ATTEMPTS - 1:
+                sys.stderr.write(f"stub routes not served on port {port}: {err}\n")
+                return None
+            time.sleep(BIND_PAUSE_SECONDS)
+    return None
+
+
 def main(argv: Optional[List[str]] = None, registry: Optional[Registry] = None) -> int:
     parser = argparse.ArgumentParser(description="Stub MCP server over stdio.")
     parser.add_argument("--state", required=True, type=Path)
     parser.add_argument("--log", required=True, type=Path)
     parser.add_argument("--turn", type=Path)
     parser.add_argument("--http-port", type=int)
+    parser.add_argument("--http-host", default="127.0.0.1")
     args = parser.parse_args(argv)
     if not _reachable(args.state):
         return 1  # the host reports that the server failed to connect
     registry = registry or default_registry()
-    base_url = f"http://127.0.0.1:{args.http_port}" if args.http_port else ""
+    base_url = f"http://{args.http_host}:{args.http_port}" if args.http_port else ""
     server = Server(registry, args.state, args.log, args.turn, base_url)
     http = None
     if base_url and registry.has_routes():
-        http = local_http.start(args.http_port, server.answer)
+        http = _start_routes(args.http_host, args.http_port, server)
     try:
         server.serve(sys.stdin, sys.stdout)
     finally:
