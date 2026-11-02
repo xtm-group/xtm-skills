@@ -1,6 +1,6 @@
 # Content check report
 
-Fixed layout and wording. Fill each `<…>` from the check's result; leave out a line with nothing to show.
+Fixed layout and wording: say each quoted line word for word. Fill each `<…>` from the check's result; leave out a line with nothing to show.
 
 ## Report
 
