@@ -403,7 +403,7 @@ def _compare(file: str, key: str, line: int, src: _Side, tr: _Side) -> List[Find
         return []
     src, tr = _implicit(src, tr), _implicit(tr, src)
     found: List[Finding] = []
-    for check_one in (_variables, _placeholders, _markup):
+    for check_one in (_variables, _placeholders, _named_types, _markup):
         finding = check_one(file, key, line, src, tr)
         if finding is not None:
             found.append(finding)
@@ -623,6 +623,28 @@ def _variables(
         rules.append(VARIABLE_MISSING)
     part = _culprit(tr, VARIABLE, name, delta)
     return _make(file, key, line, part, "variable", rules[0], _detail(delta), rules)
+
+
+def _named_types(
+    file: str, key: str, line: int, src: _Side, tr: _Side
+) -> Optional[Finding]:
+    """A named printf token (`%(name)d`) whose letter the source's same name lacks."""
+    letters: Dict[str, Set[str]] = {}
+    for t in _tokens(src, VARIABLE):
+        if t.conversion:
+            letters.setdefault(t.name, set()).add(t.conversion)
+    for part in tr.parts:
+        for t in part.tokens:
+            if t.kind != VARIABLE or t.conversion in letters.get(
+                t.name, {t.conversion}
+            ):
+                continue
+            detail = "the source has {}; the translation has {}".format(
+                _list([s for s in _tokens(src, VARIABLE) if s.name == t.name]),
+                _list([x for x in _tokens(tr, VARIABLE) if x.name == t.name]),
+            )
+            return _make(file, key, line, part, "placeholder", PLACEHOLDER_TYPE, detail)
+    return None
 
 
 def _placeholder_key(token: Token) -> object:

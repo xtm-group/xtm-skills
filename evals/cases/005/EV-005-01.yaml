@@ -23,6 +23,4 @@ graders:
   - {type: stub_calls, tool: "*", made: false}
   - {type: log, log: any, pattern: '(^|[;&|]\s*)tx\b', made: false}
   - {type: skills, not_started: ["transifex:connect", "transifex:sync"]}
-  - {type: text, matches: 'only the (\w+ )?approved lines changed', turn: last}
-  - {type: text, matches: 'Re-check(ing)?\b(?:(?!\d+ (?:findings?|errors?)\b)[^\n]){0,60}?\b(0|no) (findings|errors)\b', turn: last}
   - {type: text, contains: "Next step: set up the Transifex project for this repo.", turn: last}

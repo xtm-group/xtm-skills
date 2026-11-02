@@ -394,7 +394,11 @@ def test_a_too_large_file_is_counted_from_the_real_inventory(tmp_path: Path) -> 
     )
     found = locale_check.inputs(repo, source_language="en")
     assert [f.path for f in found.files] == ["src/locales/en.json"]
-    assert found.too_large == 1
+    # the inventory's sample names it, so the report can too
+    assert found.not_checked == [
+        {"file": "src/locales/de.json", "reason": "too-large", "format": None}
+    ]
+    assert found.too_large == 0
 
 
 def test_the_checked_formats_are_the_shared_parser_table() -> None:

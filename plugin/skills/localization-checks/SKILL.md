@@ -49,7 +49,7 @@ description: >-
    - When the developer asked for this step alone, run nothing after it: end with this skill's own next-step line.
    - One yes approves one preview of one step, never two steps.
 
-**Fixed lines.** Say each line in quotes in this skill and in `references/report.md` word for word, filling in only its `<…>`. A line of your own may follow it; it never replaces it.
+**Fixed lines.** Say each line in quotes in this skill and in `references/report.md` word for word, without the quotation marks, filling in only its `<…>`. A line of your own may follow it; it never replaces it.
 
 ## The edit loop
 

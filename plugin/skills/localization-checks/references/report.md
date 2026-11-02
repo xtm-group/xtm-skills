@@ -1,6 +1,6 @@
 # Content check report
 
-Fixed layout and wording: say each quoted line word for word. Fill each `<…>` from the check's result; leave out a line with nothing to show.
+Fixed layout and wording: say each quoted line word for word, without the quotation marks. Fill each `<…>` from the check's result; leave out a line with nothing to show.
 
 ## Report
 
@@ -17,9 +17,9 @@ Fixed layout and wording: say each quoted line word for word. Fill each `<…>` 
 - **GitApp parse failure** (setup type GitApp): "If <file> is merged to the default branch as it is, GitApp's sync of it will fail."
 - **Not compared:** "<file> (<key, or 'whole file'>): not compared, <no source file | key not in the source file | language unknown>." (`no-source-file`, `no-source-key`, `language-unknown`).
 - **Not checked, format:** "<file>: not checked, <format> is outside the checked formats (JSON, Structured JSON, YAML, PO, Android XML, XLIFF)."
-- **Not checked, path:** `unsafe-path` "<file>: not checked, it is a link or outside the repo."; `secret` "<file>: not checked, it may hold secrets, so it is never read."
+- **Not checked, path:** `unsafe-path` "<file>: not checked, it is a link or outside the repo."; `secret` "<file>: not checked, it may hold secrets, so it is never read."; `too-large` "<file>: not checked, it is over 2 MB."
 - The "Not compared" and "Not checked" lists show at most 5 items each, then "<m> more; ask to see them."
-- **Not checked, too large** (`too_large`): "<k> files not checked: each is over 2 MB."
+- **Not checked, too large** (`too_large`, the ones not named): "<k> more files not checked: each is over 2 MB."
 - **Source language unclear** (flag `source-language-unclear`): "The source language is not clear, so no translation was compared with its source."
 - **No findings:** "No errors found in the locale files."
 
@@ -54,7 +54,7 @@ The first that applies, in this order. Each is an offer; none runs here.
 1. **No setup type:** "Choose a setup type first; I can show the localization plan with the options."
 2. **No project link, a setup type chosen** (the check read no config, so the type is the developer's choice): "Next step: set up the Transifex project for this repo. Say when you want to start."
 3. **File-based with a project link** (a `.tx/config`), each on its own line and each needing its own yes:
-   - source files changed, or nothing needed fixing: "Next, I can push the fixed source strings (source push)."
+   - source files changed, or nothing needed fixing: "Next, I can push the source strings (source push)."
    - translation files changed: "Next, I can push the fixed translations (translation push)."
    - A file that still fails to parse is never in either push.
 4. **GitApp:** "GitApp reads your default branch: commit the fixes and merge them, and GitApp syncs them."

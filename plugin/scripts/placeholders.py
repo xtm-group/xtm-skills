@@ -64,7 +64,7 @@ ICU_FRAMEWORKS = ("react-intl", "angular-i18n", "lingui", "next-intl")
 class Token:
     """One token with character offsets `start` and `end`. `index` is a positional
     placeholder's position (`%1$s` is 1, `{0}` is 0), `conversion` the printf
-    letter, `attrs` a tag's sorted attribute names. For a typed ICU argument
+    letter (a named `%(name)s` has one too), `attrs` a tag's sorted attribute names. For a typed ICU argument
     `raw` and `end` cover its head only (`{count`).
     """
 
@@ -137,8 +137,12 @@ def extract(
     return result
 
 
-def _variable(result: Tokens, name: str, text: str, start: int, end: int) -> None:
-    result.tokens.append(Token(VARIABLE, name, text[start:end], start, end))
+def _variable(
+    result: Tokens, name: str, text: str, start: int, end: int, conversion: str = ""
+) -> None:
+    result.tokens.append(
+        Token(VARIABLE, name, text[start:end], start, end, conversion=conversion)
+    )
 
 
 def _positional(
@@ -326,7 +330,7 @@ def _percent(
             return j + 1
         tail = _NAMED_TAIL.match(text, j + 1)
         if tail:
-            _variable(result, name, text, i, tail.end())
+            _variable(result, name, text, i, tail.end(), tail.group()[-1])
             return tail.end()
         return j + 1
     if java:
