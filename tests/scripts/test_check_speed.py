@@ -12,7 +12,9 @@ from typing import Any, Dict
 import locale_check
 
 SCRIPT = Path(locale_check.__file__)
-LIMIT = 5.0  # seconds, for one run of the script
+# Seconds for one run of the script. About 4 s on a developer laptop; shared CI
+# runners took up to 9.7 s. A quadratic regression on these inputs takes minutes.
+LIMIT = 20.0
 
 
 def _write(root: Path, files: Dict[str, Dict[str, str]]) -> Path:

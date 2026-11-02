@@ -232,8 +232,6 @@ def _text_findings(
 ) -> List[Finding]:
     errors = cache.tokens(text, syntax).errors
     icu_errors = cache.message(text).errors if syntax == "icu" else []
-    if not errors and not icu_errors:
-        return []
     found: List[Tuple[int, Finding]] = []
 
     def add(offset: int, type_: str, rule: str, detail: str, excerpt: str) -> None:
@@ -306,8 +304,6 @@ def _text_parts(cache: Cache, text: str, syntax: str) -> _Side:
         a.type == "select" for a in icu_parser.arguments(message)
     )
     whole.select = select
-    if "plural" not in text and "selectordinal" not in text:
-        return whole
     plurals = list(_outer_plurals(message.nodes))
     if not plurals:
         return whole
@@ -524,12 +520,10 @@ def _diff(
         )
         if tr.can_miss:
             delta.missing = sorted(_missing(src, tr, kind, keyfn), key=str)
-    if delta.extra:
-        extra_labels = _labels(target_all, keyfn, labelfn)
-        delta.extra_text = [extra_labels[k] for k in delta.extra]
-    if delta.missing:
-        missing_labels = _labels(source_all, keyfn, labelfn)
-        delta.missing_text = [missing_labels[k] for k in delta.missing]
+    extra_labels = _labels(target_all, keyfn, labelfn)
+    missing_labels = _labels(source_all, keyfn, labelfn)
+    delta.extra_text = [extra_labels[k] for k in delta.extra]
+    delta.missing_text = [missing_labels[k] for k in delta.missing]
     return delta
 
 

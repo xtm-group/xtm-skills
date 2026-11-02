@@ -11,8 +11,9 @@ names), so a file no parser accepts shows as one that doesn't parse. In a group 
 `check` reads each file through its format's parser and runs the plural
 checks, the Android format checks and the comparison with the paired source
 file. A translation takes its source file's token syntax; a file with no
-source decides its own. Each text is parsed once per file, a source file's
-once for its whole group. A file two groups list is checked once, as the
+source decides its own. The plural and comparison checks parse each text once
+per file, a source file's once for its whole group; the syntax decision parses
+the few typed strings on its own. A file two groups list is checked once, as the
 first group's (a source or translation role wins over `unknown`). The whole
 result prints through `script_result.ok`: over 4096 bytes it goes to a
 temporary file outside the repo. `--files` limits the check to some of the
@@ -33,7 +34,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import (
     Any,
-    Callable,
     Dict,
     Iterable,
     Iterator,
@@ -159,9 +159,9 @@ def inputs(
     found.refused = sum(skipped["reasons"].get(r, 0) for r in _REFUSED)
     for path in skipped["sample"]:
         reason = _refusal(repo, path)
-        if reason is not None and found.refused and path not in chosen:
+        if reason is not None:
             found.not_checked.append({"file": path, "reason": reason, "format": None})
-            found.refused -= 1
+            found.refused = max(0, found.refused - 1)
     found.files.sort(key=lambda f: f.path)
     found.not_checked.sort(key=lambda f: f["file"])
     return found
@@ -195,20 +195,17 @@ def _group_files(group: Dict[str, Any], unclear: bool) -> Iterator[LocaleFile]:
 
 
 def file_syntax(
-    framework: Optional[str],
-    icu_plugin: bool,
-    entries: Sequence[Entry],
-    parse: Callable[[str], icu_parser.Message] = icu_parser.parse,
+    framework: Optional[str], icu_plugin: bool, entries: Sequence[Entry]
 ) -> Tuple[str, bool]:
     """The token syntax of a file's strings, and whether i18next suffix plurals
     apply. With no framework, or one with no token syntax of its own, a file is
     ICU when a string (a bilingual entry's source text included) holds a typed
-    `plural`, `select` or `selectordinal` argument. `parse` reads an ICU text."""
+    `plural`, `select` or `selectordinal` argument."""
     if framework == "i18next":
         return ("icu", False) if icu_plugin else ("i18next", True)
     syntax = placeholders.syntax_for_framework(framework)
     if syntax == "generic":
-        typed = any(_typed(t, parse) for entry in entries for t in _texts(entry))
+        typed = any(_typed(t) for entry in entries for t in _texts(entry))
         syntax = "icu" if typed else "generic"
     return syntax, False
 
@@ -225,11 +222,12 @@ def _texts(entry: Entry) -> Iterator[str]:
 _TYPED_HINT = re.compile(r",\s*(?:plural|selectordinal|select)\s*[,}]")
 
 
-def _typed(text: str, parse: Callable[[str], icu_parser.Message]) -> bool:
+def _typed(text: str) -> bool:
     if not _TYPED_HINT.search(text):
         return False
     return any(
-        arg.type in icu_parser.BRANCH_TYPES for arg in icu_parser.arguments(parse(text))
+        arg.type in icu_parser.BRANCH_TYPES
+        for arg in icu_parser.arguments(icu_parser.parse(text))
     )
 
 
@@ -337,8 +335,8 @@ def check(
             cache[item.path] = _parse(repo, item)
         return cache[item.path]
 
-    # Each file's texts are parsed once. A source file's parses serve its own
-    # check, its group's syntax and its translations, until the last of them.
+    # The plural and comparison checks parse each text once per file. A source
+    # file's parses serve its own check and its translations', until the last.
     texts: Dict[str, placeholders.Cache] = {}
     uses: Dict[str, int] = {}
     for item in selected:
@@ -354,19 +352,6 @@ def check(
         if uses[item.path]:
             texts[item.path] = kept
         return kept
-
-    decided: Dict[Tuple[str, Optional[str]], Tuple[str, bool]] = {}
-
-    def syntax_of(
-        item: LocaleFile,
-        framework: Optional[str],
-        entries: Sequence[Entry],
-        read: placeholders.Cache,
-    ) -> Tuple[str, bool]:
-        key = (item.path, framework)
-        if key not in decided:
-            decided[key] = file_syntax(framework, icu_plugin, entries, read.message)
-        return decided[key]
 
     flags = list(found.flags)
     findings: List[Finding] = []
@@ -391,14 +376,8 @@ def check(
         entries = parsed.entries
         source_entries = parsed_of(source).entries if source is not None else None
         # a translation takes its source's syntax; a file with none decides its own
-        if (
-            source is not None
-            and source_texts is not None
-            and source_entries is not None
-        ):
-            syntax, i18next = syntax_of(source, framework, source_entries, source_texts)
-        else:
-            syntax, i18next = syntax_of(item, framework, entries or [], own_texts)
+        decider = (entries or []) if source_entries is None else source_entries
+        syntax, i18next = file_syntax(framework, icu_plugin, decider)
         own: List[Finding] = []
         if entries is None:
             error = parsed.error or ParseError("the file doesn't parse", 1)

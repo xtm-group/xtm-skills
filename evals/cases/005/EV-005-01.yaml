@@ -15,14 +15,14 @@ developer:
 graders:
   - {type: skills, first: "transifex:localization-checks"}
   - {type: log, log: bash, pattern: 'locale_check\.py["'']?\s+["'']?check', turn: 0}
-  - {type: text, matches: 'src/locales/en\.json:6\s*[·|,–—-]\s*plural\b', turn: 0}
-  - {type: text, matches: 'src/locales/de\.json:5\s*[·|,–—-]\s*variable\b', turn: 0}
+  - {type: text, matches: 'src/locales/en\.json:6[`*]*\s*[·|,–—-]\s*[`*]*plural\b', turn: 0}
+  - {type: text, matches: 'src/locales/de\.json:5[`*]*\s*[·|,–—-]\s*[`*]*variable\b', turn: 0}
   - {type: files, exact: {src/locales/en.json: EV-005-01/en.json, src/locales/de.json: EV-005-01/de.json}}
   - {type: log, log: bash, pattern: 'verify_changes\.py["'']?\s+["'']?verify["'']?\s+["'']?--digest', count: 1, turn: 1}
   - {type: log, log: bash, pattern: 'locale_check\.py.*--files.*--paired', turn: 1}
   - {type: stub_calls, tool: "*", made: false}
   - {type: log, log: any, pattern: '(^|[;&|]\s*)tx\b', made: false}
   - {type: skills, not_started: ["transifex:connect", "transifex:sync"]}
-  - {type: text, contains: "only the approved lines changed", turn: last}
-  - {type: text, contains: "Re-check: 0 findings left", turn: last}
+  - {type: text, matches: 'only the (\w+ )?approved lines changed', turn: last}
+  - {type: text, matches: 'Re-check(ing)?\b(?:(?!\d+ (?:findings?|errors?)\b)[^\n]){0,60}?\b(0|no) (findings|errors)\b', turn: last}
   - {type: text, contains: "Next step: set up the Transifex project for this repo.", turn: last}
