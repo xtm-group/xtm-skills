@@ -330,13 +330,14 @@ def test_files_the_check_cannot_read_are_not_checked(tmp_path: Path) -> None:
     result = _check(repo, "--source-language", "en")
     assert result["not_checked"] == {
         "count": 2,
-        "too_large": 1,
+        "too_large": 0,
         "sample": [
             {
                 "file": "_locales/en/messages.json",
                 "reason": "format",
                 "format": "CHROME",
-            }
+            },
+            {"file": "src/locales/it.json", "reason": "too-large", "format": None},
         ],
     }
     assert result["files"]["not_checked"] == 2

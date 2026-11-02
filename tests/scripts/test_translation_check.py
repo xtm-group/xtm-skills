@@ -356,6 +356,21 @@ def test_placeholder_conversion_differs() -> None:
     assert finding.rule == "placeholder-type"
 
 
+def test_named_placeholder_with_another_conversion_is_type() -> None:
+    finding = one(compare({"k": "Hallo %(name)d"}, {"k": "Hello %(name)s"}))
+    assert (finding.type, finding.rule) == ("placeholder", "placeholder-type")
+    assert "'%(name)s'" in finding.detail and "'%(name)d'" in finding.detail
+
+
+def test_named_placeholders_may_be_reordered() -> None:
+    assert compare({"k": "%(b)d %(a)s"}, {"k": "%(a)s %(b)d"}).findings == []
+
+
+def test_a_named_placeholder_missing_is_a_variable_finding_only() -> None:
+    finding = one(compare({"k": "Hallo"}, {"k": "Hello %(name)s"}))
+    assert finding.rule == "variable-missing"
+
+
 def test_unnumbered_placeholders_are_compared_in_order() -> None:
     finding = one(compare({"k": "%d y %s"}, {"k": "%s and %d"}))
     assert finding.rule == "placeholder-type"

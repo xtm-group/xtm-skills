@@ -86,6 +86,7 @@ _BY_EXTENSION = {
 _UTF8 = ("utf-8", "utf-8-sig", "ascii")
 # the inventory's skip reasons for a path it refused to read
 _REFUSED = ("secret", "unsafe-path")
+TOO_LARGE = "too-large"
 # the plural rules that hold a translation back from a push
 _PUSH_RULES = (plural_check.MISSING, plural_check.OTHER_MISSING)
 
@@ -134,7 +135,7 @@ def inputs(
     )
     skipped = collected["skipped"]
     found = Inputs(
-        too_large=skipped["reasons"].get("too-large", 0),
+        too_large=skipped["reasons"].get(TOO_LARGE, 0),
         configs=collected["configs"],
         errors=collected["errors"],
     )
@@ -155,25 +156,34 @@ def inputs(
                 {"file": item.path, "reason": "format", "format": item.format or None}
             )
     # the inventory's sample mixes its skip reasons: a sampled path the guard
-    # refuses is named, the rest only counted
+    # refuses or that is too large is named, the rest only counted
     found.refused = sum(skipped["reasons"].get(r, 0) for r in _REFUSED)
     for path in skipped["sample"]:
         reason = _refusal(repo, path)
-        if reason is not None:
-            found.not_checked.append({"file": path, "reason": reason, "format": None})
+        if reason == TOO_LARGE and found.too_large:
+            found.too_large -= 1
+        elif reason in _REFUSED:
             found.refused = max(0, found.refused - 1)
+        else:
+            continue
+        found.not_checked.append({"file": path, "reason": reason, "format": None})
     found.files.sort(key=lambda f: f.path)
     found.not_checked.sort(key=lambda f: f["file"])
     return found
 
 
 def _refusal(repo: Any, path: str) -> Optional[str]:
-    """The inventory's skip reason for a path the guard refuses, else None."""
+    """The inventory's skip reason for a path the guard refuses or one over its
+    size limit, else None."""
     try:
-        guard_path(repo, path, written=False)
+        real = guard_path(repo, path, written=False)
     except PathRefused as exc:
         return "secret" if exc.code == "env-file" else "unsafe-path"
-    return None
+    try:
+        size = real.stat().st_size
+    except OSError:
+        return None
+    return TOO_LARGE if size > inventory.MAX_FILE_BYTES else None
 
 
 def _group_files(group: Dict[str, Any], unclear: bool) -> Iterator[LocaleFile]:
