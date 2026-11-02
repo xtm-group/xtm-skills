@@ -16,7 +16,6 @@ Standard library only; no network access.
 from __future__ import annotations
 
 import bisect
-import operator
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -119,9 +118,6 @@ def syntax_for_framework(framework: Optional[str]) -> str:
     }.get(framework or "", "generic")
 
 
-_SPAN = operator.attrgetter("start", "end")  # text order
-
-
 def extract(
     text: str, syntax: str = "generic", message: Optional[icu_parser.Message] = None
 ) -> Tokens:
@@ -136,8 +132,8 @@ def extract(
     else:
         _scan(text, syntax, result)
     _markup(text, result, syntax == "icu")
-    result.tokens.sort(key=_SPAN)
-    result.errors.sort(key=_SPAN)
+    result.tokens.sort(key=lambda t: (t.start, t.end))
+    result.errors.sort(key=lambda e: (e.start, e.end))
     return result
 
 
@@ -392,15 +388,10 @@ def _printf(
 def _icu_tokens(text: str, result: Tokens, message: icu_parser.Message) -> None:
     if message.errors:
         return
-    tokens = result.tokens
     for arg in icu_parser.arguments(message):
         # a typed argument's token covers its head only (`{count`)
-        start, name = arg.start, arg.name
-        end = text.find(",", start) if arg.type else arg.end
-        if is_index(name):
-            _positional(result, int(name), "", text, start, end)
-        else:  # `_variable`, inline: a long message holds many
-            tokens.append(Token(VARIABLE, name, text[start:end], start, end))
+        end = text.find(",", arg.start) if arg.type else arg.end
+        _name_token(result, arg.name, text, arg.start, end)
 
 
 # the lookahead stops a long name being retried at every shorter length (an unclosed `<aaa…` stays linear);
@@ -574,46 +565,22 @@ def _close(
 
 # --- XLIFF inline elements and the cache ----------------------------------------
 
-# XLIFF 1.2 and 2.0 inline elements: a start, end or empty tag of one (an
-# attribute value may hold braces, as Angular's `equiv-text="{{ name }}"`)
-_XLIFF_TAG = re.compile(
-    r"<(/?)(x|g|ph|bx|ex|bpt|ept|it|mrk|pc|sc|ec|sm|em)(?![\w:.-])"
-    r"(?:[^<>\"']|\"[^\"]*\"|'[^']*')*?(/?)>"
+# XLIFF 1.2 and 2.0 inline elements: a start, end or empty tag of one, or a
+# 1.2 `ph`, `bpt`, `ept` or `it` with its native code (an attribute value may
+# hold braces, as Angular's `equiv-text="{{ name }}"`)
+_ATTRS = r"(?![\w:.-])(?:[^<>\"']|\"[^\"]*\"|'[^']*')*?"
+_XLIFF_INLINE = re.compile(
+    r"<(ph|bpt|ept|it)" + _ATTRS + r"(?<!/)>.*?</\1\s*>"
+    r"|</?(?:x|g|ph|bx|ex|bpt|ept|it|mrk|pc|sc|ec|sm|em)" + _ATTRS + r"/?>",
+    re.S,
 )
-# 1.2 elements whose content is native code, not text
-_NATIVE_CODE = ("ph", "bpt", "ept", "it")
 
 
 def mask_xliff_inline(text: str) -> str:
     """`text` with each XLIFF inline element's tags, and the native code inside a
     1.2 `ph`, `bpt`, `ept` or `it`, as spaces: same length, so offsets hold.
     What `g`, `mrk` and `pc` hold stays: it is text."""
-    if "<" not in text:
-        return text
-    spans: List[Tuple[int, int]] = []
-    at = 0
-    while True:
-        tag = _XLIFF_TAG.search(text, at)
-        if tag is None:
-            break
-        end = tag.end()
-        name = tag.group(2)
-        if name in _NATIVE_CODE and not tag.group(1) and not tag.group(3):
-            close = re.compile(r"</" + name + r"\s*>").search(text, end)
-            if close is not None:
-                end = close.end()
-        spans.append((tag.start(), end))
-        at = end
-    if not spans:
-        return text
-    kept: List[str] = []
-    position = 0
-    for start, end in spans:
-        kept.append(text[position:start])
-        kept.append(" " * (end - start))
-        position = end
-    kept.append(text[position:])
-    return "".join(kept)
+    return _XLIFF_INLINE.sub(lambda m: " " * len(m.group()), text)
 
 
 class Cache:
