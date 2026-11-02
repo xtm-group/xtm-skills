@@ -49,6 +49,8 @@ description: >-
    - When the developer asked for this step alone, run nothing after it: end with this skill's own next-step line.
    - One yes approves one preview of one step, never two steps.
 
+**Fixed lines.** Say each line in quotes in this skill and in `references/report.md` word for word, filling in only its `<…>`. A line of your own may follow it; it never replaces it.
+
 ## The edit loop
 
 Every step of this skill that changes repo files runs this loop. Each step names only its request to the shared `../../scripts/verify_changes.py`, its preview lines and its re-check. Run the script as `references/scripts.md` says, with the request as one JSON value on stdin. An `error` with no `ok`, from `check` or `verify`, means the command or the request is malformed: say so in one line, correct it and run it once more. A second such error stops `check`: write nothing for this change and say so; for `verify` it counts as `ok: false`.
