@@ -19,7 +19,6 @@ Fixed layout and wording: say each quoted line word for word, without the quotat
 - **Not checked, format:** "<file>: not checked, <format> is outside the checked formats (JSON, Structured JSON, YAML, PO, Android XML, XLIFF)."
 - **Not checked, path:** `unsafe-path` "<file>: not checked, it is a link or outside the repo."; `secret` "<file>: not checked, it may hold secrets, so it is never read."; `too-large` "<file>: not checked, it is over 2 MB."
 - The "Not compared" and "Not checked" lists show at most 5 items each, then "<m> more; ask to see them."
-- **Not checked, too large** (`too_large`, the ones not named): "<k> more files not checked: each is over 2 MB."
 - **Source language unclear** (flag `source-language-unclear`): "The source language is not clear, so no translation was compared with its source."
 - **Framework unknown** (flag `framework-unknown`): "A framework name or app wasn't recognized, so the check worked out the token syntax itself."
 - **Suffix plurals not checked** (flag `suffix-plurals-not-checked`): "Plural keys ending in `_one`/`_other` were not checked as i18next plurals."

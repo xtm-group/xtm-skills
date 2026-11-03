@@ -426,6 +426,7 @@ def test_a_default_glob_group_of_one_file_with_no_language_is_skipped(
         "count": 1,
         "reasons": {"no-language": 1},
         "sample": ["src/i18n/config.json"],
+        "files": {"src/i18n/config.json": "no-language"},
         "gitattributes": [],
     }
 

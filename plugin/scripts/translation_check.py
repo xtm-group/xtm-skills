@@ -143,6 +143,7 @@ def check(
     result = Result()
     bilingual = fmt in BILINGUAL
     translation = role == TRANSLATION
+    in_source = marks_source_text(role, entries)
     if role == UNKNOWN:
         reason = NO_SOURCE_FILE if language else LANGUAGE_UNKNOWN
         result.not_compared.append(NotCompared(file, None, reason))
@@ -167,7 +168,7 @@ def check(
     for entry in entries:
         entry_syntax = po_syntax(entry.flags) if fmt == "PO" else syntax
         result.findings.extend(
-            _well_formed(cache, file, entry, entry_syntax, bilingual, translation)
+            _well_formed(cache, file, entry, entry_syntax, bilingual, in_source)
         )
         if not translation:
             continue
@@ -202,6 +203,15 @@ def check(
     return result
 
 
+def marks_source_text(role: str, entries: Sequence[Entry]) -> bool:
+    """Whether a bilingual file's source-text findings are `in_source_text`: in a
+    translation, or in an unknown file with text of its own (one with none, such
+    as a target-less XLIFF, is a source)."""
+    if role == UNKNOWN:
+        return any(entry.text or entry.plurals for entry in entries)
+    return role == TRANSLATION
+
+
 def _texts(entry: Entry) -> Iterator[str]:
     for text in entry.plurals.values() if entry.plurals else (entry.text,):
         if text:
@@ -214,14 +224,16 @@ def _well_formed(
     entry: Entry,
     syntax: str,
     bilingual: bool,
-    translation: bool,
+    in_source: bool,
 ) -> List[Finding]:
+    # `in_source`: this file is not the source, so its source-text findings
+    # are marked `in_source_text`
     found: List[Finding] = []
     if bilingual:
         for text in (entry.source, entry.source_plural):
             if text:
                 found.extend(
-                    _text_findings(cache, file, entry, text, syntax, translation)
+                    _text_findings(cache, file, entry, text, syntax, in_source)
                 )
     for text in _texts(entry):
         found.extend(_text_findings(cache, file, entry, text, syntax, False))
@@ -621,7 +633,9 @@ def _variables(
 def _named_types(
     file: str, key: str, line: int, src: _Side, tr: _Side
 ) -> Optional[Finding]:
-    """A named printf token (`%(name)d`) whose letter the source's same name lacks."""
+    """A named printf token (`%(name)d`) whose letter the source's same name
+    lacks. A Ruby `%{name}` prints any value, so among Ruby tokens it matches
+    any letter; against another token it reads as `s`."""
     letters: Dict[str, Set[str]] = {}
     for t in _tokens(src, VARIABLE):
         if _letter(t):
@@ -629,6 +643,11 @@ def _named_types(
     for part in tr.parts:
         for t in part.tokens:
             if t.kind != VARIABLE or _letter(t) in letters.get(t.name, {_letter(t)}):
+                continue
+            same = [t] + [s for s in _tokens(src, VARIABLE) if s.name == t.name]
+            if all(x.raw.startswith(("%<", "%{")) for x in same) and any(
+                x.raw.startswith("%{") for x in same
+            ):
                 continue
             detail = "the source has {}; the translation has {}".format(
                 _list([s for s in _tokens(src, VARIABLE) if s.name == t.name]),

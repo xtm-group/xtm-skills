@@ -116,8 +116,6 @@ FRAMEWORKS = (
     "flutter-intl",
     "WordPress gettext",
 )
-# the names that check i18next suffix plurals
-_I18NEXT = ("i18next", "i18next-icu")
 SOURCE_UNPARSEABLE = "source-unparseable"
 
 
@@ -137,16 +135,13 @@ class LocaleFile:
 @dataclass
 class Inputs:
     """The files to check, by path; `not_checked` holds `{"file", "reason",
-    "format"}`. `too_large` counts the files the inventory never read for their
-    size, `refused` those it refused that its sample doesn't name. `flags`
-    holds `source-language-unclear`; `configs` names the configs the inventory
-    read, each with its setup type and whether it links a project, `errors`
-    its config errors and `groups` its group ids."""
+    "format"}`, including the files the inventory skipped as too large, secret
+    or unsafe. `flags` holds `source-language-unclear`; `configs` names the
+    configs the inventory read, each with its setup type and whether it links a
+    project, `errors` its config errors and `groups` its group ids."""
 
     files: List[LocaleFile] = field(default_factory=list)
     not_checked: List[Dict[str, Any]] = field(default_factory=list)
-    too_large: int = 0
-    refused: int = 0
     flags: List[str] = field(default_factory=list)
     configs: List[Dict[str, Any]] = field(default_factory=list)
     errors: List[Dict[str, Any]] = field(default_factory=list)
@@ -165,9 +160,7 @@ def inputs(
     collected = inventory.collect(
         repo, tx_configs, gitapp_configs, globs, source_language
     )
-    skipped = collected["skipped"]
     found = Inputs(
-        too_large=skipped["reasons"].get(TOO_LARGE, 0),
         configs=collected["configs"],
         errors=collected["errors"],
         groups=[group["id"] for group in collected["groups"]],
@@ -188,35 +181,12 @@ def inputs(
             found.not_checked.append(
                 {"file": item.path, "reason": "format", "format": item.format or None}
             )
-    # the inventory's sample mixes its skip reasons: a sampled path the guard
-    # refuses or that is too large is named, the rest only counted
-    found.refused = sum(skipped["reasons"].get(r, 0) for r in _REFUSED)
-    for path in skipped["sample"]:
-        reason = _refusal(repo, path)
-        if reason == TOO_LARGE and found.too_large:
-            found.too_large -= 1
-        elif reason in _REFUSED:
-            found.refused = max(0, found.refused - 1)
-        else:
-            continue
-        found.not_checked.append({"file": path, "reason": reason, "format": None})
+    for path, reason in collected["skipped"]["files"].items():
+        if reason == TOO_LARGE or reason in _REFUSED:
+            found.not_checked.append({"file": path, "reason": reason, "format": None})
     found.files.sort(key=lambda f: f.path)
     found.not_checked.sort(key=lambda f: f["file"])
     return found
-
-
-def _refusal(repo: Any, path: str) -> Optional[str]:
-    """The inventory's skip reason for a path the guard refuses or one over its
-    size limit, else None."""
-    try:
-        real = guard_path(repo, path, written=False)
-    except PathRefused as exc:
-        return _refused_reason(exc.code)
-    try:
-        size = real.stat().st_size
-    except OSError:
-        return None
-    return TOO_LARGE if size > inventory.MAX_FILE_BYTES else None
 
 
 def _refused_reason(code: str) -> str:
@@ -252,17 +222,20 @@ def _by_extension(path: str) -> str:
 
 def _broken_source(group: Dict[str, Any]) -> Optional[str]:
     """The source file of a group with none because no parser reads it: the one
-    `not-locale` file the pattern gives the source language, or a source form;
-    else the one it gives a language of the same base (`en-GB` for `en`)."""
+    `not-locale` file the pattern gives the source language (through the
+    group's `lang_map`), or a source form; else the one it gives a language of
+    the same base (`en-GB` for `en`)."""
     code = group["source_language"]["code"]
     if group["source"] is not None or not code or not group["pattern"]:
         return None
+    mapped = {local: lang for lang, local in group["lang_map"].items()}
     exact: List[str] = []
     same_base: List[str] = []
     for item in group["unmatched"]:
         if item["reason"] != "not-locale":
             continue
         name = inventory.pattern_language(group["pattern"], item["path"])
+        name = mapped.get(name, name) if name else name
         if name == "" or name and languages.key(name) == languages.key(code):
             exact.append(item["path"])
         elif name and languages.base(name) == languages.base(code):
@@ -405,8 +378,6 @@ def check(
     by_path = {item.path: item for item in found.files}
     selected = found.files
     not_checked = found.not_checked
-    too_large = found.too_large
-    refused = found.refused
     not_listed: List[str] = []
     if files is not None:
         given = {path: _repo_path(repo, path) for path in files}
@@ -422,7 +393,6 @@ def check(
             and item.source_file in wanted
         ]
         not_checked = [n for n in not_checked if n["file"] in wanted]
-        too_large = refused = 0
     not_checked = list(not_checked)
     # The plural and comparison checks parse each text once per file. A source
     # file's parses serve its own check and its translations', until the last.
@@ -443,6 +413,7 @@ def check(
             kept[item.path] = pair
         return pair
 
+    in_run = {item.path for item in selected}
     findings: List[Finding] = []
     not_compared: List[Dict[str, Any]] = []
     per_file: List[Dict[str, Any]] = []
@@ -463,16 +434,18 @@ def check(
             continue
         checked += 1
         framework = by_group.get(item.group, by_group.get(None))
-        plugin = framework == "i18next" and icu_plugin or framework == "i18next-icu"
-        if plugin and "icu-plugin-assumed" not in flags:
+        # `--icu-plugin` turns plain i18next into ICU; `i18next-icu` states it
+        assumed = framework == "i18next" and icu_plugin
+        if assumed and "icu-plugin-assumed" not in flags:
             flags.append("icu-plugin-assumed")
         entries = parsed.entries
         source_entries = source_parsed.entries if source_parsed is not None else None
         # a translation takes its source's syntax; a file with none decides its own
         decider = (entries or []) if source_entries is None else source_entries
         syntax, i18next = file_syntax(framework, icu_plugin, decider)
+        # only with no known framework: another library has no suffix plurals
         if (
-            framework not in _I18NEXT
+            framework not in FRAMEWORKS
             and item.format == "KEYVALUEJSON"
             and "suffix-plurals-not-checked" not in flags
             and _suffix_pairs(decider)
@@ -518,10 +491,11 @@ def check(
                     if entry.source and entry.source != entry.text
                 ]
                 language = item.language if item.role == SOURCE else None
+                in_source = translation_check.marks_source_text(item.role, entries)
                 for finding in plural_check.check(
                     texts_only, item.path, language, icu=True, parse=own_texts.message
                 ):
-                    finding.in_source_text = item.role == TRANSLATION
+                    finding.in_source_text = in_source
                     plurals.append(finding)
             if parse_only:
                 if item.role == TRANSLATION:
@@ -561,6 +535,8 @@ def check(
                 }
                 for n in compared.not_compared
             )
+            if source is not None and source.path in in_run and source_entries:
+                own = _drop_source_repeats(own, entries, source_entries, item.format)
         findings.extend(own)
         if parse_only:
             continue
@@ -578,7 +554,7 @@ def check(
             }
         )
     not_checked.sort(key=lambda n: n["file"])
-    unchecked = len(not_checked) + too_large + refused
+    unchecked = len(not_checked)
     counted = {
         "listed": checked + unchecked,
         "checked": checked,
@@ -588,7 +564,6 @@ def check(
     }
     skipped: Dict[str, Any] = {
         "count": unchecked,
-        "too_large": too_large,
         "sample": not_checked,
     }
     if parse_only:
@@ -628,6 +603,28 @@ def check(
     if files is not None:
         result["not_listed"] = not_listed
     return result
+
+
+def _drop_source_repeats(
+    own: List[Finding], entries: Sequence[Entry], source: Sequence[Entry], fmt: str
+) -> List[Finding]:
+    """`own` but the source-text findings of units whose source text, and PO
+    format flag, the checked source file holds under the same key: that file
+    reports them once."""
+
+    def unit(e: Entry) -> Tuple[Optional[str], Optional[str], str]:
+        syntax = placeholders.po_syntax(e.flags) if fmt == po_parser.FORMAT else ""
+        return e.source, e.source_plural, syntax
+
+    theirs = {e.key: unit(e) for e in source}
+    mine = {e.key: unit(e) for e in entries}
+    return [
+        f
+        for f in own
+        if not (
+            f.in_source_text and f.key in theirs and theirs[f.key] == mine.get(f.key)
+        )
+    ]
 
 
 def _repo_path(repo: Any, given: str) -> str:

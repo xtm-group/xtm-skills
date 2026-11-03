@@ -4,6 +4,7 @@ import gc
 import os
 import re
 import weakref
+from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -36,6 +37,7 @@ def _group(
         "id": gid,
         "declared_by": "glob",
         "pattern": "src/locales/<lang>.json",
+        "lang_map": {},
         "format": fmt,
         "source": None
         if source is None
@@ -64,16 +66,17 @@ def _translation(path: str, language: str, **extra: Any) -> Dict[str, Any]:
 
 
 def _collected(
-    groups: List[Dict[str, Any]], reasons: Optional[Dict[str, int]] = None
+    groups: List[Dict[str, Any]], skipped: Optional[Dict[str, str]] = None
 ) -> Dict[str, Any]:
-    reasons = reasons or {}
+    skipped = skipped or {}
     return {
         "groups": groups,
         "errors": [],
         "skipped": {
-            "count": sum(reasons.values()),
-            "reasons": reasons,
-            "sample": [],
+            "count": len(skipped),
+            "reasons": dict(Counter(skipped.values())),
+            "sample": sorted(skipped)[:5],
+            "files": skipped,
             "gitattributes": [],
         },
         "counts": {},
@@ -362,7 +365,11 @@ def test_formats_outside_the_checked_ones_are_not_checked(
                 gid="g3",
             ),
         ],
-        reasons={"too-large": 2, "tooling": 1},
+        skipped={
+            "src/locales/fr.json": "too-large",
+            "src/locales/it.json": "too-large",
+            "package.json": "tooling",
+        },
     )
     found = locale_check.inputs("repo")
     assert found.files == []
@@ -380,12 +387,13 @@ def test_formats_outside_the_checked_ones_are_not_checked(
             "format": "STRINGS",
         },
         {"file": "i18n/x.txt", "reason": "format", "format": None},
+        # a file the inventory skipped as too large is named; a tooling one is not
+        {"file": "src/locales/fr.json", "reason": "too-large", "format": None},
+        {"file": "src/locales/it.json", "reason": "too-large", "format": None},
     ]
-    # the inventory never reads a file over its size limit: counted, not named
-    assert found.too_large == 2
 
 
-def test_a_too_large_file_is_counted_from_the_real_inventory(tmp_path: Path) -> None:
+def test_a_too_large_file_is_named_from_the_real_inventory(tmp_path: Path) -> None:
     repo = _tree(
         tmp_path,
         {
@@ -397,11 +405,10 @@ def test_a_too_large_file_is_counted_from_the_real_inventory(tmp_path: Path) -> 
     )
     found = locale_check.inputs(repo, source_language="en")
     assert [f.path for f in found.files] == ["src/locales/en.json"]
-    # the inventory's sample names it, so the report can too
+    # the inventory gives its reason, so the report can name it
     assert found.not_checked == [
         {"file": "src/locales/de.json", "reason": "too-large", "format": None}
     ]
-    assert found.too_large == 0
 
 
 def test_the_checked_formats_are_the_supported_list() -> None:
@@ -684,7 +691,8 @@ def test_i18next_icu_applies_to_its_group_only(tmp_path: Path) -> None:
     assert [(f["file"], f["rule"]) for f in result["findings"]] == [
         ("web/locales/de.json", "variable-not-in-source")
     ]
-    assert result["flags"] == ["icu-plugin-assumed"]
+    # the plugin was named, not assumed
+    assert result["flags"] == []
 
 
 XLIFF_WITH_TARGET = (
