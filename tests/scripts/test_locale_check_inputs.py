@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import gc
 import os
+import re
+import weakref
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -401,20 +404,34 @@ def test_a_too_large_file_is_counted_from_the_real_inventory(tmp_path: Path) -> 
     assert found.too_large == 0
 
 
-def test_the_checked_formats_are_the_shared_parser_table() -> None:
-    assert (
-        set(locale_check.CHECKED_FORMATS)
-        == set(verify_changes.PARSERS)
-        == {
-            "KEYVALUEJSON",
-            "STRUCTURED_JSON",
-            "YML",
-            "YAML_GENERIC",
-            "PO",
-            "ANDROID",
-            "XLIFF",
-        }
-    )
+def test_the_checked_formats_are_the_supported_list() -> None:
+    assert set(locale_check.CHECKED_FORMATS) == {
+        "KEYVALUEJSON",
+        "STRUCTURED_JSON",
+        "YML",
+        "YAML_GENERIC",
+        "PO",
+        "ANDROID",
+        "XLIFF",
+    }
+
+
+DETECTION = (
+    Path(__file__).resolve().parents[2]
+    / "plugin/skills/localize/references/detection.md"
+)
+
+
+def test_the_known_frameworks_are_the_localize_skills_library_names() -> None:
+    lines = DETECTION.read_text(encoding="utf-8").splitlines()
+    start = lines.index("| Dependency or file | Library | Wraps |") + 2
+    names = set()
+    for line in lines[start:]:
+        if not line.startswith("|"):
+            break
+        cell = line.split("|")[2].strip()
+        names.update(re.findall(r"`([^`]+)`", cell) or [cell])
+    assert set(locale_check.FRAMEWORKS) == names | {"i18next-icu"}
 
 
 # --- the ICU decision ------------------------------------------------------------
@@ -643,12 +660,79 @@ def test_each_group_takes_its_own_framework(tmp_path: Path) -> None:
     ]
 
 
+def test_i18next_icu_applies_to_its_group_only(tmp_path: Path) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "web/locales/en.json": '{"hi": "Hi {name}"}\n',
+            "web/locales/de.json": '{"hi": "Hallo {nmae}"}\n',
+            "api/locales/en.json": '{"hi": "Hi {{name}}"}\n',
+            "api/locales/de.json": '{"hi": "Hallo {{name}}"}\n',
+        },
+    )
+    globs = ["web/locales/<lang>.json", "api/locales/<lang>.json"]
+    found = locale_check.inputs(repo, globs=globs, source_language="en")
+    group = {f.path: f.group for f in found.files}
+    web, api = group["web/locales/en.json"], group["api/locales/en.json"]
+    result = locale_check.check(repo, found, [f"{web}=i18next-icu", f"{api}=i18next"])
+    assert _syntaxes(result) == {
+        "api/locales/de.json": "i18next",
+        "api/locales/en.json": "i18next",
+        "web/locales/de.json": "icu",
+        "web/locales/en.json": "icu",
+    }
+    assert [(f["file"], f["rule"]) for f in result["findings"]] == [
+        ("web/locales/de.json", "variable-not-in-source")
+    ]
+    assert result["flags"] == ["icu-plugin-assumed"]
+
+
+XLIFF_WITH_TARGET = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">\n'
+    ' <file source-language="en" target-language="fr" datatype="plaintext"'
+    ' original="x">\n'
+    "  <body>\n"
+    '   <trans-unit id="a"><source>Hi</source><target>Salut</target></trans-unit>\n'
+    "  </body>\n </file>\n</xliff>\n"
+)
+
+
+def test_an_xml_file_outside_values_is_not_read_as_android(tmp_path: Path) -> None:
+    repo = _tree(tmp_path, {"locales/fr.xml": XLIFF_WITH_TARGET})
+    found = locale_check.inputs(repo, globs=["locales/<lang>.xml"])
+    assert found.files == []
+    assert found.not_checked == [
+        {"file": "locales/fr.xml", "reason": "format", "format": None}
+    ]
+
+
+def test_a_broken_android_file_in_a_group_with_no_format_is_unparseable(
+    tmp_path: Path,
+) -> None:
+    repo = _tree(tmp_path, {"res/values-fr/strings.xml": "<resources>\n  <string"})
+    found = locale_check.inputs(repo, globs=["res/values-<lang>/strings.xml"])
+    assert [(f.path, f.format) for f in found.files] == [
+        ("res/values-fr/strings.xml", "ANDROID")
+    ]
+    result = locale_check.check(repo, found)
+    assert [u["file"] for u in result["unparseable"]] == ["res/values-fr/strings.xml"]
+
+
 # --- no listing of its own -------------------------------------------------------
 
 
 def test_the_check_never_lists_or_walks_the_repo(
-    fake_inventory: Dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fake_inventory: Dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": '{"hi": "Hi {name}"}\n',
+            "src/locales/de.json": '{"hi": "Hallo {nmae}"}\n',
+            "src/locales/x.json": '{"hi": "Hi"}\n',
+        },
+    )
     fake_inventory["result"] = _collected(
         [
             _group(
@@ -666,7 +750,11 @@ def test_the_check_never_lists_or_walks_the_repo(
     monkeypatch.setattr(Path, "iterdir", refuse)
     monkeypatch.setattr(Path, "glob", refuse)
     monkeypatch.setattr(Path, "rglob", refuse)
-    assert len(locale_check.inputs("repo").files) == 3
+    found = locale_check.inputs(tmp_path)
+    assert len(found.files) == 3
+    result = locale_check.check(tmp_path, found)
+    assert result["files"]["checked"] == 3
+    assert [f["rule"] for f in result["findings"]] == ["variable-not-in-source"]
 
 
 def test_a_broken_file_in_a_group_with_no_format_is_read_by_its_extension(
@@ -708,11 +796,11 @@ def test_the_inventory_errors_and_configs_are_passed_on(
 ) -> None:
     collected = _collected([])
     collected["errors"] = [{"file": "x.yml", "error": "not-gitapp"}]
-    collected["configs"] = [{"path": "x.yml", "type": "gitapp"}]
+    collected["configs"] = [{"path": "x.yml", "type": "gitapp", "linked": True}]
     fake_inventory["result"] = collected
     found = locale_check.inputs("repo")
     assert found.errors == [{"file": "x.yml", "error": "not-gitapp"}]
-    assert found.configs == [{"path": "x.yml", "type": "gitapp"}]
+    assert found.configs == [{"path": "x.yml", "type": "gitapp", "linked": True}]
 
 
 # --- the parse and the held-back plurals -------------------------------------------
@@ -725,12 +813,44 @@ def _one(path: str, fmt: str = "KEYVALUEJSON") -> locale_check.Inputs:
 
 
 def test_a_path_the_guard_refuses_at_read_time_is_not_checked(tmp_path: Path) -> None:
-    repo = _tree(tmp_path, {".env": "A=1\n"})
+    repo = _tree(tmp_path / "repo", {".env": "A=1\n"})
     result = locale_check.check(repo, _one(".env"))
     assert result["not_checked"]["sample"] == [
-        {"file": ".env", "reason": "env-file", "format": "KEYVALUEJSON"}
+        {"file": ".env", "reason": "secret", "format": "KEYVALUEJSON"}
     ]
     assert result["files"]["checked"] == 0
+    outside = _tree(tmp_path, {"outside.json": "{}\n"}) / "outside.json"
+    try:
+        os.symlink(str(outside), str(repo / "de.json"))
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"cannot create symlinks here: {type(exc).__name__}")
+    linked = locale_check.check(repo, _one("de.json"))
+    assert linked["not_checked"]["sample"] == [
+        {"file": "de.json", "reason": "unsafe-path", "format": "KEYVALUEJSON"}
+    ]
+
+
+def test_a_parse_is_dropped_after_its_last_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for code in ("en", "de", "es", "fr", "it", "nl"):
+        _tree(tmp_path, {f"src/locales/{code}.json": '{"hi": "Hi {name}"}\n'})
+    parses: List["weakref.ref[locale_check._Parsed]"] = []
+    alive_at_each_parse: List[int] = []
+    real_parse = locale_check._parse
+
+    def parse(repo: Any, item: locale_check.LocaleFile) -> locale_check._Parsed:
+        gc.collect()
+        alive_at_each_parse.append(sum(ref() is not None for ref in parses))
+        parsed = real_parse(repo, item)
+        parses.append(weakref.ref(parsed))
+        return parsed
+
+    monkeypatch.setattr(locale_check, "_parse", parse)
+    found = locale_check.inputs(tmp_path, source_language="en")
+    assert locale_check.check(tmp_path, found)["files"]["checked"] == 6
+    # the source's parse and the file just checked, not every earlier one
+    assert max(alive_at_each_parse) <= 2
 
 
 def test_a_file_that_cannot_be_read_is_unparseable_and_not_fixable(

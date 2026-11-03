@@ -105,7 +105,7 @@ LOCALE_EXTENSIONS = (
     *UNPARSED,
 )
 _CHROME = re.compile(r"(?:^|/)_locales/[^/]+/messages\.json$")
-_ANDROID = re.compile(r"(?:^|/)values[^/]*/[^/]+\.xml$")
+ANDROID_PATH = re.compile(r"(?:^|/)values[^/]*/[^/]+\.xml$")
 _ANDROID_REGION = re.compile(r"^([a-z]{2,3})-r([A-Za-z]{2})$")
 # the legacy codes Android Studio and Java still write (`values-iw/`, `iw_IL`)
 _ANDROID_LEGACY = {"iw": "he", "in": "id", "ji": "yi"}
@@ -638,7 +638,7 @@ def _guess(path: str, ext: str, text: str) -> Optional[str]:
         return "PO"
     if ext in (".xlf", ".xliff"):
         return "XLIFF"
-    if ext == ".xml" and _ANDROID.search(path):
+    if ext == ".xml" and ANDROID_PATH.search(path):
         return "ANDROID"
     return None
 
@@ -683,6 +683,17 @@ def _sniff(
 def is_language(name: str) -> bool:
     """Whether a name as written is a language by the CLI's rules (no `lang_map`)."""
     return _language(name, {}) is not None
+
+
+def pattern_language(pattern: str, path: str) -> Optional[str]:
+    """The name `path` holds where `pattern` has `<lang>`, `""` for one of its
+    source forms (written with no language), else None."""
+    found = _compile(pattern).fullmatch(path)
+    if found is not None and "lang" in found.groupdict():
+        return found.group("lang")
+    if any(_compile(form).fullmatch(path) for form in _source_forms(pattern)):
+        return ""
+    return None
 
 
 def _language(name: str, lang_map: Dict[str, str]) -> Optional[Dict[str, Any]]:
@@ -1015,9 +1026,10 @@ def collect(
     default glob's group of one such file, or of files no parser accepts whose
     paths name no language, is no group: its files are `skipped`. `skipped.gitattributes` lists the
     `.gitattributes` patterns that left out a file a glob matches, a locale
-    folder or a language folder in one. `configs` holds `{"path", "type"}` for
-    each config read, `type` `file-based` or `gitapp`; one that can't be read
-    or is no GitApp config is only in `errors`.
+    folder or a language folder in one. `configs` holds `{"path", "type",
+    "linked"}` for each config read, `type` `file-based` or `gitapp`; `linked`
+    is false for a `.tx/config` that doesn't parse or has no resource section.
+    One that can't be read or is no GitApp config is only in `errors`.
     Raises `PathRefused` for a config path outside the repo.
     """
     root = Path(repo)
@@ -1125,11 +1137,17 @@ def collect(
     unread = {e["file"] for e in errors if e["error"] in ("not-gitapp", "unreadable")}
     typed = {path: "file-based" for path in tx_list}
     typed.update((path, "gitapp") for path in gitapp_list)
+    # a `.tx/config` gives one group per resource section
+    sections = {g["declared_by"] for g in declared}
     return {
         "groups": groups,
         "errors": errors,
         "configs": [
-            {"path": path, "type": kind}
+            {
+                "path": path,
+                "type": kind,
+                "linked": kind == "gitapp" or path in sections,
+            }
             for path, kind in sorted(typed.items())
             if path not in unread
         ],

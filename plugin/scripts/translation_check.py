@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import bisect
 from collections import Counter
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
+from operator import attrgetter
 from typing import (
     Callable,
     Dict,
@@ -410,16 +411,10 @@ def _compare(file: str, key: str, line: int, src: _Side, tr: _Side) -> List[Find
     return found
 
 
-def _token_key(token: Token) -> Tuple[object, ...]:
-    """What any comparison reads of a token."""
-    return (
-        token.kind,
-        token.name,
-        token.index,
-        token.conversion,
-        token.attrs,
-        token.closing,
-    )
+# positions and spelling: no comparison reads them
+_NOT_COMPARED = {"raw", "start", "end", "self_closing"}
+# what any comparison reads of a token: every other field
+_token_key = attrgetter(*(f.name for f in fields(Token) if f.name not in _NOT_COMPARED))
 
 
 def _same(src: _Side, tr: _Side) -> bool:
@@ -429,8 +424,6 @@ def _same(src: _Side, tr: _Side) -> bool:
         return False
     for a, b in zip(src.parts, tr.parts):
         if (a.kind, a.other, a.form, a.path) != (b.kind, b.other, b.form, b.path):
-            return False
-        if len(a.tokens) != len(b.tokens):
             return False
         if list(map(_token_key, a.tokens)) != list(map(_token_key, b.tokens)):
             return False
@@ -631,13 +624,11 @@ def _named_types(
     """A named printf token (`%(name)d`) whose letter the source's same name lacks."""
     letters: Dict[str, Set[str]] = {}
     for t in _tokens(src, VARIABLE):
-        if t.conversion:
-            letters.setdefault(t.name, set()).add(t.conversion)
+        if _letter(t):
+            letters.setdefault(t.name, set()).add(_letter(t))
     for part in tr.parts:
         for t in part.tokens:
-            if t.kind != VARIABLE or t.conversion in letters.get(
-                t.name, {t.conversion}
-            ):
+            if t.kind != VARIABLE or _letter(t) in letters.get(t.name, {_letter(t)}):
                 continue
             detail = "the source has {}; the translation has {}".format(
                 _list([s for s in _tokens(src, VARIABLE) if s.name == t.name]),
@@ -647,8 +638,19 @@ def _named_types(
     return None
 
 
+# printf letters that print the same: `%i` is `%d` in C and in Python
+_SAME_LETTER = {"i": "d"}
+
+
+def _letter(token: Token) -> str:
+    # a Ruby `%{name}` prints its value as a string, as `%<name>s` does
+    if not token.conversion and token.raw.startswith("%{"):
+        return "s"
+    return _SAME_LETTER.get(token.conversion, token.conversion)
+
+
 def _placeholder_key(token: Token) -> object:
-    return (token.index, token.conversion)
+    return (token.index, _letter(token))
 
 
 def _placeholders(
@@ -667,8 +669,8 @@ def _placeholders(
     target = _tokens(tr, PLACEHOLDER)
     numbered_s = [t for t in source if t.index is not None]
     numbered_t = [t for t in target if t.index is not None]
-    plain_s = [t.conversion for t in source if t.index is None]
-    plain_t = [t.conversion for t in target if t.index is None]
+    plain_s = [_letter(t) for t in source if t.index is None]
+    plain_t = [_letter(t) for t in target if t.index is None]
     count = {t.index for t in numbered_s} != {t.index for t in numbered_t}
     count = count or len(plain_s) != len(plain_t)
     kind = {_placeholder_key(t) for t in numbered_s} != {

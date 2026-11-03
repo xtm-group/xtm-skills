@@ -822,3 +822,53 @@ def test_no_failure_detail_holds_a_line_of_text(repo: Path) -> None:
         details += [f["detail"] for f in result["failures"]]
     assert len(details) >= len(diffs)
     assert not [d for d in details if marker in d or "nmae" in d or "Ente" in d]
+
+
+def test_a_fix_of_an_angular_xliff_entry_with_an_interpolation_passes(
+    repo: Path,
+) -> None:
+    path = "src/locale/messages.de.xlf"
+    x = '<x id="INTERPOLATION" equiv-text="{{ count }}"/>'
+    unit = (
+        '<trans-unit id="items" datatype="html">\n'
+        f"<source>{{VAR_PLURAL, plural, one {{one item}} other {{{x} items}}}}</source>\n"
+        f"<target>{{VAR_PLURAL, plural, one {{ein Element}} other {{{x} Elemente}}</target>\n"
+        "</trans-unit>\n"
+    )
+    (repo / path).parent.mkdir(parents=True)
+    write(
+        repo / path,
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">\n'
+        '<file source-language="en" target-language="de" datatype="plaintext">\n'
+        f"<body>\n{unit}</body>\n</file>\n</xliff>\n",
+    )
+    diff, _ = change(repo, path, "Elemente}</target>", "Elemente}}</target>")
+    locale = [{"path": path, "format": "XLIFF", "syntax": "icu"}]
+    assert run_check(repo, diff, locale_files=locale)["ok"] is True
+
+
+def test_a_category_fix_in_an_xliff_target_with_an_interpolation_passes(
+    repo: Path,
+) -> None:
+    path = "src/locale/messages.de.xlf"
+    x = '<x id="I" equiv-text="{{ c }}"/>'
+    unit = (
+        '<trans-unit id="items" datatype="html">\n'
+        f"<source>{{VAR_PLURAL, plural, one {{one item}} other {{{x} items}}}}</source>\n"
+        # the typo comes after the tag: a parse that reads the tag's braces
+        # as the message's own loses the text after it
+        f"<target>{{VAR_PLURAL, plural, other {{{x} Elemente}} oen {{ein Element}}}}</target>\n"
+        "</trans-unit>\n"
+    )
+    (repo / path).parent.mkdir(parents=True)
+    write(
+        repo / path,
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">\n'
+        '<file source-language="en" target-language="de" datatype="plaintext">\n'
+        f"<body>\n{unit}</body>\n</file>\n</xliff>\n",
+    )
+    diff, _ = change(repo, path, "oen {", "one {")
+    locale = [{"path": path, "format": "XLIFF", "syntax": "icu"}]
+    assert run_check(repo, diff, locale_files=locale)["ok"] is True

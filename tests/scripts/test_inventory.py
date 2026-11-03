@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import inventory
 import pytest
@@ -137,6 +137,10 @@ def test_an_unparsable_tx_config_gives_an_error_and_no_groups(tmp_path: Path) ->
     result = inventory.collect(tmp_path, tx_configs=[".tx/config"])
     assert result["groups"] == []
     assert result["errors"] == [{"file": ".tx/config", "error": "parse-error"}]
+    # it stays a config, one that links no project
+    assert result["configs"] == [
+        {"path": ".tx/config", "type": "file-based", "linked": False}
+    ]
 
 
 def test_a_bad_lang_map_is_an_error_for_its_section_only(tmp_path: Path) -> None:
@@ -327,6 +331,29 @@ def test_a_whole_folder_lang_has_no_source_form(tmp_path: Path) -> None:
     result = inventory.collect(tmp_path, globs=["locales/<lang>/a.json"])
     (group,) = [g for g in result["groups"] if g["pattern"] == "locales/<lang>/a.json"]
     assert _files(group) == {"locales/en/a.json": "en"}
+
+
+@pytest.mark.parametrize(
+    ("pattern", "path", "language"),
+    [
+        ("src/locales/<lang>.json", "src/locales/de.json", "de"),
+        ("src/locales/<lang>.json", "src/locales/pt_BR.json", "pt_BR"),
+        (
+            "public/locales/<lang>/common.json",
+            "public/locales/en_US/common.json",
+            "en_US",
+        ),
+        ("src/locale/messages.<lang>.xlf", "src/locale/messages.xlf", ""),
+        ("res/values-<lang>/strings.xml", "res/values/strings.xml", ""),
+        ("po/app-<lang>.po", "po/app.pot", ""),
+        ("src/locales/<lang>.json", "src/other/de.json", None),
+        ("locales/<lang>/a.json", "locales/a.json", None),
+    ],
+)
+def test_pattern_language_reads_the_lang_or_a_source_form(
+    pattern: str, path: str, language: Optional[str]
+) -> None:
+    assert inventory.pattern_language(pattern, path) == language
 
 
 def test_a_lang_repeated_in_a_glob_takes_one_value(tmp_path: Path) -> None:
@@ -1482,8 +1509,8 @@ def test_with_no_group_argument_root_configs_are_used(tmp_path: Path) -> None:
     # every config read, with its setup type; a YAML file that is no GitApp
     # config is none
     assert result["configs"] == [
-        {"path": ".tx/config", "type": "file-based"},
-        {"path": "tx.yml", "type": "gitapp"},
+        {"path": ".tx/config", "type": "file-based", "linked": True},
+        {"path": "tx.yml", "type": "gitapp", "linked": True},
     ]
 
 
@@ -1506,10 +1533,11 @@ def test_the_configs_are_named_even_with_no_group(tmp_path: Path) -> None:
         tx_configs=[".tx/config"],
         gitapp_configs=["Transifex.YML", "other.yml", "missing.yml"],
     )
-    # a file that can't be read or is no GitApp config is an error, not a config
+    # a file that can't be read or is no GitApp config is an error, not a
+    # config; a `.tx/config` with only `[main]` links no project
     assert result["configs"] == [
-        {"path": ".tx/config", "type": "file-based"},
-        {"path": "Transifex.YML", "type": "gitapp"},
+        {"path": ".tx/config", "type": "file-based", "linked": False},
+        {"path": "Transifex.YML", "type": "gitapp", "linked": True},
     ]
     empty = tmp_path / "empty"
     empty.mkdir()
