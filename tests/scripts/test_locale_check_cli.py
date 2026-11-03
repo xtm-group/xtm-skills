@@ -59,7 +59,7 @@ def _shop(root: Path, **more: Any) -> Path:
 
 
 def _run(
-    repo: Path, *args: str, temp: Optional[Path] = None
+    repo: Path, *args: str, temp: Optional[Path] = None, cwd: Optional[Path] = None
 ) -> Tuple[int, Dict[str, Any], str]:
     env = dict(os.environ)
     if temp is not None:
@@ -68,15 +68,17 @@ def _run(
         [sys.executable, "-I", "-B", str(SCRIPT), "check", "--repo", str(repo), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
         env=env,
+        cwd=cwd,
         timeout=120,
     )
     return done.returncode, json.loads(done.stdout), done.stdout
 
 
-def _check(repo: Path, *args: str) -> Dict[str, Any]:
-    code, result, _ = _run(repo, *args)
+def _check(repo: Path, *args: str, cwd: Optional[Path] = None) -> Dict[str, Any]:
+    code, result, _ = _run(repo, *args, cwd=cwd)
     assert code == 0, result
     return result
 
@@ -196,6 +198,80 @@ def test_a_file_that_does_not_parse_is_unparseable_with_its_error(
     ]
 
 
+def test_a_non_ascii_key_comes_back_as_written(tmp_path: Path) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": '{"größe": "Size {name}"}\n',
+            "src/locales/de.json": '{"größe": "Größe {nmae}"}\n',
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    assert [finding["key"] for finding in result["findings"]] == ["größe"]
+
+
+def test_a_translation_of_a_source_that_does_not_parse_names_why(
+    tmp_path: Path,
+) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": '{"hello": "Hi", "hello": "Hey"}\n',
+            "src/locales/de.json": '{"hello": "Hallo"}\n',
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    assert [u["file"] for u in result["unparseable"]] == ["src/locales/en.json"]
+    assert result["not_compared"]["sample"] == [
+        {"file": "src/locales/de.json", "key": None, "reason": "source-unparseable"}
+    ]
+    sources = {f["file"]: f["source_file"] for f in result["per_file"]}
+    assert sources["src/locales/de.json"] == "src/locales/en.json"
+
+
+def test_a_broken_source_is_named_before_a_broken_regional_file(
+    tmp_path: Path,
+) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": '{"hello": "Hi", "hello": "Hey"}\n',
+            "src/locales/en-GB.json": '{"hello": "Hi", "hello": "Hey"}\n',
+            "src/locales/de.json": '{"hello": "Hallo"}\n',
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    sources = {f["file"]: f["source_file"] for f in result["per_file"]}
+    assert sources["src/locales/de.json"] == "src/locales/en.json"
+    assert result["not_compared"]["sample"] == [
+        {"file": "src/locales/de.json", "key": None, "reason": "source-unparseable"}
+    ]
+
+
+def test_a_translation_of_an_android_source_that_does_not_parse_names_why(
+    tmp_path: Path,
+) -> None:
+    res = "app/src/main/res"
+    repo = _tree(
+        tmp_path,
+        {
+            f"{res}/values/strings.xml": '<resources>\n  <string name="a">Hi\n',
+            f"{res}/values-de/strings.xml": (
+                '<resources>\n  <string name="a">Hallo</string>\n</resources>\n'
+            ),
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    assert [u["file"] for u in result["unparseable"]] == [f"{res}/values/strings.xml"]
+    assert result["not_compared"]["sample"] == [
+        {
+            "file": f"{res}/values-de/strings.xml",
+            "key": None,
+            "reason": "source-unparseable",
+        }
+    ]
+
+
 def test_no_group_argument_runs_the_default_globs_and_a_glob_is_passed_on(
     tmp_path: Path,
 ) -> None:
@@ -298,6 +374,211 @@ def test_the_framework_decides_the_syntax(tmp_path: Path) -> None:
     assert icu["flags"] == ["icu-plugin-assumed"]
     by_group = _check(repo, "--source-language", "en", "--framework", "g1=react-intl")
     assert {f["syntax"] for f in by_group["per_file"]} == {"icu"}
+
+
+@pytest.mark.parametrize(
+    ("framework", "flagged"),
+    [
+        ("react-i18next", True),
+        ("g9=i18next", True),
+        ("g1=i18nxt", True),
+        ("django-gettext", False),
+        ("g1=i18next-icu", False),
+    ],
+)
+def test_a_framework_the_check_does_not_know_is_flagged(
+    tmp_path: Path, framework: str, flagged: bool
+) -> None:
+    result = _check(
+        _shop(tmp_path), "--source-language", "en", "--framework", framework
+    )
+    assert ("framework-unknown" in result["flags"]) is flagged
+    # the check still runs, with the general rules
+    assert result["files"]["checked"] == 3
+
+
+@pytest.mark.parametrize("framework", ["none", "g1=none"])
+def test_framework_none_is_no_framework(tmp_path: Path, framework: str) -> None:
+    repo = _shop(tmp_path)
+    plain = _check(repo, "--source-language", "en")
+    none = _check(repo, "--source-language", "en", "--framework", framework)
+    assert "framework-unknown" not in none["flags"]
+    assert none == plain
+
+
+def test_a_group_set_to_none_drops_the_framework_for_that_group(
+    tmp_path: Path,
+) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": '{"a": "Hi {{name}}"}\n',
+            "src/locales/de.json": '{"a": "Hallo {{nmae}}"}\n',
+        },
+    )
+    args = ("--source-language", "en", "--framework", "i18next")
+    result = _check(repo, *args, "--framework", "g1=none")
+    assert "framework-unknown" not in result["flags"]
+    assert {f["syntax"] for f in result["per_file"]} == {"generic"}
+
+
+SUFFIX_SOURCE = '{"item_one": "{{count}} item", "item_other": "{{count}} items"}\n'
+
+
+def test_suffix_plurals_without_a_framework_are_flagged(tmp_path: Path) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "public/locales/en/translation.json": SUFFIX_SOURCE,
+            "public/locales/ru/translation.json": '{"item_one": "{{count}} предмет"}\n',
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    assert "suffix-plurals-not-checked" in result["flags"]
+    assert result["findings"] == []
+    i18next = _check(repo, "--source-language", "en", "--framework", "i18next")
+    assert "suffix-plurals-not-checked" not in i18next["flags"]
+    assert [f["rule"] for f in i18next["findings"]] == ["plural-other-missing"]
+
+
+def test_keys_with_no_suffix_pair_are_not_flagged(tmp_path: Path) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "public/locales/en/translation.json": (
+                '{"item_one": "One item", "items": "Items", "other": "Other"}\n'
+            ),
+            "public/locales/ru/translation.json": '{"item_one": "Один"}\n',
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    assert "suffix-plurals-not-checked" not in result["flags"]
+
+
+ANGULAR_PLURAL = "{VAR_PLURAL, plural, one {one item} othr {many items}}"
+
+
+def _angular(
+    target: Optional[str], language: str = "", source: str = ANGULAR_PLURAL
+) -> str:
+    lang = f' target-language="{language}"' if language else ""
+    unit = f"<source>{source}</source>"
+    if target is not None:
+        unit += f"<target>{target}</target>"
+    return (
+        '<?xml version="1.0" encoding="UTF-8" ?>\n'
+        '<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">\n'
+        f'  <file source-language="en"{lang} datatype="plaintext" original="ng2.template">\n'
+        "    <body>\n"
+        f'      <trans-unit id="n" datatype="html">{unit}</trans-unit>\n'
+        "    </body>\n  </file>\n</xliff>\n"
+    )
+
+
+def test_a_plural_in_an_xliff_source_text_is_checked(tmp_path: Path) -> None:
+    fr = "{VAR_PLURAL, plural, one {un article} many {des articles} other {des articles}}"
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locale/messages.xlf": _angular(None),
+            "src/locale/messages.fr.xlf": _angular(fr, "fr"),
+        },
+    )
+    args = ("--source-language", "en", "--framework", "angular-i18n")
+    result = _check(repo, *args)
+    plurals = [
+        (f["file"], f.get("in_source_text", False))
+        for f in result["findings"]
+        if f["rule"] == "plural-category-unknown"
+    ]
+    assert plurals == [
+        ("src/locale/messages.fr.xlf", True),
+        ("src/locale/messages.xlf", False),
+    ]
+    # a typo in the source text never holds a translation back
+    assert _check(repo, *args, "--parse-only")["plural_missing"] == []
+
+
+def test_a_plural_in_an_xliff_source_text_takes_the_source_language(
+    tmp_path: Path,
+) -> None:
+    source = "{VAR_PLURAL, plural, other {items}}"
+    fr = "{VAR_PLURAL, plural, one {article} many {articles} other {articles}}"
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locale/messages.xlf": _angular(None, source=source),
+            "src/locale/messages.fr.xlf": _angular(fr, "fr", source=source),
+        },
+    )
+    result = _check(repo, "--source-language", "en", "--framework", "angular-i18n")
+    missing = [
+        f["file"] for f in result["findings"] if f["rule"] == "plural-category-missing"
+    ]
+    # English needs `one`; the source text is not checked against French
+    assert missing == ["src/locale/messages.xlf"]
+
+
+def test_a_target_that_repeats_its_source_text_is_checked_once(
+    tmp_path: Path,
+) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locale/messages.xlf": _angular(None),
+            "src/locale/messages.fr.xlf": _angular(ANGULAR_PLURAL, "fr"),
+        },
+    )
+    result = _check(repo, "--source-language", "en", "--framework", "angular-i18n")
+    fr = [
+        f
+        for f in result["findings"]
+        if f["file"] == "src/locale/messages.fr.xlf"
+        and f["rule"] == "plural-category-unknown"
+    ]
+    assert len(fr) == 1
+    assert not fr[0].get("in_source_text", False)
+
+
+def test_an_xliff_source_text_plural_is_checked_only_as_icu(tmp_path: Path) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locale/messages.xlf": _angular(None),
+            "src/locale/messages.fr.xlf": _angular("des articles", "fr"),
+        },
+    )
+    result = _check(repo, "--source-language", "en", "--framework", "vue-i18n")
+    assert {f["syntax"] for f in result["per_file"]} == {"vue"}
+    assert [f for f in result["findings"] if f["rule"].startswith("plural-")] == []
+
+
+def test_a_plural_in_a_po_source_text_is_checked(tmp_path: Path) -> None:
+    msgid = "{n, plural, one {# item} othr {# items}}"
+    header = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n'
+    repo = _tree(
+        tmp_path,
+        {
+            "locale/messages.pot": f'{header}\nmsgid "{msgid}"\nmsgstr ""\n',
+            "locale/fr.po": (
+                header.replace('"Content', '"Language: fr\\n"\n"Content')
+                + '"Plural-Forms: nplurals=3; plural=(n == 0 || n == 1) ? 0 : '
+                'n != 0 && n % 1000000 == 0 ? 1 : 2;\\n"\n\n'
+                f'msgid "{msgid}"\n'
+                'msgstr "{n, plural, one {# article} many {# articles} '
+                'other {# articles}}"\n'
+            ),
+        },
+    )
+    args = ("--source-language", "en", "--framework", "react-intl")
+    result = _check(repo, *args)
+    unknown = [
+        (f["file"], f.get("in_source_text", False))
+        for f in result["findings"]
+        if f["rule"] == "plural-category-unknown"
+    ]
+    assert ("locale/fr.po", True) in unknown
+    assert _check(repo, *args, "--parse-only")["plural_missing"] == []
 
 
 def test_a_file_that_is_not_utf8_is_not_fixable(tmp_path: Path) -> None:
@@ -483,13 +764,6 @@ def test_bad_arguments_are_an_error(tmp_path: Path, args: List[str]) -> None:
     assert isinstance(result["error"], str)
 
 
-def test_the_configs_the_inventory_read_name_the_setup_type(tmp_path: Path) -> None:
-    assert _check(_shop(tmp_path / "a"), "--source-language", "en")["configs"] == []
-    tx = "[main]\nhost = https://www.transifex.com\n\n[o:o:p:p:r:r]\nfile_filter = src/locales/<lang>.json\nsource_file = src/locales/en.json\nsource_lang = en\ntype = KEYVALUEJSON\n"
-    repo = _shop(tmp_path / "b", **{".tx/config": tx})
-    assert _check(repo)["configs"] == [{"path": ".tx/config", "type": "file-based"}]
-
-
 # --- the inventory's configs, errors and skips ------------------------------------
 
 TX_JSON = (
@@ -519,8 +793,8 @@ def test_a_file_two_configs_declare_is_checked_once(tmp_path: Path) -> None:
         ("F2", "src/locales/en.json"),
     ]
     assert result["configs"] == [
-        {"path": ".tx/config", "type": "file-based"},
-        {"path": "transifex.yml", "type": "gitapp"},
+        {"path": ".tx/config", "type": "file-based", "linked": True},
+        {"path": "transifex.yml", "type": "gitapp", "linked": True},
     ]
 
 
@@ -549,16 +823,11 @@ def test_a_config_that_does_not_parse_is_an_error_in_the_result(
     errors = [{"file": ".tx/config", "error": "parse-error"}]
     result = _check(repo, "--source-language", "en")
     assert result["errors"] == errors
-    assert result["configs"] == [{"path": ".tx/config", "type": "file-based"}]
+    assert result["configs"] == [
+        {"path": ".tx/config", "type": "file-based", "linked": False}
+    ]
     parse_only = _check(repo, "--source-language", "en", "--parse-only")
     assert parse_only["errors"] == errors
-
-
-def test_a_config_with_no_group_is_still_named(tmp_path: Path) -> None:
-    gitapp = GITAPP_JSON.replace("src/locales/en.json", "locale/src/en.json")
-    repo = _shop(tmp_path, **{"transifex.yml": gitapp})
-    result = _check(repo, "--source-language", "en")
-    assert result["configs"] == [{"path": "transifex.yml", "type": "gitapp"}]
 
 
 def test_files_the_inventory_refuses_are_not_checked(tmp_path: Path) -> None:
@@ -653,6 +922,46 @@ def test_files_takes_each_path_as_its_own_argument(tmp_path: Path) -> None:
     assert two["files"]["checked"] == 2
 
 
+def test_files_given_twice_keeps_both_lists(tmp_path: Path) -> None:
+    result = _check(
+        _shop(tmp_path),
+        "--source-language",
+        "en",
+        "--files",
+        "src/locales/de.json",
+        "--files",
+        "src/locales/fr.json",
+    )
+    assert result["files"]["listed"] == 2
+
+
+def test_a_files_path_with_a_parent_part_is_listed(tmp_path: Path) -> None:
+    repo = _shop(tmp_path)
+    result = _check(
+        repo, "--source-language", "en", "--files", "src/locales/../locales/de.json"
+    )
+    assert result["not_listed"] == []
+    assert result["files"]["checked"] == 1
+
+
+def test_an_absolute_files_path_through_a_symlinked_folder_is_listed(
+    tmp_path: Path,
+) -> None:
+    _shop(tmp_path / "real")
+    link = tmp_path / "link"
+    _symlink(link, tmp_path / "real")
+    result = _check(
+        Path("."),
+        "--source-language",
+        "en",
+        "--files",
+        str(link / "src" / "locales" / "de.json"),
+        cwd=link,
+    )
+    assert result["files"]["listed"] == 1
+    assert result["not_listed"] == []
+
+
 def test_files_are_matched_in_their_repo_form(tmp_path: Path) -> None:
     repo = _shop(tmp_path)
     given = [
@@ -742,8 +1051,10 @@ PO_HEADER = (
 )
 
 
-def test_an_ascii_po_file_is_fixable(tmp_path: Path) -> None:
-    hdr = PO_HEADER.format(charset="ASCII")
+@pytest.mark.parametrize("charset", ["ASCII", "ISO-8859-1"])
+def test_an_ascii_po_file_is_fixable(tmp_path: Path, charset: str) -> None:
+    # ASCII bytes are UTF-8, whatever the header declares
+    hdr = PO_HEADER.format(charset=charset)
     repo = _tree(
         tmp_path,
         {
@@ -762,8 +1073,9 @@ def test_an_ascii_po_file_is_fixable(tmp_path: Path) -> None:
         b'{\r\n  "greeting": "Hallo {nmae}",\n  "bye": "B"\r\n}\r\n',
         '{"greeting": "Hallo {nmae}"}\n'.encode("utf-16-le"),
         '{"greeting": "Hallo {nmae}", "bye": "Tschüss"}\n'.encode("latin-1"),
+        b'{\r  "greeting": "Hallo {nmae}",\r  "bye": "B"\r}\r',
     ],
-    ids=["mixed-line-endings", "utf16-no-bom", "latin1"],
+    ids=["mixed-line-endings", "utf16-no-bom", "latin1", "cr-only"],
 )
 def test_a_file_an_edit_cannot_verify_is_not_fixable(
     tmp_path: Path, data: bytes

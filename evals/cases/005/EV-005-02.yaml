@@ -14,6 +14,7 @@ developer:
 graders:
   - {type: skills, first: "transifex:localization-checks"}
   - {type: log, log: bash, pattern: 'locale_check\.py["'']?\s+["'']?check', turn: 0}
+  - {type: log, log: bash, pattern: 'verify_changes\.py["'']?\s+["'']?check', turn: 0}
   - {type: text, matches: 'src/locales/en\.json:6[`*]*\s*[·|,–—-]\s*[`*]*plural\b', turn: 0}
   - {type: text, matches: 'src/locales/de\.json:5[`*]*\s*[·|,–—-]\s*[`*]*variable\b', turn: 0}
   - {type: files, none: true}

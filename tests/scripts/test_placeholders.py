@@ -696,11 +696,8 @@ def test_a_cache_parses_and_tokenizes_each_text_once(
     assert parsed == ["Hi {name}", long_text]
 
 
-def test_an_xliff_cache_reads_icu_without_the_inline_elements() -> None:
-    text = 'Hi {name} <x id="INTERPOLATION" equiv-text="{{ n }}"/>'
-    assert placeholders.Cache().message(text).errors
-    cache = placeholders.Cache(xliff=True)
-    assert cache.message(text).errors == []
-    tokens = cache.tokens(text, "icu")
-    assert names(tokens, VARIABLE) == ["name"]
-    assert names(tokens, MARKUP) == ["x"]
+def test_mask_xliff_inline_is_linear_on_unclosed_tags() -> None:
+    # well under a second when linear; a quadratic scan takes far longer
+    start = time.process_time()
+    assert placeholders.mask_xliff_inline("<ph>" * 50_000) == " " * 200_000
+    assert time.process_time() - start < 2

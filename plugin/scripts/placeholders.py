@@ -316,7 +316,7 @@ def _percent(
     if nxt == "<" and brace:
         m = _RUBY_NAMED.match(text, i)
         if m:
-            _variable(result, m.group(1), text, i, m.end())
+            _variable(result, m.group(1), text, i, m.end(), m.group()[-1])
             return m.end()
         return i + 1
     if nxt == "(" and c_style:
@@ -574,17 +574,44 @@ def _close(
 # hold braces, as Angular's `equiv-text="{{ name }}"`)
 _ATTRS = r"(?![\w:.-])(?:[^<>\"']|\"[^\"]*\"|'[^']*')*?"
 _XLIFF_INLINE = re.compile(
-    r"<(ph|bpt|ept|it)" + _ATTRS + r"(?<!/)>.*?</\1\s*>"
-    r"|</?(?:x|g|ph|bx|ex|bpt|ept|it|mrk|pc|sc|ec|sm|em)" + _ATTRS + r"/?>",
-    re.S,
+    r"<(ph|bpt|ept|it)" + _ATTRS + r"(?<!/)>"
+    r"|</?(?:x|g|ph|bx|ex|bpt|ept|it|mrk|pc|sc|ec|sm|em)" + _ATTRS + r"/?>"
 )
+_CLOSING = {
+    name: re.compile(r"</" + name + r"\s*>") for name in ("ph", "bpt", "ept", "it")
+}
 
 
 def mask_xliff_inline(text: str) -> str:
     """`text` with each XLIFF inline element's tags, and the native code inside a
     1.2 `ph`, `bpt`, `ept` or `it`, as spaces: same length, so offsets hold.
     What `g`, `mrk` and `pc` hold stays: it is text."""
-    return _XLIFF_INLINE.sub(lambda m: " " * len(m.group()), text)
+    # once a search finds no closing tag of a name, no later opening tag has one
+    closing_after = {name: True for name in _CLOSING}
+    parts: List[str] = []
+    position = 0
+    while True:
+        match = _XLIFF_INLINE.search(text, position)
+        if match is None:
+            break
+        end = match.end()
+        name = match.group(1)
+        if name is not None and closing_after[name]:
+            closing = _CLOSING[name].search(text, end)
+            if closing is None:
+                closing_after[name] = False
+            else:
+                end = closing.end()
+        parts.append(text[position : match.start()])
+        parts.append(" " * (end - match.start()))
+        position = end
+    parts.append(text[position:])
+    return "".join(parts)
+
+
+def parse_icu(text: str, xliff: bool = False) -> icu_parser.Message:
+    """The ICU parse of `text`; in XLIFF its inline elements are masked first."""
+    return icu_parser.parse(mask_xliff_inline(text) if xliff else text)
 
 
 class Cache:
@@ -601,8 +628,7 @@ class Cache:
     def message(self, text: str) -> icu_parser.Message:
         found = self._messages.get(text)
         if found is None:
-            read = mask_xliff_inline(text) if self.xliff else text
-            found = self._messages[text] = icu_parser.parse(read)
+            found = self._messages[text] = parse_icu(text, self.xliff)
         return found
 
     def tokens(self, text: str, syntax: str) -> Tokens:

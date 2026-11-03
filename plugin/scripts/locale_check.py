@@ -6,7 +6,9 @@ with none, when the inventory uses its default locale globs. The check never
 lists the repo itself. A group's source file is a `source`, its translation
 files are `translation`s, and its `unmatched` files are `unknown`: each is read
 in the group's format (in a group where no file parsed, the one its extension
-names), so a file no parser accepts shows as one that doesn't parse. In a group whose source language is unclear, every file is `unknown`.
+names), so a file no parser accepts shows as one that doesn't parse; when it is
+the group's source, its translations still name it as their source file. In a
+group whose source language is unclear, every file is `unknown`.
 
 `check` reads each file through its format's parser and runs the plural
 checks, the Android format checks and the comparison with the paired source
@@ -28,9 +30,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import posixpath
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import (
     Any,
@@ -48,6 +51,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent)]
 import android_parser  # noqa: E402
 import icu_parser  # noqa: E402
 import inventory  # noqa: E402
+import languages  # noqa: E402
 import placeholders  # noqa: E402
 import plural_check  # noqa: E402
 import po_parser  # noqa: E402
@@ -82,13 +86,39 @@ _BY_EXTENSION = {
     ".xliff": "XLIFF",
     ".xml": "ANDROID",
 }
-# the encodings an edit can verify in: ASCII is UTF-8
-_UTF8 = ("utf-8", "utf-8-sig", "ascii")
 # the inventory's skip reasons for a path it refused to read
 _REFUSED = ("secret", "unsafe-path")
 TOO_LARGE = "too-large"
 # the plural rules that hold a translation back from a push
 _PUSH_RULES = (plural_check.MISSING, plural_check.OTHER_MISSING)
+# the library names of the localize skill's i18n table, and i18next with its
+# ICU plugin; any other `--framework` name is flagged
+FRAMEWORKS = (
+    "i18next",
+    "i18next-icu",
+    "react-intl",
+    "vue-i18n",
+    "angular-i18n",
+    "django-gettext",
+    "ngx-translate",
+    "lingui",
+    "svelte-i18n",
+    "next-intl",
+    "typesafe-i18n",
+    "polyglot",
+    "flask-babel",
+    "babel",
+    "gettext",
+    "android-resources",
+    "apple-strings",
+    "rails-i18n",
+    "symfony-translation",
+    "flutter-intl",
+    "WordPress gettext",
+)
+# the names that check i18next suffix plurals
+_I18NEXT = ("i18next", "i18next-icu")
+SOURCE_UNPARSEABLE = "source-unparseable"
 
 
 @dataclass
@@ -110,15 +140,17 @@ class Inputs:
     "format"}`. `too_large` counts the files the inventory never read for their
     size, `refused` those it refused that its sample doesn't name. `flags`
     holds `source-language-unclear`; `configs` names the configs the inventory
-    read, each with its setup type, and `errors` its config errors."""
+    read, each with its setup type and whether it links a project, `errors`
+    its config errors and `groups` its group ids."""
 
     files: List[LocaleFile] = field(default_factory=list)
     not_checked: List[Dict[str, Any]] = field(default_factory=list)
     too_large: int = 0
     refused: int = 0
     flags: List[str] = field(default_factory=list)
-    configs: List[Dict[str, str]] = field(default_factory=list)
+    configs: List[Dict[str, Any]] = field(default_factory=list)
     errors: List[Dict[str, Any]] = field(default_factory=list)
+    groups: List[str] = field(default_factory=list)
 
 
 def inputs(
@@ -138,6 +170,7 @@ def inputs(
         too_large=skipped["reasons"].get(TOO_LARGE, 0),
         configs=collected["configs"],
         errors=collected["errors"],
+        groups=[group["id"] for group in collected["groups"]],
     )
     chosen: Dict[str, LocaleFile] = {}
     for group in collected["groups"]:
@@ -178,7 +211,7 @@ def _refusal(repo: Any, path: str) -> Optional[str]:
     try:
         real = guard_path(repo, path, written=False)
     except PathRefused as exc:
-        return "secret" if exc.code == "env-file" else "unsafe-path"
+        return _refused_reason(exc.code)
     try:
         size = real.stat().st_size
     except OSError:
@@ -186,10 +219,15 @@ def _refusal(repo: Any, path: str) -> Optional[str]:
     return TOO_LARGE if size > inventory.MAX_FILE_BYTES else None
 
 
+def _refused_reason(code: str) -> str:
+    """The report's reason for a guard code: `secret` or `unsafe-path`."""
+    return "secret" if code == "env-file" else "unsafe-path"
+
+
 def _group_files(group: Dict[str, Any], unclear: bool) -> Iterator[LocaleFile]:
     fmt, gid = group["format"] or "", group["id"]
     source = group["source"]
-    source_path = source["path"] if source else None
+    source_path = source["path"] if source else _broken_source(group)
     if source is not None:
         role = UNKNOWN if unclear else SOURCE
         yield LocaleFile(source["path"], role, fmt, source["language"], None, gid)
@@ -200,8 +238,37 @@ def _group_files(group: Dict[str, Any], unclear: bool) -> Iterator[LocaleFile]:
         else:
             yield LocaleFile(item["path"], TRANSLATION, fmt, language, source_path, gid)
     for item in group["unmatched"]:
-        own = fmt or _BY_EXTENSION.get(os.path.splitext(item["path"])[1].lower(), "")
+        own = fmt or _by_extension(item["path"])
         yield LocaleFile(item["path"], UNKNOWN, own, None, None, gid)
+
+
+def _by_extension(path: str) -> str:
+    """The format a file's extension names; `.xml` is Android only in a `values*/` folder."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".xml" and not inventory.ANDROID_PATH.search(path):
+        return ""
+    return _BY_EXTENSION.get(ext, "")
+
+
+def _broken_source(group: Dict[str, Any]) -> Optional[str]:
+    """The source file of a group with none because no parser reads it: the one
+    `not-locale` file the pattern gives the source language, or a source form;
+    else the one it gives a language of the same base (`en-GB` for `en`)."""
+    code = group["source_language"]["code"]
+    if group["source"] is not None or not code or not group["pattern"]:
+        return None
+    exact: List[str] = []
+    same_base: List[str] = []
+    for item in group["unmatched"]:
+        if item["reason"] != "not-locale":
+            continue
+        name = inventory.pattern_language(group["pattern"], item["path"])
+        if name == "" or name and languages.key(name) == languages.key(code):
+            exact.append(item["path"])
+        elif name and languages.base(name) == languages.base(code):
+            same_base.append(item["path"])
+    found = exact or same_base
+    return found[0] if len(found) == 1 else None
 
 
 def file_syntax(
@@ -211,6 +278,8 @@ def file_syntax(
     apply. With no framework, or one with no token syntax of its own, a file is
     ICU when a string (a bilingual entry's source text included) holds a typed
     `plural`, `select` or `selectordinal` argument."""
+    if framework == "i18next-icu":
+        return "icu", False
     if framework == "i18next":
         return ("icu", False) if icu_plugin else ("i18next", True)
     syntax = placeholders.syntax_for_framework(framework)
@@ -261,14 +330,15 @@ def _parse(repo: Any, item: LocaleFile) -> _Parsed:
     try:
         path = guard_path(repo, item.path, written=False)
     except PathRefused as exc:
-        return _Parsed(refused=exc.code)
+        return _Parsed(refused=_refused_reason(exc.code))
     try:
-        text, encoding = read_for_parse(path, _DECLARED.get(item.format))
+        text, _ = read_for_parse(path, _DECLARED.get(item.format))
+        fixable = _fixable(path.read_bytes())
     except ParseError as exc:
         return _Parsed(error=exc, fixable=False)
     except OSError:
         return _Parsed(error=ParseError("the file can't be read", 1), fixable=False)
-    parsed = _Parsed(fixable=_fixable(text, encoding))
+    parsed = _Parsed(fixable=fixable)
     try:
         if item.format == po_parser.FORMAT:
             parsed.entries, header = po_parser.parse_catalog(text)
@@ -286,10 +356,18 @@ def _parse(repo: Any, item: LocaleFile) -> _Parsed:
     return parsed
 
 
-def _fixable(text: str, encoding: str) -> bool:
-    """UTF-8, one kind of line ending and no NUL, as an edit's check wants."""
-    crlf = text.count("\r\n")
-    return encoding in _UTF8 and "\x00" not in text and crlf in (0, text.count("\n"))
+def _fixable(data: bytes) -> bool:
+    """What an edit's check accepts, with no NUL (UTF-16 with no byte-order
+    mark reads as UTF-8) and no bare CR (lines end only at LF here)."""
+    if b"\x00" in data or b"\r" in data.replace(b"\r\n", b""):
+        return False
+    return verify_changes.decode(data)[0] is not None
+
+
+def _suffix_pairs(entries: Sequence[Entry]) -> bool:
+    """Whether the keys hold an i18next suffix plural: `<base>_one` and `<base>_other`."""
+    keys = {entry.key for entry in entries}
+    return any(key.endswith("_one") and key[:-4] + "_other" in keys for key in keys)
 
 
 def _source_of(item: LocaleFile, by_path: Dict[str, LocaleFile]) -> Optional[str]:
@@ -309,13 +387,21 @@ def check(
     parse_only: bool = False,
 ) -> Dict[str, Any]:
     """The result of the checks on `found`'s files. `frameworks` holds a
-    framework name, or `<group>=<name>` for one group; `files` limits the check
-    to those paths, matched in their repo-relative form; `not_listed` keeps
-    the spelling of those the inventory doesn't list."""
-    by_group: Dict[Optional[str], str] = {}
+    framework name, or `<group>=<name>` for one group (a name outside
+    `FRAMEWORKS` or a group no file has is flagged `framework-unknown`; `none`
+    is no framework); `files` limits the check to those paths, matched in their
+    repo-relative form; `not_listed` keeps the spelling of those the inventory
+    doesn't list."""
+    flags = list(found.flags)
+    groups = set(found.groups) | {item.group for item in found.files}
+    by_group: Dict[Optional[str], Optional[str]] = {}
     for spec in frameworks:
         group, _, name = spec.rpartition("=")
-        by_group[group or None] = name
+        # `none`: no framework for that scope
+        by_group[group or None] = None if name == "none" else name
+        unknown = name not in FRAMEWORKS + ("none",) or group and group not in groups
+        if unknown and "framework-unknown" not in flags:
+            flags.append("framework-unknown")
     by_path = {item.path: item for item in found.files}
     selected = found.files
     not_checked = found.not_checked
@@ -338,56 +424,66 @@ def check(
         not_checked = [n for n in not_checked if n["file"] in wanted]
         too_large = refused = 0
     not_checked = list(not_checked)
-    cache: Dict[str, _Parsed] = {}
-
-    def parsed_of(item: LocaleFile) -> _Parsed:
-        if item.path not in cache:
-            cache[item.path] = _parse(repo, item)
-        return cache[item.path]
-
     # The plural and comparison checks parse each text once per file. A source
     # file's parses serve its own check and its translations', until the last.
-    texts: Dict[str, placeholders.Cache] = {}
+    kept: Dict[str, Tuple[_Parsed, placeholders.Cache]] = {}
     uses: Dict[str, int] = {}
     for item in selected:
         for path in (item.path, _source_of(item, by_path)):
             if path is not None:
                 uses[path] = uses.get(path, 0) + 1
 
-    def texts_of(item: LocaleFile) -> placeholders.Cache:
-        kept = texts.pop(item.path, None)
-        if kept is None:
-            kept = placeholders.Cache(xliff=item.format == "XLIFF")
+    def take(item: LocaleFile) -> Tuple[_Parsed, placeholders.Cache]:
+        pair = kept.pop(item.path, None)
+        if pair is None:
+            cache = placeholders.Cache(xliff=item.format == "XLIFF")
+            pair = (_parse(repo, item), cache)
         uses[item.path] -= 1
         if uses[item.path]:
-            texts[item.path] = kept
-        return kept
+            kept[item.path] = pair
+        return pair
 
-    flags = list(found.flags)
     findings: List[Finding] = []
     not_compared: List[Dict[str, Any]] = []
     per_file: List[Dict[str, Any]] = []
     unparseable: List[Dict[str, Any]] = []
     plural_missing: List[Dict[str, Any]] = []
+    checked = 0
     for item in selected:
-        own_texts = texts_of(item)
+        parsed, own_texts = take(item)
         source_path = _source_of(item, by_path)
         source = by_path[source_path] if source_path else None
-        source_texts = texts_of(source) if source is not None else None
-        parsed = parsed_of(item)
+        source_parsed, source_texts = (
+            take(source) if source is not None else (None, None)
+        )
         if parsed.refused is not None:
             not_checked.append(
                 {"file": item.path, "reason": parsed.refused, "format": item.format}
             )
             continue
+        checked += 1
         framework = by_group.get(item.group, by_group.get(None))
-        if framework == "i18next" and icu_plugin and "icu-plugin-assumed" not in flags:
+        plugin = framework == "i18next" and icu_plugin or framework == "i18next-icu"
+        if plugin and "icu-plugin-assumed" not in flags:
             flags.append("icu-plugin-assumed")
         entries = parsed.entries
-        source_entries = parsed_of(source).entries if source is not None else None
+        source_entries = source_parsed.entries if source_parsed is not None else None
         # a translation takes its source's syntax; a file with none decides its own
         decider = (entries or []) if source_entries is None else source_entries
         syntax, i18next = file_syntax(framework, icu_plugin, decider)
+        if (
+            framework not in _I18NEXT
+            and item.format == "KEYVALUEJSON"
+            and "suffix-plurals-not-checked" not in flags
+            and _suffix_pairs(decider)
+        ):
+            flags.append("suffix-plurals-not-checked")
+        # its source file doesn't parse
+        source_broken = (
+            source_parsed is not None
+            and source_parsed.refused is None
+            and source_parsed.entries is None
+        )
         own: List[Finding] = []
         if entries is None:
             error = parsed.error or ParseError("the file doesn't parse", 1)
@@ -413,6 +509,20 @@ def check(
                 nplurals=parsed.nplurals,
                 parse=own_texts.message,
             )
+            if item.format in translation_check.BILINGUAL and syntax == "icu":
+                # a unit's source text holds its plural too: Angular's
+                # messages.xlf has no target at all
+                texts_only = [
+                    replace(entry, text=entry.source, plurals={})
+                    for entry in entries
+                    if entry.source and entry.source != entry.text
+                ]
+                language = item.language if item.role == SOURCE else None
+                for finding in plural_check.check(
+                    texts_only, item.path, language, icu=True, parse=own_texts.message
+                ):
+                    finding.in_source_text = item.role == TRANSLATION
+                    plurals.append(finding)
             if parse_only:
                 if item.role == TRANSLATION:
                     keys = _held_back(item, entries, plurals, parsed.nplurals)
@@ -445,7 +555,9 @@ def check(
                 {
                     "file": n.file,
                     "key": _cut_key(n.key),
-                    "reason": n.reason,
+                    "reason": SOURCE_UNPARSEABLE
+                    if source_broken and n.reason == translation_check.NO_SOURCE_FILE
+                    else n.reason,
                 }
                 for n in compared.not_compared
             )
@@ -466,7 +578,6 @@ def check(
             }
         )
     not_checked.sort(key=lambda n: n["file"])
-    checked = sum(1 for item in selected if cache[item.path].refused is None)
     unchecked = len(not_checked) + too_large + refused
     counted = {
         "listed": checked + unchecked,
@@ -523,9 +634,12 @@ def _repo_path(repo: Any, given: str) -> str:
     """A `--files` path in the inventory's form: repo-relative, `/` separators,
     no `.` part; an absolute path outside the repo stays as given."""
     if not os.path.isabs(given):
-        return tx_config.cli_path(given)
+        return posixpath.normpath(tx_config.cli_path(given))
+    # a folder the path goes through may be a symlink, such as macOS `/tmp`
+    folder, name = os.path.split(given)
+    resolved = os.path.join(os.path.realpath(folder), name)
     try:
-        return guard_path(repo, given).relative_to(guard_path(repo, "")).as_posix()
+        return guard_path(repo, resolved).relative_to(guard_path(repo, "")).as_posix()
     except (PathRefused, ValueError):
         return given
 
@@ -541,7 +655,9 @@ def _held_back(
     keys = [
         f.key
         for f in plurals
-        if f.key is not None and any(rule in _PUSH_RULES for rule in f.rules)
+        if f.key is not None
+        and not f.in_source_text
+        and any(rule in _PUSH_RULES for rule in f.rules)
     ]
     if item.format == po_parser.FORMAT and nplurals is not None:
         if not item.path.lower().endswith(".pot"):
@@ -613,7 +729,7 @@ def main() -> None:
     command.add_argument("--source-language")
     command.add_argument("--framework", action="append", default=[])
     command.add_argument("--icu-plugin", action="store_true")
-    command.add_argument("--files", nargs="+")
+    command.add_argument("--files", nargs="+", action="extend")
     command.add_argument("--paired", action="store_true")
     command.add_argument("--parse-only", action="store_true")
     args = parser.parse_args()

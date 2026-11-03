@@ -2,15 +2,16 @@
 
 ## Status of a finding
 
-Read each finding's status from this table: the first row that matches wins. Use only the finding's `rule`, `rules` and `in_source_text`, and its file's `role` and `fixable` (from `per_file`).
+Read each finding's status from this table: the first row that matches wins. Use only the finding's `rule`, `rules`, `detail` and `in_source_text`, and its file's `role` and `fixable` (from `per_file`).
 
 | # | Status | When |
 | --- | --- | --- |
 | 1 | Fix in source | `in_source_text` is true. The source text of a translation file is never changed. |
-| 2 | Not fixed | `rule` is `duplicate-key` (reason `duplicate-key`); `rules` hold `plural-category-extra` (reason `extra-category`). |
+| 2 | Not fixed | `rule` is `duplicate-key` (reason `duplicate-key`); `rules` hold `plural-category-extra`, or `plural-category-unknown` with no `plural-other-missing` or `plural-category-missing`, or `po-plural-count` with more forms than `nplurals` (reason `extra-category`). |
 | 3 | Needs a translator | New text is needed: `rules` hold `variable-missing` or `placeholder-count` when the translation lacks a token and no extra token in it is a mistyped copy of the missing one; a plural whose `rules` hold `plural-other-missing` or `plural-category-missing`, unless an unknown category name in it is a mistyped copy of the missing one; `po-plural-count` with fewer forms than `nplurals`; `markup-differs` with a tag missing from the translation. For a file whose role is `source` or `unknown` it reads "Needs new text". |
 | 4 | Not fixed | The file has `fixable: false` (reason `not-utf8`). |
-| 5 | Mechanical | Every other finding. |
+| 5 | Not fixed | The translation has a token, placeholder or tag its source lacks and lacks none of the source's: `rules` hold `variable-not-in-source`, `placeholder-count` or `markup-differs`, and `detail` shows nothing missing from the translation (reason `extra-token`). |
+| 6 | Mechanical | Every other finding. |
 
 A name is a mistyped copy when it is one or two letters away from exactly one missing source token or one missing plural category of the language (`{nmae}` for `{name}`, `othr` for `other`). With two candidates, it is not mechanical: row 3 applies.
 

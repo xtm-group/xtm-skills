@@ -896,3 +896,69 @@ def test_a_long_value_is_parsed_once_per_check_and_not_kept(
         check(entries, "f", role="translation", source=entries, syntax="icu")
     # with no cache passed, each check has its own: nothing outlives it
     assert len(seen) == 2
+
+
+@pytest.mark.parametrize(
+    "source, translation",
+    [
+        ("%(n)d files", "%(n)i Dateien"),
+        ("%d files", "%i Dateien"),
+        ("%1$d of %2$s", "%1$i von %2$s"),
+        ("%i files", "%d Dateien"),
+        ("%(n)i files", "%(n)d Dateien"),
+    ],
+)
+def test_printf_i_and_d_are_the_same_type(source: str, translation: str) -> None:
+    assert compare({"k": translation}, {"k": source}).findings == []
+
+
+def test_printf_u_is_still_another_type_than_d() -> None:
+    finding = one(compare({"k": "%u Dateien"}, {"k": "%d files"}))
+    assert finding.rule == "placeholder-type"
+
+
+def test_ruby_named_placeholder_with_another_conversion_is_type() -> None:
+    finding = one(compare({"k": "%<n>s Dateien"}, {"k": "%<n>d files"}))
+    assert finding.rule == "placeholder-type"
+
+
+@pytest.mark.parametrize("syntax", ["generic", "rails"])
+def test_ruby_named_float_read_as_an_integer_is_type(syntax: str) -> None:
+    result = compare({"k": "%<n>d EUR"}, {"k": "%<n>.2f EUR"}, syntax)
+    assert one(result).rule == "placeholder-type"
+
+
+def test_ruby_named_placeholder_with_the_same_conversion_passes() -> None:
+    assert compare({"k": "%<n>d Dateien"}, {"k": "%<n>d files"}).findings == []
+
+
+@pytest.mark.parametrize("syntax", ["generic", "rails"])
+@pytest.mark.parametrize(
+    "source, translation",
+    [("%<n>s files", "%{n} Dateien"), ("%{n} files", "%<n>s Dateien")],
+)
+def test_ruby_braced_name_is_a_string_placeholder(
+    syntax: str, source: str, translation: str
+) -> None:
+    assert compare({"k": translation}, {"k": source}, syntax).findings == []
+
+
+@pytest.mark.parametrize("syntax", ["generic", "rails"])
+def test_ruby_integer_read_as_a_braced_name_is_type(syntax: str) -> None:
+    result = compare({"k": "%{n} Dateien"}, {"k": "%<n>d files"}, syntax)
+    assert one(result).rule == "placeholder-type"
+
+
+@pytest.mark.parametrize("syntax", ["generic", "rails"])
+def test_a_braced_name_read_as_an_integer_is_type(syntax: str) -> None:
+    result = compare({"k": "%<n>d Dateien"}, {"k": "%{n} files"}, syntax)
+    assert one(result).rule == "placeholder-type"
+
+
+def test_a_brace_variable_in_the_source_sets_no_letter() -> None:
+    assert compare({"k": "%(n)d Dateien"}, {"k": "{n} files"}).findings == []
+
+
+def test_python_named_string_read_as_a_brace_variable_is_still_type() -> None:
+    finding = one(compare({"k": "{n} Dateien"}, {"k": "%(n)s files"}))
+    assert finding.rule == "placeholder-type"

@@ -659,7 +659,9 @@ def _unescape(match: re.Match[str]) -> str:
     return " " if escape[1] in "nrt" else escape[1]
 
 
-def words(text: str, syntax: str, icu: bool, structure: str = "") -> str:
+def words(
+    text: str, syntax: str, icu: bool, structure: str = "", xliff: bool = False
+) -> str:
     """What must stay equal in a fix: the words of the text, each escape read
     as the character it stands for. Tokens, tags, braces, quotes, whitespace
     and the `structure` characters only separate words, so a fix may move a
@@ -668,7 +670,9 @@ def words(text: str, syntax: str, icu: bool, structure: str = "") -> str:
     arguments, `#` and commas, so a fix of a broken message compares as words too.
     """
     if icu:
-        text = _without_tokens(_icu_words(icu_parser.parse(text)), "generic")
+        text = _without_tokens(
+            _icu_words(placeholders.parse_icu(text, xliff)), "generic"
+        )
     elif syntax == "icu":
         text = _without_tokens(_SIMPLE_ARGUMENT.sub(" ", text), "generic")
         structure += "#,"
@@ -678,19 +682,20 @@ def words(text: str, syntax: str, icu: bool, structure: str = "") -> str:
     return " ".join(text.translate({ord(c): " " for c in structure}).split())
 
 
-def _same_words(old: str, new: str, syntax: str) -> bool:
+def _same_words(old: str, new: str, syntax: str, xliff: bool = False) -> bool:
     icu = (
         syntax == "icu"
-        and not icu_parser.parse(old).errors
-        and not icu_parser.parse(new).errors
+        and not placeholders.parse_icu(old, xliff).errors
+        and not placeholders.parse_icu(new, xliff).errors
     )
-    return words(old, syntax, icu) == words(new, syntax, icu)
+    return words(old, syntax, icu, xliff=xliff) == words(new, syntax, icu, xliff=xliff)
 
 
-def _malformed(text: str, syntax: str) -> bool:
-    if placeholders.extract(text, syntax).errors:
+def _malformed(text: str, syntax: str, xliff: bool = False) -> bool:
+    message = placeholders.parse_icu(text, xliff) if syntax == "icu" else None
+    if placeholders.extract(text, syntax, message).errors:
         return True
-    return syntax == "icu" and bool(icu_parser.parse(text).errors)
+    return message is not None and bool(message.errors)
 
 
 def _categories_kept(old: Entry, new: Entry) -> bool:
@@ -735,12 +740,13 @@ def _entry_failures(
         if entries == FIX and (key not in old or _stored(entry) == _stored(old[key])):
             continue
         syntax = _syntax(listed, entry)
+        xliff = listed.format == xliff_parser.FORMAT
         if entries == FIX and not all(
-            _same_words(a, b, syntax) for a, b in _pairs(old[key], entry)
+            _same_words(a, b, syntax, xliff) for a, b in _pairs(old[key], entry)
         ):
             detail = "needs new text: a word changes"
             found.append(_failure("no-new-text", path, entry.line, detail))
-        if any(_malformed(text, syntax) for text in _texts(entry) if text):
+        if any(_malformed(text, syntax, xliff) for text in _texts(entry) if text):
             detail = "a token is malformed after the fix"
             found.append(_failure("placeholders", path, entry.line, detail))
     return found
