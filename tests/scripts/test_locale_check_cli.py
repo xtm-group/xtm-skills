@@ -175,7 +175,7 @@ def test_the_result_has_every_field(tmp_path: Path) -> None:
     assert "in_source_text" not in plural
     assert result["unparseable"] == []
     assert result["not_compared"] == {"count": 0, "sample": []}
-    assert result["not_checked"] == {"count": 0, "too_large": 0, "sample": []}
+    assert result["not_checked"] == {"count": 0, "sample": []}
     assert result["configs"] == []
     assert result["errors"] == []
     assert result["flags"] == []
@@ -245,6 +245,60 @@ def test_a_broken_source_is_named_before_a_broken_regional_file(
     assert sources["src/locales/de.json"] == "src/locales/en.json"
     assert result["not_compared"]["sample"] == [
         {"file": "src/locales/de.json", "key": None, "reason": "source-unparseable"}
+    ]
+
+
+def test_a_broken_source_named_through_lang_map_names_why(tmp_path: Path) -> None:
+    tx = (
+        "[main]\nhost = https://www.transifex.com\n\n"
+        "[o:org:p:proj:r:app]\n"
+        "file_filter = locales/<lang>.json\n"
+        "source_file = locales/english.json\n"
+        "source_lang = en\n"
+        "type = KEYVALUEJSON\n"
+        "lang_map = en: english, de: german\n"
+    )
+    repo = _tree(
+        tmp_path,
+        {
+            ".tx/config": tx,
+            "locales/english.json": '{"hello": "Hello {name}",,}\n',
+            "locales/german.json": '{"hello": "Hallo {name}"}\n',
+        },
+    )
+    result = _check(repo)
+    assert [u["file"] for u in result["unparseable"]] == ["locales/english.json"]
+    assert result["not_compared"]["sample"] == [
+        {"file": "locales/german.json", "key": None, "reason": "source-unparseable"}
+    ]
+
+
+def test_a_source_text_the_source_file_reads_another_way_stays(tmp_path: Path) -> None:
+    tx = (
+        "[main]\nhost = https://www.transifex.com\n\n"
+        "[o:org:p:proj:r:app]\n"
+        "file_filter = locale/<lang>/LC_MESSAGES/django.po\n"
+        "source_file = locale/en/LC_MESSAGES/django.po\n"
+        "source_lang = en\n"
+        "type = PO\n"
+    )
+    head = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n'
+    repo = _tree(
+        tmp_path,
+        {
+            ".tx/config": tx,
+            "locale/en/LC_MESSAGES/django.po": (
+                head + '\nmsgid "Hello %1$ x"\nmsgstr "Hello %1$ x"\n'
+            ),
+            "locale/de/LC_MESSAGES/django.po": (
+                head + '\n#, python-format\nmsgid "Hello %1$ x"\nmsgstr "Hallo"\n'
+            ),
+        },
+    )
+    result = _check(repo)
+    # only the translation reads the text as Python, so only it reports it
+    assert [(f["file"], f.get("in_source_text")) for f in result["findings"]] == [
+        ("locale/de/LC_MESSAGES/django.po", True)
     ]
 
 
@@ -438,6 +492,9 @@ def test_suffix_plurals_without_a_framework_are_flagged(tmp_path: Path) -> None:
     assert result["findings"] == []
     i18next = _check(repo, "--source-language", "en", "--framework", "i18next")
     assert "suffix-plurals-not-checked" not in i18next["flags"]
+    # another library was named: there is nothing to ask
+    named = _check(repo, "--source-language", "en", "--framework", "react-intl")
+    assert "suffix-plurals-not-checked" not in named["flags"]
     assert [f["rule"] for f in i18next["findings"]] == ["plural-other-missing"]
 
 
@@ -491,12 +548,38 @@ def test_a_plural_in_an_xliff_source_text_is_checked(tmp_path: Path) -> None:
         for f in result["findings"]
         if f["rule"] == "plural-category-unknown"
     ]
-    assert plurals == [
-        ("src/locale/messages.fr.xlf", True),
-        ("src/locale/messages.xlf", False),
-    ]
+    # the source file reports it once, not each translation again
+    assert plurals == [("src/locale/messages.xlf", False)]
+    alone = _check(repo, *args, "--files", "src/locale/messages.fr.xlf")
+    assert {f.get("in_source_text") for f in alone["findings"]} == {True}
+    # with no source language every file is unknown: still the source text
+    unknown = _check(repo, "--framework", "angular-i18n")
+    in_fr = [f for f in unknown["findings"] if f["file"].endswith(".fr.xlf")]
+    assert in_fr and all(f.get("in_source_text") for f in in_fr)
+    # a file with no target of its own is the source, even when unknown
+    in_source = [f for f in unknown["findings"] if f["file"].endswith("messages.xlf")]
+    assert in_source and not any(f.get("in_source_text") for f in in_source)
     # a typo in the source text never holds a translation back
     assert _check(repo, *args, "--parse-only")["plural_missing"] == []
+
+
+def test_a_stale_source_text_is_reported_in_the_translation(tmp_path: Path) -> None:
+    fixed = "{VAR_PLURAL, plural, one {one item} other {many items}}"
+    fr = "{VAR_PLURAL, plural, one {un article} many {des articles} other {des articles}}"
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locale/messages.xlf": _angular(None, source=fixed),
+            "src/locale/messages.fr.xlf": _angular(fr, "fr"),
+        },
+    )
+    result = _check(repo, "--source-language", "en", "--framework", "angular-i18n")
+    found = {
+        (f["file"], f.get("in_source_text", False))
+        for f in result["findings"]
+        if f["rule"] == "plural-category-unknown"
+    }
+    assert found == {("src/locale/messages.fr.xlf", True)}
 
 
 def test_a_plural_in_an_xliff_source_text_takes_the_source_language(
@@ -611,7 +694,6 @@ def test_files_the_check_cannot_read_are_not_checked(tmp_path: Path) -> None:
     result = _check(repo, "--source-language", "en")
     assert result["not_checked"] == {
         "count": 2,
-        "too_large": 0,
         "sample": [
             {
                 "file": "_locales/en/messages.json",
@@ -839,7 +921,6 @@ def test_files_the_inventory_refuses_are_not_checked(tmp_path: Path) -> None:
     result = _check(repo, "--source-language", "en")
     assert result["not_checked"] == {
         "count": 2,
-        "too_large": 0,
         "sample": [
             {"file": "src/locales/es.json", "reason": "secret", "format": None},
             {"file": "src/locales/it.json", "reason": "unsafe-path", "format": None},
@@ -848,7 +929,7 @@ def test_files_the_inventory_refuses_are_not_checked(tmp_path: Path) -> None:
     assert result["files"]["listed"] == 5
 
 
-def test_refused_files_past_the_inventory_sample_are_counted(tmp_path: Path) -> None:
+def test_refused_files_past_the_inventory_sample_are_named(tmp_path: Path) -> None:
     outside = tmp_path / "outside.json"
     outside.write_text('{"greeting": "Ciao"}\n', encoding="utf-8")
     repo = _shop(tmp_path / "repo")
@@ -856,15 +937,60 @@ def test_refused_files_past_the_inventory_sample_are_counted(tmp_path: Path) -> 
     for name in names:
         _symlink(repo / f"src/locales/{name}.json", outside)
     result = _check(repo, "--source-language", "en")
-    # the inventory names five of them; the other two are only counted
     assert result["not_checked"]["count"] == 7
     assert [n["file"] for n in result["not_checked"]["sample"]] == [
-        f"src/locales/{name}.json" for name in names[:5]
+        f"src/locales/{name}.json" for name in names
     ]
     assert result["files"]["listed"] == 10
     listed = _check(repo, "--source-language", "en", "--files", "src/locales/de.json")
     assert listed["not_checked"]["count"] == 0
     assert listed["files"]["listed"] == 1
+
+
+def _large(text: str = "a") -> str:
+    import inventory
+
+    return '{"a": "' + text * (inventory.MAX_FILE_BYTES + 1) + '"}\n'
+
+
+def test_a_large_file_skipped_for_another_reason_is_not_named(tmp_path: Path) -> None:
+    repo = _tree(
+        tmp_path,
+        {
+            "locales/en/common.json": '{"a": "A"}\n',
+            "locales/de/common.json": '{"a": "B"}\n',
+            "locales/de/package.json": _large(),
+            "locales/fr/common.json": _large(),
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    assert result["not_checked"] == {
+        "count": 1,
+        "sample": [
+            {"file": "locales/fr/common.json", "reason": "too-large", "format": None}
+        ],
+    }
+
+
+def test_files_names_a_too_large_file_past_the_inventory_sample(
+    tmp_path: Path,
+) -> None:
+    names = ("ar", "de", "es", "fr", "it", "ja")
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": '{"a": "A"}\n',
+            **{f"src/locales/{name}.json": _large() for name in names},
+        },
+    )
+    ja = "src/locales/ja.json"
+    for mode in ((), ("--parse-only",)):
+        result = _check(repo, "--source-language", "en", "--files", ja, *mode)
+        assert result["not_listed"] == []
+        assert result["not_checked"] == {
+            "count": 1,
+            "sample": [{"file": ja, "reason": "too-large", "format": None}],
+        }
 
 
 def test_an_unknown_source_language_is_an_error(tmp_path: Path) -> None:
@@ -993,7 +1119,7 @@ def test_files_leave_out_what_they_do_not_name(tmp_path: Path) -> None:
         },
     )
     result = _check(repo, "--source-language", "en", "--files", "src/locales/de.json")
-    assert result["not_checked"] == {"count": 0, "too_large": 0, "sample": []}
+    assert result["not_checked"] == {"count": 0, "sample": []}
     assert result["files"]["listed"] == 1
     chrome = _check(
         repo, "--source-language", "en", "--files", "_locales/en/messages.json"

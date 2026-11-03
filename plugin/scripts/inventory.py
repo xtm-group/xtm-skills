@@ -940,6 +940,7 @@ def _shape(
         "id": None,  # numbered once the group is kept
         "declared_by": group["declared_by"],
         "pattern": group["pattern"],
+        "lang_map": group["lang_map"],
         # the CLI reads a `type` in any case
         "format": (group["type"] or "").upper() or (formats[0] if formats else None),
         "source": source,
@@ -1002,6 +1003,11 @@ def _root_yaml(repo: Path) -> List[str]:
     )
 
 
+def _printable(path: str) -> str:
+    """`path` with any byte that is not UTF-8 escaped, so it can be printed."""
+    return path.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def collect(
     repo: Any,
     tx_configs: Iterable[str] = (),
@@ -1012,7 +1018,8 @@ def collect(
     """The groups, the errors, the skipped files and the counts.
 
     Each group: `id`, `declared_by` (the config's path, or `glob`), `pattern`
-    (`<lang>` where the language goes), `format`, `source` (`{"path",
+    (`<lang>` where the language goes), `lang_map` (the config's `{code: name}`,
+    else empty), `format`, `source` (`{"path",
     "language", "strings", "words"}`, or None), `source_language` (`{"code",
     "status", "candidates"}`, status `declared`, `detected`, `given` or
     `unclear`), `translations` (`{"path", "language", "strings", "words",
@@ -1024,7 +1031,8 @@ def collect(
     any `globs`; with no config argument, the root's configs are read too. A
     group of a `globs` glob is kept even when no file names a language; a
     default glob's group of one such file, or of files no parser accepts whose
-    paths name no language, is no group: its files are `skipped`. `skipped.gitattributes` lists the
+    paths name no language, is no group: its files are `skipped`. `skipped.files`
+    maps every skipped path to its reason; `skipped.gitattributes` lists the
     `.gitattributes` patterns that left out a file a glob matches, a locale
     folder or a language folder in one. `configs` holds `{"path", "type",
     "linked"}` for each config read, `type` `file-based` or `gitapp`; `linked`
@@ -1155,10 +1163,10 @@ def collect(
             "count": len(skipped),
             "reasons": dict(sorted(reasons.items())),
             # a path that is not UTF-8 can't be printed as it is
-            "sample": [
-                p.encode("utf-8", "backslashreplace").decode("utf-8")
-                for p in sorted(skipped)[:SAMPLE]
-            ],
+            "sample": [_printable(p) for p in sorted(skipped)[:SAMPLE]],
+            # every skipped path with its reason, for a caller in process;
+            # `main` leaves it out of the printed result
+            "files": {_printable(p): reason for p, reason in sorted(skipped.items())},
             "gitattributes": sorted(left_out),
         },
         "counts": {
@@ -1194,6 +1202,7 @@ def main() -> None:
         )
     except PathRefused as exc:
         fail("config refused", code=exc.code)
+    del result["skipped"]["files"]
     # over the output limit, the result goes to a file and stdout gets its counts
     ok(result, counts=result["counts"])
 

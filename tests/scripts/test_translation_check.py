@@ -935,24 +935,27 @@ def test_ruby_named_placeholder_with_the_same_conversion_passes() -> None:
 @pytest.mark.parametrize("syntax", ["generic", "rails"])
 @pytest.mark.parametrize(
     "source, translation",
-    [("%<n>s files", "%{n} Dateien"), ("%{n} files", "%<n>s Dateien")],
+    [
+        ("%<n>s files", "%{n} Dateien"),
+        ("%{n} files", "%<n>s Dateien"),
+        ("%<n>d files", "%{n} Dateien"),
+        ("%{n} files", "%<n>d Dateien"),
+    ],
 )
-def test_ruby_braced_name_is_a_string_placeholder(
+def test_a_ruby_braced_name_matches_any_letter(
     syntax: str, source: str, translation: str
 ) -> None:
     assert compare({"k": translation}, {"k": source}, syntax).findings == []
 
 
-@pytest.mark.parametrize("syntax", ["generic", "rails"])
-def test_ruby_integer_read_as_a_braced_name_is_type(syntax: str) -> None:
-    result = compare({"k": "%{n} Dateien"}, {"k": "%<n>d files"}, syntax)
-    assert one(result).rule == "placeholder-type"
-
-
-@pytest.mark.parametrize("syntax", ["generic", "rails"])
-def test_a_braced_name_read_as_an_integer_is_type(syntax: str) -> None:
-    result = compare({"k": "%<n>d Dateien"}, {"k": "%{n} files"}, syntax)
-    assert one(result).rule == "placeholder-type"
+@pytest.mark.parametrize(
+    "source, translation",
+    [("%(n)d files", "%{n} Dateien"), ("%{n} files", "%(n)d Dateien")],
+)
+def test_a_ruby_braced_name_against_a_python_integer_is_type(
+    source: str, translation: str
+) -> None:
+    assert one(compare({"k": translation}, {"k": source})).rule == "placeholder-type"
 
 
 def test_a_brace_variable_in_the_source_sets_no_letter() -> None:
