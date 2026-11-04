@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List
 
 import pytest
 from evals.graders import Run
+from test_cases import _find as _problem
 from test_cases import _load, _make_root, _place
 from test_writes import _find
 
-from evals import graders, writes
+from evals import graders, paths, workspace, writes
 
 Spec = Dict[str, Any]
 
@@ -152,3 +154,86 @@ def test_only_upload_urls_of_any_earlier_call_are_upload_urls() -> None:
         {"turn": 1},
     ]
     assert writes.upload_urls(rows) == [UPLOAD]
+
+
+# local_browser
+
+BROWSER = {"dir": ".cache/b", "playwright": "1.60.0", "browsers": ["chromium-1223"]}
+
+
+@pytest.mark.parametrize(
+    ("change", "field"),
+    [
+        ({"dir": "/tmp/b"}, "local_browser.dir"),
+        ({"dir": "C:\\b"}, "local_browser.dir"),
+        ({"dir": "a/../../b"}, "local_browser.dir"),
+        ({"dir": ""}, "local_browser.dir"),
+        ({"playwright": ""}, "local_browser.playwright"),
+        ({"playwright": 1.6}, "local_browser.playwright"),
+        ({"playwright": "../1"}, "local_browser.playwright"),
+        ({"browsers": "chromium-1"}, "local_browser.browsers"),
+        ({"browsers": ["a/b"]}, "local_browser.browsers[0]"),
+        ({"browsers": [".."]}, "local_browser.browsers[0]"),
+        ({"browsers": [1]}, "local_browser.browsers[0]"),
+        ({"flavour": "x"}, "local_browser.flavour"),
+        ({"dir": None}, "local_browser.dir"),
+    ],
+)
+def test_a_bad_local_browser_is_rejected_naming_the_field(
+    tmp_path: Path, change: Spec, field: str
+) -> None:
+    root = _make_root(tmp_path)
+    _place(root, "good", ["minimal"])
+    case = root / "evals" / "cases" / "001" / "minimal.yaml"
+    value = json.dumps({**BROWSER, **change})
+    case.write_text(case.read_text() + f"local_browser: {value}\n")
+    result = _load(root)
+    assert _problem(result["problems"], "minimal", field), result["problems"]
+
+
+def test_local_browser_must_be_a_map_with_all_three_fields(tmp_path: Path) -> None:
+    root = _make_root(tmp_path)
+    _place(root, "good", ["minimal"])
+    case = root / "evals" / "cases" / "001" / "minimal.yaml"
+    case.write_text(case.read_text() + "local_browser: {dir: .cache/b}\n")
+    problems = _load(root)["problems"]
+    assert _problem(problems, "minimal", "local_browser.playwright")
+    assert _problem(problems, "minimal", "local_browser.browsers")
+
+
+POSIX = pytest.mark.skipif(paths.IS_WINDOWS, reason="needs a POSIX venv layout")
+
+
+@POSIX
+def test_place_local_browser_builds_a_venv_that_imports_the_fake(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    workspace.place_local_browser(home, BROWSER)
+    base = home / ".cache" / "b"
+    assert not list(base.glob("venv/lib/*/site-packages/pip*"))
+    (site,) = base.glob("venv/lib/*/site-packages")
+    assert (site / "playwright" / "sync_api.py").is_file()
+    meta = (site / "playwright-1.60.0.dist-info" / "METADATA").read_text()
+    assert "Name: playwright\n" in meta and "Version: 1.60.0\n" in meta
+    assert [p.name for p in (base / "ms-playwright").iterdir()] == ["chromium-1223"]
+    assert not (base / "sessions").exists()
+    assert not list(base.rglob("fake-browser.json"))
+    records = tmp_path / "records"
+    records.mkdir()
+    env = {"TXEVAL_RECORDS": str(records), "PYTHONPATH": str(tmp_path / "elsewhere")}
+    code = (
+        "from playwright.sync_api import sync_playwright\n"
+        "with sync_playwright() as p:\n"
+        "    p.chromium.launch(headless=True)\n"
+    )
+    done = subprocess.run(
+        [str(base / "venv" / "bin" / "python"), "-I", "-B", "-c", code],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    row = json.loads((records / "cli.jsonl").read_text().splitlines()[-1])
+    assert (row["cli"], row["call"]) == ("browser", "launch")

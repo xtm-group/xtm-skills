@@ -735,3 +735,13 @@ def test_a_failed_prepare_removes_the_temporary_folder(
     with pytest.raises(workspace.HarnessError, match="no repo"):
         _prepare(root, tmp_path / "run")
     assert len(made) == 1 and not Path(made[0]).exists()
+
+
+@POSIX
+def test_prepare_places_the_local_browser_under_the_run_home(
+    root: Path, tmp_path: Path
+) -> None:
+    browser = {"dir": ".cache/b", "playwright": "1.60.0", "browsers": ["chromium-1"]}
+    ws = _prepare(root, tmp_path / "run", _case(local_browser=browser))
+    assert (Path(ws["home"]) / ".cache" / "b" / "venv" / "bin" / "python").exists()
+    assert (Path(ws["home"]) / ".cache" / "b" / "ms-playwright" / "chromium-1").is_dir()

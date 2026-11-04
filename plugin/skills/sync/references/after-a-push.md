@@ -12,9 +12,9 @@ Starts on the yes to push-source.md's preview, never on a later yes to a preview
      - `changed: some` or `unknown`, or no `outcome`: go to step 5.
    - **MCP path.**
      1. For each call of the preview, call `upload_source` again with the same arguments plus `confirm: true` and that call's kept `confirmation_id`. It returns `tickets_issued`: per file `transfer_id`, `resource`, `path`, `ticket_url`, `command` and `expires_at`.
-     2. Run each `command` at once, from the repo root, with no second question: the yes covers it. A command that carries `-H "Authorization: Bearer $TX_TOKEN"` is run as given: the shell expands the variable, and you never print or read its value (rule 8).
-     3. Read each command's output, the file's result JSON (`status` `done`, `failed` or `processing`, `counts`, `parse_errors`, `error`, `next_step`). A zero exit alone is not success.
-     4. A command that stopped with no JSON result (connection lost, or 408): run it once more. Nothing was applied and the ticket is kept, so it is still the approved upload. If it fails again, the file is a failed file for step 5.
+     2. Run each `command` at once, exactly as given, from the repo root, with no second question: the yes covers it. Never edit a command. A command that carries `-H "Authorization: Bearer $TX_TOKEN"` is run as given: the shell expands the variable, and you never print or read its value (rule 8).
+     3. Read each command's output: the file's result JSON (`status` `done`, `failed` or `processing`, `counts`, `parse_errors`, `error`, `next_step`), then its last line, `HTTP <status>`. Read both: a zero exit alone is not success.
+     4. A command that printed no JSON result (connection lost), or ended `HTTP 408`: run it once more. Nothing was applied and the ticket is kept, so it is still the approved upload. If it fails again, the file is a failed file for step 5.
      5. `ticket_used`: call `get_transfer_status` with that `transfer_id`, because the file was already sent.
      6. `ticket_expired`, or a confirmed call refused (confirmation expired, arguments changed, or tickets already issued): nothing more is sent under this yes. Re-preview the resources not sent.
      7. `too_large` or `hash_mismatch`: the file changed after the preview. It is a failed file for step 5.

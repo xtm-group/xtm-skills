@@ -382,7 +382,7 @@ STDLIB_NAMES: FrozenSet[str] = frozenset(
 _STDLIB_LOWER: FrozenSet[str] = frozenset(n.lower() for n in STDLIB_NAMES)
 
 # Shipped scripts that may open network connections, by file name.
-NETWORK_ALLOWED: FrozenSet[str] = frozenset()
+NETWORK_ALLOWED: FrozenSet[str] = frozenset({"capture_page.py"})
 _NETWORK_MODULES = frozenset(
     {
         "urllib",

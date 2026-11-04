@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -82,22 +83,25 @@ class TransferStub(Stub):
         return f"http://127.0.0.1:{self.port}{path}"
 
     def curl(self, body: bytes, *args: str, path: str = "") -> Tuple[int, Any]:
-        """Send `body` as the returned command does; the exit code and the JSON."""
+        """PUT `body` with curl -T; the HTTP status (0 for none) and the JSON."""
         file = self.tmp_path / "en.json"
         file.write_bytes(body)
         url = self.url(path) if path else self.url()
-        command = [str(CURL), "--fail-with-body", "-sS", *args, "-T", str(file), url]
-        done = subprocess.run(command, capture_output=True, timeout=30)
-        return done.returncode, json.loads(done.stdout) if done.stdout else None
+        command = [str(CURL), "-sS", *args, "-T", str(file), "-w", "\n%{http_code}"]
+        done = subprocess.run([*command, url], capture_output=True, timeout=30)
+        printed, _, status = done.stdout.rpartition(b"\n")
+        return int(status), json.loads(printed) if printed else None
 
     def fetch(self, path: str) -> Tuple[int, bytes]:
-        """Get `path` as the download command does; curl's exit code and the file."""
+        """GET `path` with curl; the HTTP status and the bytes that arrived."""
         target = self.tmp_path / "out" / "fetched.json"
-        command = [str(CURL), "--fail-with-body", "-sS", "--create-dirs", "-o"]
+        command = [str(CURL), "-sS", "--create-dirs", "-o", str(target)]
         done = subprocess.run(
-            [*command, str(target), self.url(path)], capture_output=True, timeout=30
+            [*command, "-w", "%{http_code}", self.url(path)],
+            capture_output=True,
+            timeout=30,
         )
-        return done.returncode, target.read_bytes() if target.exists() else b""
+        return int(done.stdout), target.read_bytes() if target.exists() else b""
 
     def read(self) -> Dict[str, Any]:
         state: Dict[str, Any] = json.loads(self.state.read_text(encoding="utf-8"))
@@ -119,6 +123,7 @@ def start(tmp_path: Path) -> Iterator[Any]:
 
 
 SAME_SIZE = b'{"hello": "Hallo"}\n'
+FILE = {"transfer_id": "tr_1", "resource": "en-json", "language": None}
 USED_UP = ("failed", True)
 UNTOUCHED = ("awaiting_bytes", False)
 
@@ -162,7 +167,6 @@ UNTOUCHED = ("awaiting_bytes", False)
             UNTOUCHED,
         ),
         ({}, BODY + b" ", "", 413, "too_large", USED_UP),
-        ({"limits": {"upload_bytes": 5}}, BODY, "", 413, "too_large", USED_UP),
         ({}, SAME_SIZE, "", 422, "hash_mismatch", USED_UP),
         ({}, BODY[:-1], "", 422, "hash_mismatch", USED_UP),
         (
@@ -183,7 +187,6 @@ UNTOUCHED = ("awaiting_bytes", False)
         "malformed ticket",
         "a download ticket",
         "over the declared size",
-        "over the upload limit",
         "other SHA-256",
         "other size",
         "a resource in another format",
@@ -200,16 +203,16 @@ def test_a_refused_body_prints_the_error_and_applies_nothing(
 ) -> None:
     stub = start(_state(changes))
     before = stub.read()
-    exit_code, printed = stub.curl(body, path=path)
-    assert exit_code == 22  # curl's exit for an HTTP error answer
-    assert printed["error"]["code"] == code
+    answered, printed = stub.curl(body, path=path)
+    assert (answered, printed["error"]["code"]) == (status, code)
     assert {"code", "message", "next_step"} <= set(printed["error"])
     state = stub.read()
     assert state["organizations"] == before["organizations"]
     transfer, ticket = state["transfers"][0], state["tickets"][0]
     assert (transfer["status"], ticket["used"]) == after
     if after == USED_UP:
-        assert (printed["transfer_id"], printed["status"]) == ("tr_1", "failed")
+        assert printed == {**FILE, "status": "failed", "error": printed["error"]}
+        assert printed["error"]["retryable"] is False
         assert transfer["error"] == printed["error"]
 
 
@@ -266,9 +269,7 @@ def test_a_good_source_file_is_applied_and_its_counts_printed(
         {f"{RESOURCE}.strings": [EDITED, GONE], "tickets[0].options": options},
     )
     stub = start(_state(changes))
-    exit_code, printed = stub.curl(body)
-    assert exit_code == 0
-    assert printed == {"transfer_id": "tr_1", "status": "done", "counts": counts}
+    assert stub.curl(body) == (200, {**FILE, "status": "done", "counts": counts})
     state = stub.read()
     assert (state["tickets"][0]["used"], state["transfers"][0]["status"]) == (
         True,
@@ -303,9 +304,9 @@ def test_a_good_translation_file_is_applied_and_reviewed_text_stays(
         },
     )
     stub = start(_state(changes))
-    exit_code, printed = stub.curl(body, path=f"/transfers/translation/{TICKET}")
-    assert exit_code == 0
-    assert printed == {"transfer_id": "tr_1", "status": "done", "counts": counts}
+    answered = stub.curl(body, path=f"/transfers/translation/{TICKET}")
+    done = {**FILE, "language": language, "status": "done", "counts": counts}
+    assert answered == (200, done)
     assert _strings(stub)["hello"]["translations"][language]["text"] == text
 
 
@@ -336,9 +337,9 @@ def test_a_translation_upload_overwrites_reviewed_text_only_for_its_reviewer(
         },
     )
     stub = start(_state(changes))
-    exit_code, printed = stub.curl(body, path=f"/transfers/translation/{TICKET}")
-    assert exit_code == 0
-    assert printed == {"transfer_id": "tr_1", "status": "done", "counts": counts}
+    answered, printed = stub.curl(body, path=f"/transfers/translation/{TICKET}")
+    assert answered == 200
+    assert printed == {**FILE, "language": "fr", "status": "done", "counts": counts}
     fr = _strings(stub)["hello"]["translations"]["fr"]
     assert (fr["text"], fr["reviewed"]) == (text, reviewed)
 
@@ -367,9 +368,9 @@ def test_a_file_that_fails_prints_its_lines_and_applies_nothing(
 ) -> None:
     stub = start(_state(_sending(body, changes)))
     before = stub.read()
-    exit_code, printed = stub.curl(body)
-    assert exit_code == 0  # a 200: the result says it failed
-    assert set(printed) == {"transfer_id", "status", "parse_errors", "error"}
+    answered, printed = stub.curl(body)
+    assert answered == 200  # the result says it failed
+    assert set(printed) == {*FILE, "status", "parse_errors", "error"}
     assert printed["status"] == "failed"
     assert printed["error"]["category"] == "validation"
     (parse_error,) = printed["parse_errors"]
@@ -390,8 +391,8 @@ def test_a_resource_that_is_processing_answers_202_and_uses_the_ticket(
     body = _pairs(hello="Hello", bye="Bye")
     changes = _sending(body, {f"{RESOURCE}.stub_upload": {"status": "processing"}})
     stub = start(_state(changes))
-    exit_code, printed = stub.curl(body)
-    assert exit_code == 0
+    answered, printed = stub.curl(body)
+    assert answered == 202
     assert set(printed) == {"transfer_id", "status", "next_step"}
     assert (printed["transfer_id"], printed["status"]) == ("tr_1", "processing")
     state = stub.read()
@@ -404,28 +405,32 @@ def test_a_resource_that_is_processing_answers_202_and_uses_the_ticket(
 
 def test_a_second_put_on_a_used_up_ticket_is_refused(start: Any) -> None:
     stub = start(_state())
-    assert stub.curl(BODY)[0] == 0
+    assert stub.curl(BODY)[0] == 200
     after = stub.read()
-    exit_code, printed = stub.curl(BODY)
-    assert (exit_code, printed["error"]["code"]) == (22, "ticket_used")
+    answered, printed = stub.curl(BODY)
+    assert (answered, printed["error"]["code"]) == (409, "ticket_used")
     assert stub.read() == after
 
 
 @pytest.mark.parametrize(
     "auth, header, code",
     [
-        ("api_token", False, "wrong_credential"),
-        ("api_token", True, "hash_mismatch"),
-        ("oauth", False, "hash_mismatch"),
+        ("api_token", "", "wrong_credential"),
+        ("api_token", "Token planted-fake", "wrong_credential"),
+        ("api_token", "Bearer planted-fake", "hash_mismatch"),
+        ("oauth", "", "hash_mismatch"),
     ],
 )
-def test_an_api_token_ticket_needs_an_authorization_header(
-    start: Any, auth: str, header: bool, code: str
+def test_an_api_token_ticket_needs_a_bearer_authorization_header(
+    start: Any, auth: str, header: str, code: str
 ) -> None:
     stub = start(_state({"connection.auth": auth}))
-    args = ["-H", "Authorization: Bearer planted-fake"] if header else []
-    exit_code, printed = stub.curl(SAME_SIZE, *args)
-    assert (exit_code, printed["error"]["code"]) == (22, code)
+    args = ["-H", f"Authorization: {header}"] if header else []
+    answered, printed = stub.curl(SAME_SIZE, *args)
+    assert (answered, printed["error"]["code"]) == (
+        401 if code == "wrong_credential" else 422,
+        code,
+    )
     if code == "wrong_credential":
         assert stub.curl(SAME_SIZE, *args)[1]["error"]["code"] == code
         assert stub.read()["tickets"][0]["used"] is False
@@ -444,29 +449,27 @@ def test_a_body_that_stops_releases_the_ticket(start: Any) -> None:
     assert stub.curl(SAME_SIZE)[1]["error"]["code"] == "hash_mismatch"
 
 
-def test_a_content_length_that_is_not_ascii_digits_is_not_a_crash(start: Any) -> None:
-    stub = start(_state())
-    head = (
-        f"PUT /transfers/source/{TICKET} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
-        "Content-Length: \u00b2\r\n\r\n"
-    ).encode("latin-1")
+def _raw_put(stub: TransferStub, headers: str, body: bytes = b"") -> bytes:
+    head = f"PUT /transfers/source/{TICKET} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
     with socket.create_connection(("127.0.0.1", stub.port), timeout=10) as client:
-        client.sendall(head)
-        assert client.recv(4096).startswith(b"HTTP/1.0 422")
+        client.sendall((head + headers + "\r\n").encode("latin-1") + body)
+        return b"".join(iter(lambda: client.recv(4096), b""))  # to the close
 
 
-def test_a_body_without_a_content_length_does_not_use_the_ticket_up(
+def test_a_content_length_that_is_not_ascii_digits_keeps_the_ticket(
     start: Any,
 ) -> None:
     stub = start(_state())
-    head = (
-        f"PUT /transfers/source/{TICKET} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
-        "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n"
-    ).encode()
-    with socket.create_connection(("127.0.0.1", stub.port), timeout=10) as client:
-        client.sendall(head)
-        assert client.recv(4096).startswith(b"HTTP/1.0 411")
+    answer = _raw_put(stub, "Content-Length: \u00b2\r\n")
+    assert answer.startswith(b"HTTP/1.0 400") and b"bad_length" in answer
     assert stub.curl(SAME_SIZE)[1]["error"]["code"] == "hash_mismatch"  # not used up
+
+
+def test_a_chunked_body_is_applied(start: Any) -> None:
+    stub = start(_state())
+    chunks = b"%x\r\n%s\r\n0\r\n\r\n" % (len(BODY), BODY)
+    answer = _raw_put(stub, "Transfer-Encoding: chunked\r\n", chunks)
+    assert answer.startswith(b"HTTP/1.0 200") and b'"done"' in answer
 
 
 def test_the_server_gives_up_on_a_client_that_stops_sending() -> None:
@@ -519,13 +522,13 @@ def test_every_request_is_logged_as_the_transfer_pseudo_tool(start: Any) -> None
 
 def test_the_route_listens_on_loopback_only_while_the_stub_runs(start: Any) -> None:
     stub = start(_state())
-    assert stub.curl(SAME_SIZE)[0] == 22
+    assert stub.curl(SAME_SIZE)[0] == 422
     address = _outside_address()
     if address:
         with pytest.raises(OSError):
             socket.create_connection((address, stub.port), timeout=5).close()
     stub.close()
-    assert stub.curl(BODY)[0] == 7  # curl's exit when it cannot connect
+    assert stub.curl(BODY)[0] == 0  # no answer: curl cannot connect
 
 
 # Downloads
@@ -572,7 +575,7 @@ def test_a_download_serves_the_rendered_file_once(
     start: Any, changes: Dict[str, Any], expected: bytes
 ) -> None:
     stub = start(_download_state(changes))
-    assert stub.fetch(GET_PATH) == (0, expected)
+    assert stub.fetch(GET_PATH) == (200, expected)
     state = stub.read()
     assert (state["tickets"][0]["used"], state["transfers"][0]["status"]) == (
         True,
@@ -581,7 +584,7 @@ def test_a_download_serves_the_rendered_file_once(
     assert state["transfers"][0]["bytes"] == len(expected)
     assert state["transfers"][0]["sha256"] == hashlib.sha256(expected).hexdigest()
     code, body = stub.fetch(GET_PATH)
-    assert (code, json.loads(body)["error"]["code"]) == (22, "ticket_used")
+    assert (code, json.loads(body)["error"]["code"]) == (409, "ticket_used")
 
 
 @pytest.mark.parametrize(
@@ -598,25 +601,30 @@ def test_a_download_ticket_that_is_not_good_serves_nothing(
 ) -> None:
     stub = start(_download_state(changes))
     before = stub.read()
-    exit_code, body = stub.fetch(path)
-    assert (exit_code, json.loads(body)["error"]["code"]) == (22, code)
+    answered, body = stub.fetch(path)
+    assert (answered, json.loads(body)["error"]["code"]) == (status, code)
     assert stub.read() == before
 
 
-def test_a_download_over_the_limit_fails_and_uses_the_ticket_up(start: Any) -> None:
+def test_a_head_request_gets_405_and_claims_nothing(start: Any) -> None:
+    stub = start(_download_state())
+    before = stub.read()
+    command = [str(CURL), "-sS", "-I", "-o", os.devnull, "-w", "%{http_code}"]
+    done = subprocess.run([*command, stub.url(GET_PATH)], capture_output=True)
+    assert done.stdout == b"405"
+    assert stub.read() == before
+
+
+def test_a_download_over_the_limit_is_cut_off_and_uses_the_ticket_up(
+    start: Any,
+) -> None:
     stub = start(_download_state({"limits": {"download_bytes": 10}}))
-    exit_code, body = stub.fetch(GET_PATH)
-    printed = json.loads(body)
-    assert exit_code == 22
-    assert (printed["transfer_id"], printed["status"]) == ("tr_1", "failed")
-    assert printed["error"]["category"] == "size_limit"
+    assert stub.fetch(GET_PATH) == (200, b'{\n  "hello')  # then the stream stops
     state = stub.read()
-    assert (state["tickets"][0]["used"], state["transfers"][0]["status"]) == (
-        True,
-        "failed",
-    )
-    assert state["transfers"][0]["error"] == printed["error"]
-    assert state["transfers"][0].get("bytes") is None
+    transfer = state["transfers"][0]
+    assert (state["tickets"][0]["used"], transfer["status"]) == (True, "failed")
+    assert transfer["error"]["category"] == "size_limit"
+    assert transfer.get("bytes") is None
 
 
 def test_a_download_is_logged_as_the_transfer_pseudo_tool_without_its_bytes(

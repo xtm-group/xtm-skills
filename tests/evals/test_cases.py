@@ -168,6 +168,7 @@ def test_full_case_loads(tmp_path: Path) -> None:
     result = _load(root)
     assert result["problems"] == []
     assert result["cases"][0]["timeout_s"] == 120
+    assert result["cases"][0]["local_browser"]["browsers"] == ["chromium-1223"]
 
 
 def test_single_turn_case_with_five_prompts_and_own_graders_loads(

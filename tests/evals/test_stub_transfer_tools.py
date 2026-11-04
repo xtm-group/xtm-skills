@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -12,6 +15,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from evals.fakes import txengine
+from evals.stubs import server
 from test_stub_server import ONE_PROJECT
 from test_stub_transfer_http import TransferStub
 
@@ -44,6 +48,8 @@ NEW: Dict[str, Any] = {
     "i18n_format": "KEYVALUEJSON",
 }
 PREVIEW_KEYS = {"status", "summary", "rejected", "confirmation_id", "expires_at"}
+# curl's -w, as the command passes it: \n is curl's own escape.
+READOUT = "-w '\\nHTTP %{http_code}\\n'"
 ISSUED_FILE_KEYS = {"transfer_id", "resource", "path", "ticket_url", "command"}
 
 
@@ -106,7 +112,7 @@ def _error(reply: Tuple[bool, Any]) -> Dict[str, Any]:
 def test_a_source_preview_has_the_planned_keys(start: Any) -> None:
     stub = start()
     # A resource that exists shows its own format; a new one shows what was sent.
-    files = [LOCAL[SOURCE], {**LOCAL[SOURCE], **NEW}]
+    files = [LOCAL[SOURCE], {**LOCAL[SOURCE], **NEW, "keep_translations": True}]
     is_error, preview = _call(stub, SOURCE, files=files)
     assert not is_error
     assert set(preview) == PREVIEW_KEYS | {"next_step"}
@@ -127,6 +133,8 @@ def test_a_source_preview_has_the_planned_keys(start: Any) -> None:
             "i18n_format": "KEYVALUEJSON",
             "bytes": 5,
             "will_create": False,
+            "replace_edited_strings": False,
+            "keep_translations": False,
         },
         {
             "resource": "fr-json",
@@ -134,6 +142,8 @@ def test_a_source_preview_has_the_planned_keys(start: Any) -> None:
             "i18n_format": "KEYVALUEJSON",
             "bytes": 5,
             "will_create": True,
+            "replace_edited_strings": False,
+            "keep_translations": True,
         },
     ]
     assert summary["automatic_translation"] == {
@@ -301,12 +311,16 @@ def _many(count: int) -> List[Dict[str, Any]]:
         (SOURCE, {"files": [{**LOCAL[SOURCE], "path": "/etc/en.json"}]}, "path"),
         (SOURCE, {"files": [{**LOCAL[SOURCE], "path": "C:\\en.json"}]}, "path"),
         (SOURCE, {"files": [{**LOCAL[SOURCE], "path": "a/../en.json"}]}, "path"),
+        (SOURCE, {"files": [{**LOCAL[SOURCE], "path": "-"}]}, "path"),
+        (SOURCE, {"files": [{**LOCAL[SOURCE], "path": "~/en.json"}]}, "path"),
+        (SOURCE, {"files": [{**LOCAL[SOURCE], "path": "$HOME/en.json"}]}, "path"),
+        (SOURCE, {"files": [{**LOCAL[SOURCE], "path": "en\n.json"}]}, "path"),
+        (SOURCE, {"files": [{**LOCAL[SOURCE], "resource": "en\x7f"}]}, "resource"),
         (
             SOURCE,
             {"files": [{**LOCAL[SOURCE], "path": "a%b.json"}], "shell": "powershell"},
             "path",
         ),
-        (SOURCE, {"files": [{**LOCAL[SOURCE], "sha256": SHA.upper()}]}, "sha256"),
         (SOURCE, {"files": [{**LOCAL[SOURCE], "sha256": SHA[:-1]}]}, "sha256"),
         (SOURCE, {"files": [{**LOCAL[SOURCE], "bytes": "5"}]}, "bytes"),
         (SOURCE, {"files": [{**LOCAL[SOURCE], "bytes": True}]}, "bytes"),
@@ -335,8 +349,12 @@ def _many(count: int) -> List[Dict[str, Any]]:
         "absolute path",
         "drive path",
         "path with ..",
+        "path that is stdin",
+        "path with ~",
+        "path with $",
+        "path with a control character",
+        "resource with a control character",
         "path with % for PowerShell",
-        "uppercase sha256",
         "short sha256",
         "bytes as text",
         "bytes as a boolean",
@@ -361,6 +379,38 @@ def test_a_bad_call_is_an_error_naming_its_field(
         tool,
     )
     assert stub.state.read_bytes() == before
+
+
+def test_a_jwt_caller_cannot_upload(start: Any) -> None:
+    stub = start({"connection.auth": "jwt"})
+    before = stub.state.read_bytes()
+    error = _error(_call(stub, SOURCE))
+    assert (error["category"], error["retryable"]) == ("authentication", False)
+    assert stub.state.read_bytes() == before
+
+
+def test_a_sha256_in_capitals_fits_the_confirmation_of_its_lowercase(
+    start: Any,
+) -> None:
+    stub = start()
+    preview = _call(stub, SOURCE, files=[{**LOCAL[SOURCE], "sha256": SHA.upper()}])[1]
+    assert _confirm(stub, SOURCE, preview)[1]["status"] == "tickets_issued"
+    state = json.loads(stub.state.read_text(encoding="utf-8"))
+    assert state["tickets"][0]["sha256"] == SHA
+
+
+def test_every_list_argument_takes_1_to_25_items() -> None:
+    registry = server.default_registry()
+    for tool, field in [
+        (SOURCE, "files"),
+        (TRANSLATION, "files"),
+        (DOWNLOAD, "files"),
+        (STATUS, "transfer_ids"),
+    ]:
+        found = registry.get(tool)
+        assert found is not None
+        schema = found.input_schema["properties"][field]
+        assert (schema["minItems"], schema["maxItems"]) == (1, 25)
 
 
 def _clock() -> datetime:
@@ -391,7 +441,7 @@ def test_a_confirmed_call_returns_a_ticket_and_command_per_file(
     assert re.fullmatch(
         rf"http://127\.0\.0\.1:{stub.port}/transfers/{kind}/[A-Za-z0-9_-]{{43}}", url
     )
-    assert entry["command"] == f"curl --fail-with-body -sS -T {path} '{url}'"
+    assert entry["command"] == f"curl -g -sS -T {path} {READOUT} '{url}'"
     ten = timedelta(minutes=10)
     assert started + ten <= _at(entry["expires_at"]) <= finished + ten
 
@@ -403,26 +453,27 @@ def test_a_confirmed_call_returns_a_ticket_and_command_per_file(
             "posix",
             "oauth",
             "my 'file'.json",
-            "curl --fail-with-body -sS -T 'my '\"'\"'file'\"'\"'.json' '{url}'",
+            "curl -g -sS -T 'my '\"'\"'file'\"'\"'.json' {readout} '{url}'",
         ),
         (
             "posix",
             "api_token",
             "en.json",
-            "curl --fail-with-body -sS -H \"Authorization: Bearer $TX_TOKEN\" -T en.json '{url}'",
+            'curl -g -sS -H "Authorization: Bearer $TX_TOKEN"'
+            " -T en.json {readout} '{url}'",
         ),
         (
             "powershell",
             "oauth",
             'my "file".json',
-            "curl.exe --fail-with-body -sS -T 'my \\\"file\\\".json' '{url}'",
+            "curl.exe -g -sS -T 'my \\\"file\\\".json' {readout} '{url}'",
         ),
         (
             "powershell",
             "api_token",
-            "it's.json",
-            'curl.exe --fail-with-body -sS -H "Authorization: Bearer $env:TX_TOKEN"'
-            " -T 'it''s.json' '{url}'",
+            "it\u2019s.json",
+            'curl.exe -g -sS -H "Authorization: Bearer $env:TX_TOKEN"'
+            " -T 'it\u2019\u2019s.json' {readout} '{url}'",
         ),
     ],
 )
@@ -432,7 +483,8 @@ def test_the_command_follows_the_shell_and_the_credential(
     stub = start({"connection.auth": auth})
     files = [{**LOCAL[SOURCE], "path": path}]
     (entry,) = _issue(stub, SOURCE, files=files, shell=shell)["files"]
-    assert entry["command"] == command.format(url=entry["ticket_url"])
+    url = entry["ticket_url"]
+    assert entry["command"] == command.format(readout=READOUT, url=url)
 
 
 def test_a_confirmed_call_writes_the_resource_transfer_and_ticket(start: Any) -> None:
@@ -594,8 +646,58 @@ def _send(stub: TransferStub, tool: str, body: bytes, **file: Any) -> Tuple[Any,
     }
     entry = _issue(stub, tool, files=[declared])["files"][0]
     code, printed = stub.curl(body, path=urlsplit(entry["ticket_url"]).path)
-    assert code == 0, printed
+    assert code in (200, 202), printed
     return entry, printed
+
+
+SH = shutil.which("sh")
+POSIX = pytest.mark.skipif(os.name == "nt" or SH is None, reason="runs sh")
+
+
+def _run(stub: TransferStub, command: str) -> "subprocess.CompletedProcess[bytes]":
+    """Run a returned POSIX command as the skill does, from the stub's folder."""
+    return subprocess.run(
+        [str(SH), "-c", command], cwd=stub.tmp_path, capture_output=True, timeout=30
+    )
+
+
+@POSIX
+def test_the_posix_upload_command_prints_the_result_then_the_status(
+    start: Any,
+) -> None:
+    stub = start()
+    local = stub.tmp_path / LOCAL[SOURCE]["path"]
+    local.parent.mkdir()
+    local.write_bytes(ADDS_BYE)
+    sha = hashlib.sha256(ADDS_BYE).hexdigest()
+    files = [{**LOCAL[SOURCE], "bytes": len(ADDS_BYE), "sha256": sha}]
+    (entry,) = _issue(stub, SOURCE, files=files)["files"]
+    done = _run(stub, entry["command"])
+    printed, status, end = done.stdout.rsplit(b"\n", 2)
+    assert (done.returncode, status, end) == (0, b"HTTP 200", b"")
+    assert json.loads(printed)["status"] == "done"
+
+
+@POSIX
+def test_the_posix_download_command_writes_its_target_only_from_a_whole_200(
+    start: Any,
+) -> None:
+    stub = start()
+    out = stub.tmp_path / "out"
+    (entry,) = _tickets(stub)["files"]
+    assert _run(stub, entry["command"]).returncode == 0
+    fetched = (out / "en.json").read_bytes()
+    again = _run(stub, entry["command"])  # the ticket is used
+    status, _, printed = again.stdout.partition(b"\n")
+    assert (again.returncode != 0, status) == (True, b"HTTP 409")
+    assert json.loads(printed)["error"]["code"] == "ticket_used"
+    assert (out / "en.json").read_bytes() == fetched
+    _patch(stub, {"limits": {"download_bytes": 10}})
+    files = [{**LOCAL[DOWNLOAD], "path": "out/cut.json"}]
+    (cut,) = _tickets(stub, files=files)["files"]
+    stopped = _run(stub, cut["command"])  # the stream stops at the limit
+    assert (stopped.returncode != 0, stopped.stdout) == (True, b"")
+    assert sorted(path.name for path in out.iterdir()) == ["en.json"]
 
 
 def _patch(stub: TransferStub, changes: Dict[str, Any]) -> None:
@@ -789,6 +891,14 @@ def _tickets(stub: TransferStub, **extra: Any) -> Dict[str, Any]:
     return dict(issued)
 
 
+POSIX_FETCH = (
+    "tx_http=$(curl -g -sS --create-dirs -o {part} -w '%{{http_code}}' '{url}'); "
+    'case "$?:$tx_http" in 0:200) mv -f -- {part} {target};; '
+    "0:*) printf 'HTTP %s\\n' \"$tx_http\"; cat -- {part}; rm -f -- {part}; false;; "
+    "*) rm -f -- {part}; false;; esac"
+)
+
+
 def test_a_download_call_returns_a_ticket_and_command_per_file(start: Any) -> None:
     stub = start()
     started = _clock()
@@ -808,37 +918,46 @@ def test_a_download_call_returns_a_ticket_and_command_per_file(start: Any) -> No
             url,
         )
         target = entry["path"]
-        assert entry["command"] == (
-            f"curl --fail-with-body -sS --create-dirs -o {target} '{url}'"
+        assert entry["command"] == POSIX_FETCH.format(
+            part=f"{target}.part", target=target, url=url
         )
         ten = timedelta(minutes=10)
         assert started + ten <= _at(entry["expires_at"]) <= finished + ten
 
 
 @pytest.mark.parametrize(
-    "shell, auth, command",
+    "shell, path, command",
     [
         (
             "posix",
-            "api_token",
-            "curl --fail-with-body -sS --create-dirs -o 'my '\"'\"'file'\"'\"'.json' '{url}'",
+            "out/a b.json",
+            POSIX_FETCH.format(
+                part="'out/a b.json.part'", target="'out/a b.json'", url="{url}"
+            ),
         ),
         (
             "powershell",
-            "oauth",
-            "curl.exe --fail-with-body -sS --create-dirs -o 'it''s.json' '{url}'",
+            "out/it's.json",
+            "$tx_http = curl.exe -g -sS --create-dirs -o 'out/it''s.json.part' "
+            "-w '%{http_code}' '{url}'; "
+            "if ($LASTEXITCODE -eq 0 -and $tx_http -eq '200') "
+            "{ Move-Item -Force -LiteralPath 'out/it''s.json.part' "
+            "-Destination 'out/it''s.json' } "
+            'elseif ($LASTEXITCODE -eq 0) { "HTTP $tx_http"; '
+            "Get-Content -LiteralPath 'out/it''s.json.part'; "
+            "Remove-Item -LiteralPath 'out/it''s.json.part' } "
+            "else { Remove-Item -ErrorAction Ignore -LiteralPath 'out/it''s.json.part' }",
         ),
     ],
-    ids=["no credential header", "PowerShell"],
+    ids=["posix", "powershell"],
 )
 def test_a_download_command_follows_the_shell_and_sends_no_credential(
-    start: Any, shell: str, auth: str, command: str
+    start: Any, shell: str, path: str, command: str
 ) -> None:
-    stub = start({"connection.auth": auth})
-    path = "my 'file'.json" if shell == "posix" else "it's.json"
+    stub = start({"connection.auth": "api_token"})
     files = [{**LOCAL[DOWNLOAD], "path": path}]
     (entry,) = _tickets(stub, files=files, shell=shell)["files"]
-    assert entry["command"] == command.format(url=entry["ticket_url"])
+    assert entry["command"] == command.replace("{url}", entry["ticket_url"])
 
 
 def test_one_file_asked_in_both_modes_gives_two_tickets(start: Any) -> None:
@@ -877,6 +996,7 @@ def test_a_download_call_writes_a_transfer_and_a_ticket_per_file(start: Any) -> 
             "error": None,
             "created_at": transfer["created_at"],
             "expires_at": entry["expires_at"],
+            "shell": "posix",
         }
         assert ticket == {
             "ticket_id": entry["ticket_url"].rsplit("/", 1)[1],
@@ -900,7 +1020,7 @@ def test_a_file_that_cannot_be_downloaded_is_rejected_while_the_others_go_on(
     stub = start()
     files = [
         LOCAL[DOWNLOAD],
-        {**LOCAL[DOWNLOAD], "resource": "nothing"},
+        {**LOCAL[DOWNLOAD], "resource": "nothing", "path": "out/nothing.json"},
         {**FR, "language": "ja"},
     ]
     issued = _tickets(stub, files=files)
@@ -941,6 +1061,7 @@ def test_every_file_of_a_native_project_is_rejected_on_a_download(start: Any) ->
         ({"files": [{**FR, "mode": 1}]}, "mode"),
         ({"files": [{**FR, "path": "a/../fr.json"}]}, "path"),
         ({"files": [{**FR, "path": " "}]}, "path"),
+        ({"files": [LOCAL[DOWNLOAD], {**FR, "path": "OUT/EN.json"}]}, "path"),
         ({"files": [{"resource": "en-json"}]}, "path"),
         ({"files": [FR], "shell": "cmd"}, "shell"),
         ({"files": [{**FR, "path": "a|b.json"}], "shell": "powershell"}, "path"),
@@ -956,6 +1077,7 @@ def test_every_file_of_a_native_project_is_rejected_on_a_download(start: Any) ->
         "a mode that is not text",
         "path with ..",
         "blank path",
+        "two files to one path",
         "no path",
         "unknown shell",
         "path with | for PowerShell",
@@ -996,7 +1118,7 @@ def test_a_fetched_download_is_done_with_the_size_and_hash_of_the_rendered_file(
     rendered = txengine.render(
         _resource(stub), file.get("language"), file.get("mode", "default")
     )
-    assert (code, body) == (0, rendered)
+    assert (code, body) == (200, rendered)
     assert _files(stub, entry["transfer_id"]) == [
         {
             "transfer_id": entry["transfer_id"],
@@ -1009,25 +1131,54 @@ def test_a_fetched_download_is_done_with_the_size_and_hash_of_the_rendered_file(
     ]
 
 
-def test_a_download_not_fetched_yet_is_ready_without_its_url(start: Any) -> None:
+@pytest.mark.parametrize(
+    "lapse", [{}, {"transfers[0].expires_at": LONG_AGO}], ids=["good", "lapsed"]
+)
+def test_a_download_not_fetched_yet_shows_its_ticket_or_a_new_one(
+    start: Any, lapse: Dict[str, Any]
+) -> None:
     stub = start()
     (entry,) = _tickets(stub, files=[FR])["files"]
-    assert _files(stub, entry["transfer_id"]) == [
-        {
-            "transfer_id": entry["transfer_id"],
-            "resource": "en-json",
-            "language": "fr",
-            "mode": "default",
-            "status": "ready",
-        }
-    ]
+    _patch(stub, lapse)
+    (status,) = _files(stub, entry["transfer_id"])
+    shown = {key: status.pop(key) for key in ("ticket_url", "command", "expires_at")}
+    assert status == {
+        "transfer_id": entry["transfer_id"],
+        "resource": "en-json",
+        "language": "fr",
+        "mode": "default",
+        "status": "ready",
+    }
+    url = entry["ticket_url"]
+    assert (shown["ticket_url"] == url) is not lapse
+    assert shown["command"] == entry["command"].replace(url, shown["ticket_url"])
+    state = json.loads(stub.state.read_text(encoding="utf-8"))
+    assert [t["expired"] for t in state["tickets"]] == (
+        [True, False] if lapse else [False]
+    )
+    assert stub.fetch(urlsplit(shown["ticket_url"]).path)[0] == 200
+
+
+def test_a_download_still_exporting_gets_its_command_from_the_status_tool(
+    start: Any,
+) -> None:
+    stub = start({f"{RESOURCE}.stub_download": {"status": "processing"}})
+    (entry,) = _tickets(stub, files=[FR])["files"]
+    assert entry == {
+        "transfer_id": entry["transfer_id"],
+        **FR,
+        "mode": "default",
+        "status": "processing",
+    }
+    (status,) = _files(stub, entry["transfer_id"])
+    assert status["status"] == "ready"
+    assert stub.fetch(urlsplit(status["ticket_url"]).path)[0] == 200
 
 
 def test_a_download_over_the_limit_is_failed_with_size_limit(start: Any) -> None:
     stub = start({"limits": {"download_bytes": 10}})
     (entry,) = _tickets(stub)["files"]
-    code, _ = stub.fetch(urlsplit(entry["ticket_url"]).path)
-    assert code == 22
+    stub.fetch(urlsplit(entry["ticket_url"]).path)
     (status,) = _files(stub, entry["transfer_id"])
     assert set(status) == {"transfer_id", "resource", "status", "error"}
     assert (status["status"], status["error"]["category"]) == ("failed", "size_limit")

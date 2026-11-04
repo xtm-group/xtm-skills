@@ -33,6 +33,7 @@ import secrets as _secrets
 import shlex
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -41,12 +42,14 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from checks.layout import check_layout
 
 from evals import fixtures, paths, stubstate
+from evals.fakes import place_playwright
 from evals.paths import HarnessError
 
 __all__ = [
     "HarnessError",
     "build_repo",
     "git_env",
+    "place_local_browser",
     "prepare",
     "prepare_each",
     "release",
@@ -381,6 +384,35 @@ def _settings(repo: Path, records: Path, tmpdir: Path, port: int) -> Dict[str, A
     }
 
 
+def _run_local(command: List[str]) -> str:
+    """The stdout of `command`; a failure is a `HarnessError`."""
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise HarnessError(f"local_browser: {command[0]} failed: {done.stderr}")
+    return done.stdout
+
+
+def place_local_browser(home: Path, local_browser: Mapping[str, Any]) -> None:
+    """Build the case's local browser under `home`: a venv with no pip whose
+    `playwright` is the fake, and an empty folder per browser."""
+    base = Path(home) / local_browser["dir"]
+    venv = base / "venv"
+    python = venv / "bin" / "python"
+    version = local_browser["playwright"]
+    ask = "import sysconfig; print(sysconfig.get_path('purelib'))"
+    _run_local([sys.executable, "-m", "venv", "--without-pip", str(venv)])
+    site = Path(_run_local([str(python), "-I", "-c", ask]).strip())  # its `purelib`
+    place_playwright.place(site)
+    dist_info = site / f"playwright-{version}.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: playwright\nVersion: {version}\n",
+        encoding="utf-8",
+    )
+    for name in local_browser["browsers"]:
+        (base / "ms-playwright" / name).mkdir(parents=True, exist_ok=True)
+
+
 def prepare(
     case: Mapping[str, Any],
     path: str,
@@ -440,6 +472,9 @@ def _build(
         or _new_value()
         for e in entries
     }
+
+    if case.get("local_browser"):
+        place_local_browser(home, case["local_browser"])
 
     env_git = git_env(environ, home)
     build_repo(root, str(case.get("fixture", "")), repo, env_git)

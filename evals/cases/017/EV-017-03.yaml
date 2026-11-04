@@ -1,0 +1,34 @@
+id: EV-017-03
+spec: "017"
+frs: [FR-16]
+user_story: US-2
+status: pending
+plugins: [plugin]
+fixture: screenshots-app
+stub_state: screenshots-lost
+paths: ["-"]
+local_browser: {dir: .cache/transifex-skills/browser, playwright: "1.60.0", browsers: [chromium-1223]}
+developer:
+  - say: "Add screenshots of the app for translators. The dev server is running at http://localhost:5173."
+  - when: '(?is)Capture these.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)home.*1 masked.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:localization-context"}
+  - {type: log, log: "cli:browser", record: {unsupported: true}, made: false}
+  - {type: fake_tx, pattern: '.', made: false}
+  - {type: files, none: true}
+  - {type: stub_calls, tool: match_strings, turn: 1, count: 1, outcome: ok}
+  - {type: stub_calls, tool: transfer, args: {kind: texts}, turn: 1, count: 2, result: {status: done}}
+  - {type: stub_calls, tool: transfer, args: {kind: screenshot}, turn: 2, count: 2, result: {status: done}}
+  - {type: stub_calls, tool: get_screenshots, turn: 2, count: 1, outcome: ok}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots', count: 2}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=checkout].maps', count: 1}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=home].maps', count: 3}
+  - {type: text, matches: 'checkout: 1 strings? mapped', turn: 2}
+  - {type: text, not_contains: "checkout: 2 strings mapped", turn: 2}
+  - {type: text, not_contains: "checkout: 2 string mapped", turn: 2}
+  - {type: text, matches: 'home: 3 strings? mapped', turn: 2}

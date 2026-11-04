@@ -398,7 +398,7 @@ def test_network_import_needs_an_allowlist_entry(
     _write(root / "scripts" / "fetch_strings.py", code)
     path = "plugin/scripts/fetch_strings.py"
     assert _hits(_findings(root), "network-import") == [path]
-    assert layout.NETWORK_ALLOWED == frozenset()
+    assert "fetch_strings.py" not in layout.NETWORK_ALLOWED
     monkeypatch.setattr(layout, "NETWORK_ALLOWED", frozenset({"fetch_strings.py"}))
     assert _hits(_findings(root), "network-import") == []
 

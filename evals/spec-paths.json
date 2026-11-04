@@ -238,5 +238,21 @@
     "tools/evals/graders/plugins.py",
     "tools/evals/graders/secrets.py",
     "tools/evals/graders/stub_state.py"
+  ],
+  "017": [
+    "tools/evals/stubs/**",
+    "tools/evals/fakes/**",
+    "tools/evals/workspace.py",
+    "tools/evals/cases.py",
+    "tools/evals/stubstate.py",
+    "tools/evals/writes.py",
+    "tools/evals/graders/**",
+    "evals/harness.json",
+    "plugin/skills/localization-context/**",
+    "plugin/skills/connect/**",
+    "plugin/scripts/**",
+    "evals/fixtures/screenshots-app/**",
+    "evals/stub-states/screenshots*.json",
+    "evals/cases/017/**"
   ]
 }
