@@ -567,7 +567,10 @@ def check(
         "sample": not_checked,
     }
     if parse_only:
-        skipped["sample"] = not_checked[:SAMPLE]
+        # the files skipped for their format last: when the sample ends with
+        # one, the files it leaves out are all of that kind
+        by_kind = sorted(not_checked, key=lambda n: n["reason"] == "format")
+        skipped["sample"] = by_kind[:SAMPLE]
         short: Dict[str, Any] = {
             "files": counted,
             "unparseable": unparseable,

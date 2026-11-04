@@ -470,6 +470,47 @@ def test_files_the_check_didnt_check_but_doesnt_name_stop_the_fetch(
     assert result == (1, {"error": "parse check incomplete", "count": 6, "named": 1})
 
 
+@pytest.mark.parametrize("op", ["push_source", "push_translations", "pull_source"])
+def test_files_the_check_skipped_for_their_format_but_doesnt_name_dont_stop_it(
+    repo: Callable[..., Path], fetch: Callable[..., Result], op: str
+) -> None:
+    # the check names the files skipped for their format last: when its sample
+    # ends with one, the files it leaves out are all of that kind
+    sample = [
+        {"file": f"Base{i}.lproj/Localizable.strings", "reason": "format"}
+        for i in range(5)
+    ]
+    parse = {"unparseable": [], "not_checked": {"count": 6, "sample": sample}}
+    request = _request(stats=[_row("fr")], parse=parse)
+    assert _resource(fetch(repo(), op=op, request=request))["id"] == ID
+
+
+@pytest.mark.parametrize(
+    ("kind", "sent"), [("STRINGS", True), ("RESX", True), ("KEYVALUEJSON", False)]
+)
+def test_a_source_push_sends_a_file_the_check_doesnt_read_whole(
+    repo: Callable[..., Path], fetch: Callable[..., Result], kind: str, sent: bool
+) -> None:
+    root = repo(CONFIG.replace("KEYVALUEJSON", kind))
+    parse = {
+        "unparseable": [],
+        "not_checked": {
+            "count": 1,
+            "sample": [{"file": EN, "reason": "format", "format": kind}],
+        },
+    }
+    result = _ok(fetch(root, op="push_source", request=_request(parse=parse)))
+    if sent:
+        assert [r["id"] for r in result["resources"]] == [ID]
+        assert result["left_out"] == []
+    else:
+        # a type the check reads, yet it didn't: nothing says the file parses
+        assert result["resources"] == []
+        assert result["left_out"] == [
+            {"path": EN, "reason": "not-checked", "check_reason": "format"}
+        ]
+
+
 def _not_listed(*files: str) -> Dict[str, Any]:
     """The parse check's result naming `files` as not in its inventory."""
     return {**_not_checked(), "not_listed": list(files)}
@@ -807,6 +848,77 @@ def test_languages_mapped_to_one_file_are_left_out_before_any_call(
     ]
 
 
+LOCALE_CHECK = Path(sync_files.__file__).parents[3] / "scripts" / "locale_check.py"
+
+
+def _parse_check(root: Path, *files: str) -> Dict[str, Any]:
+    """The locale check's parse-only result, run as the sync steps run it:
+    from the repo, on the files in scope."""
+    checked = subprocess.run(
+        [sys.executable, "-I", "-B", str(LOCALE_CHECK), "check", "--parse-only"]
+        + ["--tx-config", ".tx/config", "--files", *files],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    result = json.loads(checked.stdout)
+    assert isinstance(result, dict)
+    return result
+
+
+def test_a_source_push_takes_the_locale_checks_own_result(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    root = repo(files={**FILES, EN: '{"a": '})
+    request = _request(parse=_parse_check(root, EN))
+    result = _ok(fetch(root, op="push_source", request=request))
+    assert result["resources"] == []
+    assert result["left_out"] == [{"path": EN, "reason": "unparseable"}]
+
+
+def test_a_source_push_sends_a_file_the_locale_check_doesnt_read(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    root = repo(CONFIG.replace("KEYVALUEJSON", "STRINGS"))
+    request = _request(parse=_parse_check(root, EN))
+    result = _ok(fetch(root, op="push_source", request=request))
+    assert [r["id"] for r in result["resources"]] == [ID]
+    assert result["left_out"] == []
+
+
+def test_a_translation_push_takes_the_locale_checks_own_result(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    files = {
+        EN: '{"n": "{count, plural, one {# file} other {# files}}"}',
+        "src/locales/fr.json": (
+            '{"n": "{count, plural, one {# fichier} many {# fichiers}'
+            ' other {# fichiers}}"}'
+        ),
+        # German needs `one`
+        "src/locales/de.json": '{"n": "{count, plural, other {# Dateien}}"}',
+        "src/locales/pt.json": '{"n": ',
+    }
+    root = repo(files=files)
+    parse = _parse_check(root, *files)
+    languages = ["fr", "de", "pt"]
+    request = _request(stats=[_row("fr")], parse=parse, languages=languages)
+    result = _ok(fetch(root, op="push_translations", request=request))
+    (resource,) = result["resources"]
+    assert [lang["remote"] for lang in resource["languages"]] == ["fr"]
+    assert result["left_out"] == [
+        {
+            "path": "src/locales/de.json",
+            "language": "de",
+            "reason": "plural-missing",
+            "keys": 1,
+            "sample": ["n"],
+        },
+        {"path": "src/locales/pt.json", "language": "pt", "reason": "unparseable"},
+    ]
+
+
 def test_only_the_first_five_files_needing_a_translator_carry_sample_keys(
     repo: Callable[..., Path], fetch: Callable[..., Result]
 ) -> None:
@@ -926,7 +1038,7 @@ def test_a_translation_push_checks_its_languages_and_plurals(
 
 
 @pytest.mark.parametrize("op", ["push_source", "pull_translations", "pull_source"])
-def test_the_other_operations_take_no_parse_check(
+def test_the_other_operations_dont_require_the_parse_check(
     repo: Callable[..., Path], fetch: Callable[..., Result], op: str
 ) -> None:
     request = {**_request(stats=[_row("fr")]), "parse": None}

@@ -1,11 +1,11 @@
 # Pull source
 
-Read file-sync.md and common-steps.md first; common-steps.md step 1 runs before anything else, and step 1 below says the order of the rest.
+Read file-sync.md and common-steps.md first.
 
 ## Steps
 
-1. **Available, setup, connection and route.** common-steps.md steps 1 and 2, in that order.
-2. **Reads and parse check.** common-steps.md steps 3 and 4, on the source files.
+1. **Setup, connection and route.** common-steps.md step 1.
+2. **Reads and parse check.** common-steps.md steps 2 and 3, on the source files.
 3. **Fetch.** Run the Fetch steps with `--op pull_source [--resources <ids>]`: it fetches Transifex's source files only.
 4. **Compare.** Run `sync_files.py diff --fetch <folder> --op pull_source`.
 5. **Preview.** For the files left out, read errors.md for their left-out lines. With `nothing: true`, show the files left out with their lines first, when there are any, then the nothing-to-pull line, run `clean` and stop. Otherwise open with the fetch line, then show one preview:
