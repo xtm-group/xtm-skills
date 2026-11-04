@@ -647,8 +647,12 @@ def fetch(
     unparseable = {item["file"] for item in parse.get("unparseable", [])}
     # files the check skipped, with its reason: none of them is known to parse
     skipped_files = parse.get("not_checked", {"count": 0, "sample": []})
-    unchecked = {item["file"]: item["reason"] for item in skipped_files["sample"]}
-    if skipped_files["count"] > len(unchecked):
+    sample = skipped_files["sample"]
+    unchecked = {item["file"]: item["reason"] for item in sample}
+    # the check names the files skipped for their format last, so a sample that
+    # ends with one leaves out only those, which no operation needs checked
+    format_only = bool(sample) and sample[-1]["reason"] == "format"
+    if skipped_files["count"] > len(unchecked) and not format_only:
         # the check names only some: any file in scope may be one of the others
         fail(
             "parse check incomplete",
@@ -774,7 +778,9 @@ def fetch(
         if not pull and source in unparseable:
             leave(source, "unparseable")
             continue
-        if not pull and source in unchecked:
+        # a source push sends a file of a type the check doesn't read whole
+        sent_whole = fmt not in CHECKED_TYPES and unchecked.get(source) == "format"
+        if not pull and source in unchecked and not sent_whole:
             leave(source, "not-checked", check_reason=unchecked[source])
             continue
         if not pull and over(source_path):

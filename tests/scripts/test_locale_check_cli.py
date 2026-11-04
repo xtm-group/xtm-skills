@@ -1168,6 +1168,25 @@ def test_parse_only_samples_at_most_five_files_and_keys(tmp_path: Path) -> None:
     ]
 
 
+def test_parse_only_names_the_files_skipped_for_their_format_last(
+    tmp_path: Path,
+) -> None:
+    files: Dict[str, Any] = {
+        "src/locales/en.json": '{"a": "A"}\n',
+        "src/locales/zz.json": _large(),
+    }
+    for i in range(6):
+        files[f"_locales/l{i}/messages.json"] = '{"a": {"message": "A"}}\n'
+    repo = _tree(tmp_path, files)
+    skipped = _check(repo, "--source-language", "en", "--parse-only")["not_checked"]
+    assert skipped["count"] == 7
+    # the too-large file, though it sorts after them, comes before the ones
+    # skipped for their format: those the sample leaves out are all of that kind
+    assert [item["reason"] for item in skipped["sample"]] == ["too-large"] + [
+        "format"
+    ] * 4
+
+
 # --- fixable and the parse ----------------------------------------------------------
 
 
