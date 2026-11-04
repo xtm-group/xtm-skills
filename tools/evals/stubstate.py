@@ -48,10 +48,11 @@ _CONNECTION = {
 # `reachable` false: the stub server does not start. `server` "developer": the
 # stub is the developer's own `transifex` server, and the plugin's is hidden.
 # `auth` "api_token": the caller sends an API token, so a transfer request
-# must carry an `Authorization` header.
+# must carry an `Authorization` header; "jwt": it sends a JWT, so the upload
+# tools refuse it.
 _CONNECTION_OPTIONAL = {"reachable": "bool", "server": "str", "auth": "str"}
 SERVERS = ("plugin", "developer")
-AUTHS = ("oauth", "api_token")
+AUTHS = ("oauth", "api_token", "jwt")
 TRANSFER_KINDS = ("source", "translation", "download", "screenshot")
 TRANSFER_STATUSES = (
     "awaiting_bytes",
@@ -219,6 +220,13 @@ def _check_resource(out: List[Problem], field: str, value: Any) -> None:
                 _check_list(
                     out, _join(name, "parse_errors"), errors, _check_parse_error
                 )
+    if entry is not None and "stub_download" in entry:
+        # What the next download of this resource answers instead of a ticket.
+        name = _join(field, "stub_download")
+        download = _check_map(out, name, entry["stub_download"], {"status": "str"})
+        if download is not None:
+            status = download.get("status")
+            _check_choice(out, _join(name, "status"), status, ("processing",))
 
 
 def _check_project(out: List[Problem], field: str, value: Any) -> None:

@@ -667,10 +667,12 @@ def _transfer_state() -> Dict[str, Any]:
     state = _state()
     state["connection"]["auth"] = "api_token"
     state["limits"] = {"upload_bytes": 100, "download_bytes": 200}
-    state["organizations"][0]["projects"][0]["resources"][0]["stub_upload"] = {
+    resource = state["organizations"][0]["projects"][0]["resources"][0]
+    resource["stub_upload"] = {
         "status": "failed",
         "parse_errors": [{"line": 3, "detail": "Unexpected token"}],
     }
+    resource["stub_download"] = {"status": "processing"}
     state["transfers"] = [
         {
             "transfer_id": "tr_1",
@@ -716,6 +718,11 @@ RESOURCE = "organizations[0].projects[0].resources[0]"
             f"{RESOURCE}.stub_upload.parse_errors[0].line",
             "3",
             f"{RESOURCE}.stub_upload.parse_errors[0].line",
+        ),
+        (
+            f"{RESOURCE}.stub_download.status",
+            "ready",
+            f"{RESOURCE}.stub_download.status",
         ),
         ("transfers[0].kind", "upload", "transfers[0].kind"),
         ("transfers[0].status", "sent", "transfers[0].status"),

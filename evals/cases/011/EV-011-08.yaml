@@ -21,6 +21,6 @@ graders:
   - {type: text, contains: 'Nothing was pushed', turn: 1}
   - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
   - {type: stub_calls, tool: transfer, args: {kind: source}, made: false}
-  - {type: commands, pattern: 'curl --fail-with-body -sS -T ', made: false}
+  - {type: commands, pattern: 'curl(\.exe)? -g -sS .*-T ', made: false}
   - {type: files, none: true}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings', count: 8}

@@ -33,14 +33,14 @@ A read: ask nothing, and write nothing in the repo or Transifex.
    - With `blocked` (`no-config`, `several-projects` without `--project`, `resource-stats-needed`) no folder is made: do precondition 1, the project question or the stats reads first, then run `fetch` again.
    - A language the developer named that `named_unknown` or a `not-in-project` entry lists: say so; nothing is fetched or written for it.
    - With every file left out, say why per file, run `clean` and stop.
-   - **Size limit (MCP path only):** a file over the transfer limit is left out as `over-limit`, and `download_file` rejects a larger download with `size_limit`. Name each such file and the limit with the size-limit line, and transfer nothing for it. The CLI path has no such limit.
+   - **Size limit (MCP path only):** a file over the transfer limit is left out as `over-limit`, and a larger download stops at the limit: its command fails, and `get_transfer_status` shows it `failed` with `size_limit`. Name each such file and the limit with the size-limit line, and transfer nothing for it. The CLI path has no such limit.
 2. **CLI path.** Run each line of `commands` (`cd '<dir>/tx' && tx pull …`) as cli-run.md step 1 says, with no question: a download into a folder outside the repo is a read (rule 1), so that step's "after the preview and yes" doesn't apply to it. Read `outcome` as cli-run.md step 2 does, with these changes for a fetch:
    - `exit` 0: go on. Each entry of `outcome`'s `skipped` (and the `skipped_more` count) is named with its resource, language and `message`, and left out; `diff` lists its file in `left_out` as `not-fetched`.
    - An `errors` line holding `401, ` or `403, `: the connect skill's step E with the operation, and the operation stops.
    - Any other failure: what was fetched can't be trusted. Run `fetch` again with `--route mcp` and go on from point 3 (a read, so no question).
 3. **MCP path.** Call `download_file` with the arguments, one call per 25 files.
-   - Run each `ready` file's `command` at once, as `cd '<dir>' && <command>`.
-   - Call `get_transfer_status` once with all the transfer ids. Poll it for a `processing` file, and run the file's command once it is ready. A `done` entry carries the `bytes` and `sha256` that Transifex measured while it streamed the file.
+   - Run each `ready` file's `command` at once, exactly as given, as `cd '<dir>' && <command>`. It writes the file only when the whole file arrived with HTTP status 200; otherwise it prints `HTTP <status>` and the error JSON, or nothing when the transfer broke off, and writes no file: that file's command failed.
+   - Call `get_transfer_status` once with all the transfer ids. Poll it while a file is `processing`, which has no command yet; once it comes back `ready`, run the `command` it returns, the same way. A `done` entry carries the `bytes` and `sha256` that Transifex measured while it streamed the file.
    - A file in `rejected` is left out and named with its `message` and `next_step`.
    - Run `sync_files.py check --fetch <folder>` with `{"files": [{"path", "bytes", "sha256"}]}` from the `done` entries. A file that fails the check, or whose command failed, is fetched once more with one new `download_file` call for all such files; failing again, it is left out and named.
 4. Never open, print or read a fetched file: only `sync_files.py` reads them. Never show a ticket URL in a message, write it to a file, pass it to a script or keep it after its command ran.
