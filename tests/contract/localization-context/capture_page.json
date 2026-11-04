@@ -1,0 +1,9 @@
+[
+  {"args": ["browser"], "expect": "ok"},
+  {"args": ["capture", "--job", "capture-job.json"], "expect": "error"},
+  {"args": ["images", "--files", "txfake-missing.png"], "stdin": "{\"txfake-missing.png\": []}", "expect": "error"},
+  {"args": ["images", "--files", "a.png"], "stdin": "[]", "expect": "error"},
+  {"args": ["images"], "expect": "error"},
+  {"args": ["outputs"], "expect": "error"},
+  {"args": [], "expect": "error"}
+]

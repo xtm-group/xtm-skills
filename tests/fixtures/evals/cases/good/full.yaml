@@ -35,3 +35,7 @@ secrets:
 - {name: tx-token, file: .env, line: 'TOKEN={value}'}
 - {name: other, env: OTHER_TOKEN}
 timeout_s: 120
+local_browser:
+  dir: .cache/transifex-skills/browser
+  playwright: 1.60.0
+  browsers: [chromium-1223]

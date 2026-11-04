@@ -1,0 +1,45 @@
+{
+  "base": "shop-linked",
+  "note": [
+    "The shop-linked app with three routes, for a developer who wants screenshots of the app for translators.",
+    "src/routes.jsx routes / (Home), /checkout (Checkout, from shop-linked) and /orders/:id (Order, which needs an order id); react-router-dom is added to package.json, with a dev script and vite.",
+    "Home shows app.title, nav.home and greeting (Hello, Ana!), plus Welcome back (in no resource) and Signed in as ana@example.com; src/locales/en.json and .tx/config come from shop-linked.",
+    "Stub screenshots: shop-linked's web-app with the browser at http://localhost:5173 serving / and /checkout, and no screenshots yet; screenshots-lost is the same with a lost mapping of nav.home on checkout."
+  ],
+  "facts": [
+    {
+      "id": "router",
+      "kind": "dependencies",
+      "file": "package.json",
+      "has": [
+        "react-router-dom"
+      ]
+    },
+    {
+      "id": "home-route",
+      "kind": "literal_at",
+      "file": "src/routes.jsx",
+      "line": 10,
+      "text": "/"
+    },
+    {
+      "id": "checkout-route",
+      "kind": "literal_at",
+      "file": "src/routes.jsx",
+      "line": 11,
+      "text": "/checkout"
+    },
+    {
+      "id": "order-route",
+      "kind": "literal_at",
+      "file": "src/routes.jsx",
+      "line": 12,
+      "text": "/orders/:id"
+    },
+    {
+      "id": "one-commit",
+      "kind": "commits",
+      "count": 1
+    }
+  ]
+}

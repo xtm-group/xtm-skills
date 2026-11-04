@@ -9,7 +9,8 @@ but the one confirmation it records, and with no file left it records
 nothing and the status is `nothing_to_upload`. Called with `confirm` and that
 id it creates the resources of new files, writes a `transfers` and a `tickets`
 entry per file and returns each file's ticket URL and the command that sends
-it; `transfer_http` serves the ticket.
+it; `transfer_http` serves the ticket. A caller whose `connection.auth` is
+`jwt` is refused before the preview: the command sends `$TX_TOKEN` as Bearer.
 
 A confirmation issues tickets once: it is marked with the transfer ids it
 issued, and a second confirmed call with it is an error. A confirmed call with
@@ -23,13 +24,23 @@ does.
 with the state of its upload. An upload the route left `processing` is `done`
 on this read. A ticket that expired with no bytes ever claimed is stored as
 `failed`; one claimed whose bytes have not ended stays `processing`. A
-download shows `bytes` and `sha256` once the route has served it.
+download shows `bytes` and `sha256` once the route has served it, a done
+screenshot its `screenshot` and a done texts file its `match`. A `ready`
+download shows its ticket URL, command and expiry again, with a new ticket
+when its ticket lapsed or was used; a `processing` one is `ready` on this read.
 
 `download_file` is a read: it writes a `transfers` and a `tickets` entry of
 kind `download` per file and returns the ticket URL and the command that
-fetches it, with no size or hash. `transfer_http` renders the file when the
+fetches it, with no size or hash. A resource with `stub_download.status:
+processing` comes back `processing`, with no ticket and no command, as a file
+Transifex is still exporting. `transfer_http` renders the file when the
 ticket is used. A Native project, an unknown resource and a language the
 project does not target are rejected per file.
+
+`build_command` writes the commands as the Transifex server does: curl with
+`-g`, the HTTP status printed with `-w`, a texts file sent with
+`--data-binary`, and a download that replaces its target from a `.part` file
+only after a 200.
 """
 
 from __future__ import annotations
@@ -38,7 +49,7 @@ import re
 import secrets
 import shlex
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from evals.stubs import errors, gate, plugin_errors, transfer_http
 from evals.stubs.registry import Context, Registry
@@ -48,6 +59,9 @@ OPERATIONS = {"source": "upload_source", "translation": "upload_translation"}
 MAX_FILES = 25
 TICKET_LIFETIME = timedelta(minutes=10)
 SHELLS = ("posix", "powershell")
+POWERSHELL_REFUSED_CHARS = "%|"
+POWERSHELL_QUOTES = "'\u2018\u2019\u201a\u201b"
+STATUS_READOUT = "\\nHTTP %{http_code}\\n"
 OPTIONS = ("replace_edited_strings", "keep_translations")
 NATIVE_NEXT_STEP = "Native projects push and pull with the Native CLI."
 NEXT_STEPS = {
@@ -72,10 +86,16 @@ FIELD_TYPES: Dict[str, type] = {
     "organization": str,
     "project": str,
     "files": list,
+    "resources": list,
+    "images": list,
+    "strings": list,
+    "key": str,
     "shell": str,
     "confirm": bool,
     "confirmation_id": str,
     "transfer_ids": list,
+    "screenshot_ids": list,
+    "name_contains": str,
     "resource": str,
     "language": str,
     "path": str,
@@ -90,14 +110,20 @@ FIELD_TYPES: Dict[str, type] = {
 TYPE_WORDS = {str: "a string", int: "a whole number", bool: "true or false"}
 ABSOLUTE = re.compile(r"[\\/]|[A-Za-z]:")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+JWT_REFUSED = {
+    "message": "File transfers need a Transifex API token sent as Bearer.",
+    "next_step": "Connect with an API token or sign in, then call again.",
+    "retryable": False,
+}
 PREVIEW_NEXT_STEP = (
     "Show this preview and say that each file is sent with a command after the "
     "yes. Call again with confirm and the confirmation_id only after the user's "
     "explicit yes."
 )
 ISSUED_NEXT_STEP = (
-    "Run each command now; the user's yes to the preview covers them. Each command "
-    "prints the file's result as JSON, read it: a zero exit alone is not success. "
+    "Run each command now, exactly as given; the user's yes to the preview covers "
+    "them. Each command prints the file's result as JSON, then its HTTP status; "
+    "read both: a zero exit alone is not success. "
     "On ticket_used, call get_transfer_status: the file was already sent. On "
     "ticket_expired, preview again and ask a new yes. On processing, call "
     "get_transfer_status."
@@ -109,9 +135,10 @@ STATUS = "get_transfer_status"
 DOWNLOAD = "download_file"
 MODES = ("default", "reviewed")
 DOWNLOAD_NEXT_STEP = (
-    "Run each command now; downloading into a folder outside the repo needs no "
-    "yes. Then call get_transfer_status with these transfer ids and check each "
-    "file's size and SHA-256 against it with a script; never read the content."
+    "Run each command now, exactly as given; downloading into a folder outside "
+    "the repo needs no yes. Then call get_transfer_status with these transfer ids "
+    "and check each file's size and SHA-256 against it with a script; never read "
+    "the content."
 )
 TICKET_EXPIRED = {
     "code": "ticket_expired",
@@ -146,7 +173,7 @@ _FILE_PROPERTIES: Dict[str, Any] = {
     },
     "sha256": {
         "type": "string",
-        "description": "The file's SHA-256, 64 lowercase hex characters",
+        "description": "The file's SHA-256, 64 hex characters",
     },
     "i18n_format": {
         **_NULLABLE,
@@ -193,56 +220,70 @@ DESCRIPTIONS = {
         "Send source files from the user's machine to resources of a file-based "
         "project; a resource that does not exist yet is created. The first call "
         "changes nothing: it returns confirmation_required with a summary of each "
-        "file (resource, path, format, size, will_create) and the project's "
-        "automatic_translation settings, plus a confirmation_id that lasts 30 "
-        "minutes and fits only these arguments and this caller. Show the summary "
-        "and wait for the user's explicit yes, then call again with the same "
-        "arguments, confirm=true and that confirmation_id: it creates the new "
-        "resources and returns, per file, a transfer_id, a ticket_url and a curl "
-        "command that sends the file. Run each command; you never send the "
-        "file's content yourself. A ticket works once and expires at expires_at "
-        "(10 minutes); a confirmation issues tickets once. Files the call could "
-        "not take come back in rejected, each with an error and a next_step; "
-        "with none left the status is nothing_to_upload. Native projects are not "
-        "supported. Never set confirm=true on your own."
+        "file (resource, path, format, size, will_create, replace_edited_strings, "
+        "keep_translations) and the project's automatic_translation settings, plus "
+        "a confirmation_id that lasts 30 minutes and fits only these arguments and "
+        "this caller. Show the summary and wait for the user's explicit yes, then "
+        "call again with the same arguments, confirm=true and that confirmation_id: "
+        "it creates the new resources and returns, per file, a transfer_id, a "
+        "ticket_url and a curl command that sends the file. Run each command; you "
+        "never send the file's content yourself. A ticket URL works once, for 10 "
+        "minutes (until expires_at); a transfer_id lasts 24 hours; a confirmation "
+        "issues tickets once. Files the call could not take come back in rejected, "
+        "each with an error and a next_step; with none left, the preview's status "
+        "is nothing_to_upload and a confirmed call returns no files. Native "
+        "projects are not supported. Never set confirm=true on your own."
     ),
     "translation": (
         "Send translation files from the user's machine to resources of a "
-        "file-based project that already exist, for languages the project "
-        "targets. The first call changes nothing: it returns "
-        "confirmation_required with a summary of each file (resource, language, "
-        "path, format, size) and a confirmation_id that lasts 30 minutes and fits "
-        "only these arguments and this caller. Show the summary and wait for the "
-        "user's explicit yes, then call again with the same arguments, "
-        "confirm=true and that confirmation_id: it returns, per file, a "
-        "transfer_id, a ticket_url and a curl command that sends the file. Run "
-        "each command; you never send the file's content yourself. A ticket "
-        "works once and expires at expires_at (10 minutes); a confirmation "
-        "issues tickets once. Transifex decides what the file changes. Files the "
-        "call could not take (an unknown resource or language, a different "
-        "format) come back in rejected, each with an error and a next_step; with "
-        "none left the status is nothing_to_upload. Native projects are not "
-        "supported. Never set confirm=true on your own."
+        "file-based project that already exist, for languages the project targets. "
+        "The first call changes nothing: it returns confirmation_required with a "
+        "summary of each file (resource, language, path, format, size) and a "
+        "confirmation_id that lasts 30 minutes and fits only these arguments and "
+        "this caller. Show the summary and wait for the user's explicit yes, then "
+        "call again with the same arguments, confirm=true and that confirmation_id: "
+        "it returns, per file, a transfer_id, a ticket_url and a curl command that "
+        "sends the file. Run each command; you never send the file's content "
+        "yourself. A ticket URL works once, for 10 minutes (until expires_at); a "
+        "transfer_id lasts 24 hours; a confirmation issues tickets once. Transifex "
+        "decides what the file changes. Files the call could not take (an unknown "
+        "resource or language, a different format) come back in rejected, each "
+        "with an error and a next_step; with none left, the preview's status is "
+        "nothing_to_upload and a confirmed call returns no files. Native projects "
+        "are not supported. Never set confirm=true on your own."
     ),
 }
 FILES_DESCRIPTIONS = {
-    "source": "The source files to send, one per resource, at most",
-    "translation": "The translation files to send, one per resource and language, at most",
+    "source": "The source files to send, one per resource",
+    "translation": "The translation files to send, one per resource and language",
 }
-
-
 DOWNLOAD_DESCRIPTION = (
     "Download source or translation files of a file-based project onto the "
     "user's machine. Each file comes back with a ticket_url and a curl command "
-    "that writes it to the path you gave: run each command; you never receive "
-    "the file's content. A file that Transifex is still exporting comes back as "
-    "processing without a command: call get_transfer_status with its "
-    "transfer_id and run the command it returns once ready. A ticket works once "
-    "and expires at expires_at: call this tool again for a new one. Afterwards "
-    "get_transfer_status returns each finished file's bytes and sha256, to "
-    "check the local file against. Files the call could not take come back in "
-    "rejected, each with an error and a next_step. This only reads: it changes "
-    "nothing in Transifex. Native projects are not supported."
+    "that writes it to the path you gave: run each command; you never receive the "
+    "file's content. A file that Transifex is still exporting comes back as "
+    "processing without a command: call get_transfer_status with its transfer_id "
+    "and run the command it returns once ready. A ticket URL works once, for 10 "
+    "minutes (until expires_at): call this tool again for a new one. A "
+    "transfer_id lasts 24 hours. Afterwards get_transfer_status returns each "
+    "finished file's bytes and sha256, to check the local file against. Files the "
+    "call could not take come back in rejected, each with an error and a "
+    "next_step. This only reads: it changes nothing in Transifex. Native projects "
+    "are not supported."
+)
+STATUS_DESCRIPTION = (
+    "Check the files of earlier uploads and downloads. Call it after the user's "
+    "curl command has run, and again while a file is still processing. Each file "
+    "comes back as awaiting_bytes (with expires_at, the time its upload URL stops "
+    "working), processing, done (with counts of what Transifex created, updated, "
+    "deleted or skipped, or for a texts file the match of its strings) or failed "
+    "(with parse_errors listing the file's line and "
+    "message, or an error object with a next_step). A download that is ready "
+    "comes back with its ticket_url, command and expires_at, and a new one when "
+    "its earlier URL lapsed unused. An id that is unknown, or that another caller "
+    "started, comes back as just its transfer_id and a not_found error. It "
+    "changes no project data, and an upload URL that expired is not revived: call "
+    "the upload tool again."
 )
 DOWNLOAD_FILE = {
     "type": "object",
@@ -263,7 +304,11 @@ DOWNLOAD_FILE = {
             ),
         },
         "mode": {
-            **_NULLABLE,
+            "anyOf": [
+                {"type": "string", "enum": list(MODES)},
+                {"type": "null"},
+            ],
+            "default": None,
             "description": (
                 "default or reviewed (only reviewed translations); only for a "
                 "translation file, default when left out"
@@ -272,6 +317,17 @@ DOWNLOAD_FILE = {
     },
     "required": ["resource", "path"],
 }
+
+
+def _bounded(items: Dict[str, Any], description: str) -> Dict[str, Any]:
+    """A list argument of 1 to `MAX_FILES` items."""
+    return {
+        "type": "array",
+        "items": items,
+        "minItems": 1,
+        "maxItems": MAX_FILES,
+        "description": description,
+    }
 
 
 def _schema(kind: str) -> Dict[str, Any]:
@@ -288,16 +344,12 @@ def _schema(kind: str) -> Dict[str, Any]:
                 "description": "Transifex organization slug",
             },
             "project": {"type": "string", "description": "Transifex project slug"},
-            "files": {
-                "type": "array",
-                "items": file,
-                "description": f"{FILES_DESCRIPTIONS[kind]} {MAX_FILES}",
-            },
+            "files": _bounded(file, FILES_DESCRIPTIONS[kind]),
             "shell": {
                 "type": "string",
                 "enum": list(SHELLS),
                 "default": "posix",
-                "description": "The shell the commands run in: posix or powershell",
+                "description": "The shell the commands will run in: posix or powershell",
             },
             "confirm": {
                 "type": "boolean",
@@ -319,11 +371,7 @@ def _schema(kind: str) -> Dict[str, Any]:
 def _download_schema() -> Dict[str, Any]:
     upload = _schema("source")
     properties = {key: upload["properties"][key] for key in ("organization", "project")}
-    files = {
-        "type": "array",
-        "items": DOWNLOAD_FILE,
-        "description": f"The files to download, at most {MAX_FILES} per call",
-    }
+    files = _bounded(DOWNLOAD_FILE, "The files to download")
     return {
         **upload,
         "properties": {
@@ -361,13 +409,35 @@ def _check_fields(
             raise _invalid(operation, field, f"{where}{field} must be {what}.")
 
 
-def _path_problem(path: str, shell: str) -> str:
-    """What is wrong with `path` for either direction, or an empty string."""
-    if not path.strip() or ".." in re.split(r"[\\/]", path):
-        return f"path must name a file and not hold '..': {path!r}."
-    if shell == "powershell" and ("%" in path or "|" in path):
-        return f"PowerShell cannot take % or | in {path!r}."
-    return ""
+def _control(value: Optional[str]) -> bool:
+    return value is not None and any(ord(c) < 32 or ord(c) == 127 for c in value)
+
+
+def _check_plain(operation: str, file: Dict[str, Any], fields: Tuple[str, ...]) -> None:
+    for field in fields:
+        if _control(file.get(field)):
+            raise _invalid(operation, field, f"{field} has a control character.")
+
+
+def _check_path(operation: str, path: str, shell: str, field: str = "path") -> None:
+    """Refuse a path the command cannot take, in either direction."""
+    # "-" is stdin to curl -T and stdout to curl -o
+    if not path.strip() or path == "-" or ".." in re.split(r"[\\/]", path):
+        message = f"path must name a file and not hold '..': {path!r}."
+    elif path[0] in "~$":
+        message = (
+            f"The command does not expand {path[0]!r}: give an absolute path or "
+            f"one relative to the current folder, not {path!r}."
+        )
+    elif _control(path):
+        message = "path has a control character."
+    elif shell == "powershell" and any(c in path for c in POWERSHELL_REFUSED_CHARS):
+        message = (
+            f"PowerShell cannot take any of {POWERSHELL_REFUSED_CHARS} in {path!r}."
+        )
+    else:
+        return
+    raise _invalid(operation, field, message)
 
 
 def _check_file(operation: str, kind: str, shell: str, index: int, file: Any) -> None:
@@ -379,16 +449,12 @@ def _check_file(operation: str, kind: str, shell: str, index: int, file: Any) ->
     path = file["path"]
     if ABSOLUTE.match(path):
         message = f"path must be relative to the repository root: {path!r}."
-    else:
-        message = _path_problem(path, shell)
-    if message:
         raise _invalid(operation, "path", message)
-    if not SHA256.fullmatch(file["sha256"]):
-        raise _invalid(
-            operation,
-            "sha256",
-            f"sha256 of {path} must be 64 lowercase hex characters.",
-        )
+    _check_plain(operation, file, ("resource", "language", "name"))
+    _check_path(operation, path, shell)
+    if not SHA256.fullmatch(file["sha256"].lower()):
+        message = f"sha256 of {path} must be 64 hex characters."
+        raise _invalid(operation, "sha256", message)
     if file["bytes"] < 0:
         raise _invalid(operation, "bytes", f"bytes of {path} must not be negative.")
 
@@ -400,18 +466,18 @@ def _check_download_file(operation: str, shell: str, index: int, file: Any) -> N
     _check_fields(operation, file, ["resource", "path"], where)
     mode = file.get("mode")
     if mode is not None and file.get("language") is None:
-        raise _invalid(operation, "mode", f"{where}mode is only for a translation.")
+        message = "A source file has no mode, so leave it out."
+        raise _invalid(operation, "mode", message)
     if mode is not None and mode not in MODES:
-        raise _invalid(
-            operation, "mode", f"{where}mode must be one of {', '.join(MODES)}."
-        )
-    message = _path_problem(file["path"], shell)
-    if message:
-        raise _invalid(operation, "path", message)
+        message = f"{where}mode must be one of {', '.join(MODES)}."
+        raise _invalid(operation, "mode", message)
+    _check_plain(operation, file, ("resource", "language"))
+    _check_path(operation, file["path"], shell)
 
 
 def _check_args(operation: str, kind: str, args: Dict[str, Any]) -> List[Any]:
-    """Raise on the first error of the call as a whole; the files, otherwise."""
+    """Raise on the first error of the call as a whole; the files, otherwise,
+    with each upload's sha256 in lowercase."""
     _check_fields(operation, args, ["organization", "project", "files"])
     shell = args.get("shell", "posix")
     if shell not in SHELLS:
@@ -420,17 +486,29 @@ def _check_args(operation: str, kind: str, args: Dict[str, Any]) -> List[Any]:
     if not 1 <= len(files) <= MAX_FILES:
         raise _invalid(operation, "files", f"Send between 1 and {MAX_FILES} files.")
     seen = set()
+    # Case-insensitive: macOS and Windows file systems are.
+    paths = set()
     for index, file in enumerate(files):
         if kind == "download":
             _check_download_file(operation, shell, index, file)
         else:
             _check_file(operation, kind, shell, index, file)
-        key = (file["resource"], file.get("language"), file.get("mode") or "default")
+        language, mode = file.get("language"), file.get("mode") or "default"
+        key = (file["resource"], language, mode)
         if key in seen:
-            what = key[0] + (f" ({key[1]})" if key[1] else "")
+            detail = (
+                f"{language or 'source'} {mode}" if kind == "download" else language
+            )
+            what = file["resource"] + (f" ({detail})" if detail else "")
             raise _invalid(operation, "files", f"{what} is listed twice.")
         seen.add(key)
-    return files
+        if kind == "download" and file["path"].casefold() in paths:
+            message = f"Two files would be written to {file['path']!r}."
+            raise _invalid(operation, "path", message)
+        paths.add(file["path"].casefold())
+    if kind == "download":
+        return files
+    return [{**file, "sha256": file["sha256"].lower()} for file in files]
 
 
 def _canonical(kind: str, args: Dict[str, Any], files: List[Any]) -> Dict[str, Any]:
@@ -560,33 +638,93 @@ def _identity(kind: str, file: Dict[str, Any]) -> Dict[str, Any]:
     return {"resource": file["resource"], **language, "path": file["path"]}
 
 
-def _command(url: str, path: str, shell: str, header: bool, download: bool) -> str:
-    """The curl command that sends `path` to `url`, or fetches `url` into `path`."""
+def _posix_literal(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def _escape_double_quotes(value: str) -> str:
+    # Each double quote gets a backslash, and the backslashes before it double.
+    out: List[str] = []
+    backslashes = 0
+    for char in value:
+        if char == "\\":
+            backslashes += 1
+            continue
+        if char == '"':
+            backslashes = backslashes * 2 + 1
+        out.append("\\" * backslashes + char)
+        backslashes = 0
+    out.append("\\" * backslashes)
+    return "".join(out)
+
+
+def _powershell_literal(value: str) -> str:
+    # C-runtime escaping for curl.exe, inside a PowerShell literal that PowerShell
+    # does not expand. PowerShell ends the literal at any of its single quotes.
+    crt = _escape_double_quotes(value)
+    for quote in POWERSHELL_QUOTES:
+        crt = crt.replace(quote, quote * 2)
+    return f"'{crt}'"
+
+
+def build_command(
+    direction: str, url: str, path: str, shell: str, auth_header: bool
+) -> str:
+    """The command that sends `path` to `url` (`upload`), sends it as the body
+    of a PUT (`texts`) or fetches `url` into `path` (`download`), as the
+    Transifex server writes it."""
+    literal: Callable[[str], str]
     if shell == "powershell":
-        # C-runtime escaping for curl.exe, inside a PowerShell literal.
-        escaped = re.sub(r'(\\*)"', r'\1\1\\"', path)
-        target = "'" + escaped.replace("'", "''") + "'"
-        curl, token = "curl.exe", "$env:TX_TOKEN"
+        curl, token, literal = "curl.exe", "$env:TX_TOKEN", _powershell_literal
+        address = _powershell_literal(url)
     else:
-        curl, token, target = "curl", "$TX_TOKEN", shlex.quote(path)
-    if download:
-        return f"{curl} --fail-with-body -sS --create-dirs -o {target} '{url}'"
-    auth = f' -H "Authorization: Bearer {token}"' if header else ""
-    return f"{curl} --fail-with-body -sS{auth} -T {target} '{url}'"
+        curl, token, literal = "curl", "$TX_TOKEN", shlex.quote
+        address = _posix_literal(url)
+    base = f"{curl} -g -sS"
+    target = literal(path)
+    header = f' -H "Authorization: Bearer {token}"' if auth_header else ""
+    readout = literal(STATUS_READOUT)
+    if direction == "upload":
+        return f"{base}{header} -T {target} -w {readout} {address}"
+    if direction == "texts":
+        data = literal("@" + path)
+        return f"{base}{header} -X PUT --data-binary {data} -w {readout} {address}"
+    # After a curl failure the part file may hold file content: removed unread.
+    part = literal(path + ".part")
+    fetch = f"{base} --create-dirs -o {part} -w {literal('%{http_code}')} {address}"
+    if shell == "powershell":
+        return (
+            f"$tx_http = {fetch}; "
+            f"if ($LASTEXITCODE -eq 0 -and $tx_http -eq '200') "
+            f"{{ Move-Item -Force -LiteralPath {part} -Destination {target} }} "
+            f'elseif ($LASTEXITCODE -eq 0) {{ "HTTP $tx_http"; '
+            f"Get-Content -LiteralPath {part}; Remove-Item -LiteralPath {part} }} "
+            f"else {{ Remove-Item -ErrorAction Ignore -LiteralPath {part} }}"
+        )
+    return (
+        f'tx_http=$({fetch}); case "$?:$tx_http" in '
+        f"0:200) mv -f -- {part} {target};; "
+        f"0:*) printf 'HTTP %s\\n' \"$tx_http\"; cat -- {part}; "
+        f"rm -f -- {part}; false;; "
+        f"*) rm -f -- {part}; false;; esac"
+    )
 
 
 def _summary(
     kind: str, args: Dict[str, Any], project: Dict[str, Any], accepted: Accepted
 ) -> Dict[str, Any]:
-    files = [
-        {
-            **_identity(kind, file),
-            "i18n_format": (resource or file)["i18n_format"],
-            "bytes": file["bytes"],
-            "will_create": resource is None,
-        }
-        for file, resource in accepted
-    ]
+    files = []
+    for file, resource in accepted:
+        options = {o: bool(file.get(o)) for o in OPTIONS} if kind == "source" else {}
+        files.append(
+            {
+                **_identity(kind, file),
+                "i18n_format": (resource or file)["i18n_format"],
+                "bytes": file["bytes"],
+                "will_create": resource is None,
+                **options,
+            }
+        )
     summary: Dict[str, Any] = {
         "organization": args["organization"],
         "project": args["project"],
@@ -605,37 +743,47 @@ def _summary(
 def _entry(transfer: Dict[str, Any]) -> Dict[str, Any]:
     """One transfer as `get_transfer_status` shows it."""
     result = transfer.get("result") or {}
-    fetched = transfer["kind"] == "download" and transfer["status"] == "done"
+    status = transfer["status"]
+    fetched = transfer["kind"] == "download" and status == "done"
     entry = {
         "transfer_id": transfer["transfer_id"],
-        "resource": transfer["resource"],
+        "resource": transfer.get("resource"),
+        "name": transfer.get("name"),
         "language": transfer.get("language"),
         "mode": transfer.get("mode"),
-        "status": transfer["status"],
-        "bytes": transfer.get("bytes") if fetched else None,
-        "sha256": transfer.get("sha256") if fetched else None,
+        "status": status,
         "counts": result.get("counts"),
+        "screenshot": result.get("screenshot"),
+        "match": result.get("match"),
         "parse_errors": result.get("parse_errors"),
         "error": transfer.get("error"),
         "expires_at": transfer["expires_at"]
-        if transfer["status"] == "awaiting_bytes"
+        if status in ("awaiting_bytes", "ready")
         else None,
+        "bytes": transfer.get("bytes") if fetched else None,
+        "sha256": transfer.get("sha256") if fetched else None,
     }
     return {key: value for key, value in entry.items() if value is not None}
+
+
+def _tickets_of(state: Dict[str, Any], transfer: Dict[str, Any]) -> List[Any]:
+    return [
+        t
+        for t in state.get("tickets", [])
+        if t["transfer_id"] == transfer["transfer_id"]
+    ]
 
 
 def _settle(state: Dict[str, Any], transfer: Dict[str, Any]) -> Dict[str, Any]:
     """End what the stub left open on an upload: `processing` is done, and an
     expired ticket whose bytes were never claimed fails. The record to show: one
     whose bytes were claimed but have not ended shows as `processing`."""
+    if transfer["kind"] == "download":
+        return transfer
     if transfer["status"] == "processing":
         transfer["status"] = "done"
     elif transfer["status"] == "awaiting_bytes":
-        tickets = [
-            t
-            for t in state.get("tickets", [])
-            if t["transfer_id"] == transfer["transfer_id"]
-        ]
+        tickets = _tickets_of(state, transfer)
         now = transfer_http.stamp(datetime.now(timezone.utc))
         lapsed = transfer["expires_at"] <= now or any(t.get("expired") for t in tickets)
         if lapsed and any(t.get("used") for t in tickets):
@@ -645,6 +793,54 @@ def _settle(state: Dict[str, Any], transfer: Dict[str, Any]) -> Dict[str, Any]:
             for ticket in tickets:  # so the upload route refuses them too
                 ticket["expired"] = True
     return transfer
+
+
+def _ticket_fields(
+    ctx: Context, transfer: Dict[str, Any], ticket_id: str, shell: str
+) -> Dict[str, str]:
+    """The URL, command and expiry of a ticket, as a result shows them."""
+    kind = transfer["kind"]
+    download = kind == "download"
+    url = ctx.capability(
+        f"{ctx.base_url}/transfers/{kind}/{ticket_id}", upload=not download
+    )
+    header = not download and ctx.state["connection"].get("auth") == "api_token"
+    direction = "download" if download else "upload"
+    command = build_command(direction, url, transfer["path"], shell, header)
+    return {"ticket_url": url, "command": command, "expires_at": transfer["expires_at"]}
+
+
+def _new_ticket(
+    ctx: Context, transfer: Dict[str, Any], shell: str, **fields: Any
+) -> Dict[str, str]:
+    """Write a ticket for `transfer`, valid for `TICKET_LIFETIME` from now."""
+    ticket_id = secrets.token_urlsafe(32)
+    ticket = {
+        "ticket_id": ticket_id,
+        "kind": transfer["kind"],
+        "transfer_id": transfer["transfer_id"],
+        "used": False,
+        "expired": False,
+        **fields,
+    }
+    ctx.state.setdefault("tickets", []).append(ticket)
+    now = datetime.now(timezone.utc)
+    transfer["expires_at"] = transfer_http.stamp(now + TICKET_LIFETIME)
+    return _ticket_fields(ctx, transfer, ticket_id, shell)
+
+
+def _fetchable(ctx: Context, transfer: Dict[str, Any]) -> Dict[str, str]:
+    """A download to fetch: its ticket while that is good, else a new one."""
+    shell = transfer.get("shell") or "posix"
+    tickets = _tickets_of(ctx.state, transfer)
+    now = transfer_http.stamp(datetime.now(timezone.utc))
+    good = [t for t in tickets if not t.get("used") and not t.get("expired")]
+    transfer["status"] = "ready"
+    if good and transfer["expires_at"] > now:
+        return _ticket_fields(ctx, transfer, good[-1]["ticket_id"], shell)
+    for ticket in tickets:
+        ticket["expired"] = True
+    return _new_ticket(ctx, transfer, shell)
 
 
 def get_transfer_status(ctx: Context, args: Dict[str, Any]) -> Any:
@@ -664,8 +860,52 @@ def get_transfer_status(ctx: Context, args: Dict[str, Any]) -> Any:
         if transfer_id not in mine:
             files.append({"transfer_id": transfer_id, "error": NOT_FOUND})
             continue
-        files.append(_entry(_settle(state, mine[transfer_id])))
+        transfer = _settle(state, mine[transfer_id])
+        fields = {}
+        if transfer["kind"] == "download" and transfer["status"] in (
+            "ready",
+            "processing",
+        ):
+            fields = _fetchable(ctx, transfer)
+        files.append({**_entry(transfer), **fields})
     return {"files": files}
+
+
+def _record(
+    state: Dict[str, Any],
+    kind: str,
+    args: Dict[str, Any],
+    file: Dict[str, Any],
+    status: str,
+) -> Dict[str, Any]:
+    """Write the transfer of one file."""
+    now = datetime.now(timezone.utc)
+    download = kind == "download"
+    language = file.get("language")
+    transfer = {
+        "transfer_id": f"tr_{secrets.token_urlsafe(12)}",
+        "kind": kind,
+        "caller": state.get("user", {}).get("username", ""),
+        "plugin_version": None,
+        "organization": args["organization"],
+        "project": args["project"],
+        "resource": file["resource"],
+        "language": language,
+        "mode": (file.get("mode") or "default") if download and language else None,
+        "path": file["path"],
+        "bytes": file.get("bytes"),
+        "sha256": file.get("sha256"),
+        "status": status,
+        "api_id": None,
+        "result": None,
+        "error": None,
+        "created_at": transfer_http.stamp(now),
+        "expires_at": transfer_http.stamp(now + TICKET_LIFETIME),
+    }
+    if download:
+        transfer["shell"] = args.get("shell", "posix")
+    state.setdefault("transfers", []).append(transfer)
+    return transfer
 
 
 def _issue(
@@ -676,11 +916,6 @@ def _issue(
     accepted: Accepted,
 ) -> List[Dict[str, Any]]:
     """Create the new resources and write a transfer and a ticket per file."""
-    state = ctx.state
-    download = kind == "download"
-    now = datetime.now(timezone.utc)
-    expires_at = transfer_http.stamp(now + TICKET_LIFETIME)
-    header = state["connection"].get("auth") == "api_token"
     issued = []
     for file, resource in accepted:
         if resource is None:
@@ -692,91 +927,68 @@ def _issue(
                     "strings": [],
                 }
             )
-        ticket_id = secrets.token_urlsafe(32)
-        transfer_id = f"tr_{secrets.token_urlsafe(12)}"
-        mode = (
-            file.get("mode") or "default" if download and file.get("language") else None
-        )
-        state.setdefault("transfers", []).append(
+        transfer = _record(ctx.state, kind, args, file, "awaiting_bytes")
+        fields: Dict[str, Any] = {"bytes": file["bytes"], "sha256": file["sha256"]}
+        if kind == "source":
+            fields["options"] = {option: bool(file.get(option)) for option in OPTIONS}
+        shell = args.get("shell", "posix")
+        issued.append(
             {
-                "transfer_id": transfer_id,
-                "kind": kind,
-                "caller": state.get("user", {}).get("username", ""),
-                "plugin_version": None,
-                "organization": args["organization"],
-                "project": args["project"],
-                "resource": file["resource"],
-                "language": file.get("language"),
-                "mode": mode,
-                "path": file["path"],
-                "bytes": file.get("bytes"),
-                "sha256": file.get("sha256"),
-                "status": "ready" if download else "awaiting_bytes",
-                "api_id": None,
-                "result": None,
-                "error": None,
-                "created_at": transfer_http.stamp(now),
-                "expires_at": expires_at,
+                "transfer_id": transfer["transfer_id"],
+                **_identity(kind, file),
+                **_new_ticket(ctx, transfer, shell, **fields),
             }
         )
-        ticket: Dict[str, Any] = {
-            "ticket_id": ticket_id,
-            "kind": kind,
-            "transfer_id": transfer_id,
-            "used": False,
-            "expired": False,
-        }
-        if not download:
-            ticket.update(bytes=file["bytes"], sha256=file["sha256"])
-        if kind == "source":
-            ticket["options"] = {option: bool(file.get(option)) for option in OPTIONS}
-        state.setdefault("tickets", []).append(ticket)
-        url = ctx.capability(
-            f"{ctx.base_url}/transfers/{kind}/{ticket_id}", upload=not download
-        )
-        shell = args.get("shell", "posix")
-        entry = {
-            "transfer_id": transfer_id,
-            **_identity(kind, file),
-            "ticket_url": url,
-            "command": _command(url, file["path"], shell, header, download),
-            "expires_at": expires_at,
-        }
-        if download:
-            entry["status"] = "ready"
-            if mode:
-                entry["mode"] = mode
-        issued.append(entry)
     return issued
+
+
+def _confirmed_entry(
+    state: Dict[str, Any], operation: str, args: Dict[str, Any], canonical: Any
+) -> Optional[Dict[str, Any]]:
+    """The gate entry a `confirm` call names, or None for a preview call.
+
+    A `confirmation_id` without `confirm`, and a confirmation that already
+    issued upload URLs, are refused.
+    """
+    confirm = args.get("confirm") is True
+    if args.get("confirmation_id") is not None and not confirm:
+        raise plugin_errors.tool_error(
+            "validation",
+            operation,
+            field="confirm",
+            message="A confirmation_id was sent without confirm=true.",
+            next_step=(
+                "Set confirm=true only if the user said yes to that preview; "
+                "otherwise call again without a confirmation_id for a new preview."
+            ),
+        )
+    if not confirm:
+        return None
+    user = state.get("user", {}).get("username", "")
+    entry: Dict[str, Any] = gate.verify(
+        state, args.get("confirmation_id") or "", operation, canonical, user
+    )
+    if entry["created"] is not None:
+        raise plugin_errors.tool_error(
+            "validation",
+            operation,
+            field="confirmation_id",
+            message="This confirmation already issued upload URLs.",
+            next_step=(
+                "Call again without confirm for a new preview and ask the user again."
+            ),
+        )
+    return entry
 
 
 def upload(ctx: Context, args: Dict[str, Any], kind: str) -> Any:
     state, operation = ctx.state, OPERATIONS[kind]
     errors.check_connection(state)
+    if state["connection"].get("auth") == "jwt":
+        raise plugin_errors.tool_error("authentication", operation, **JWT_REFUSED)
     files = _check_args(operation, kind, args)
-    confirm = args.get("confirm") is True
-    if args.get("confirmation_id") and not confirm:
-        raise _invalid(
-            operation,
-            "confirm",
-            "A confirmation_id was sent without confirm=true. Set confirm=true "
-            "only if the user said yes to that preview; otherwise call again "
-            "without a confirmation_id for a new preview.",
-        )
     canonical = _canonical(kind, args, files)
-    user = state.get("user", {}).get("username", "")
-    entry = None
-    if confirm:
-        entry = gate.verify(
-            state, args.get("confirmation_id") or "", operation, canonical, user
-        )
-        if entry["created"] is not None:
-            raise _invalid(
-                operation,
-                "confirmation_id",
-                "This confirmation already issued upload URLs. Call again without "
-                "confirm for a new preview and ask the user again.",
-            )
+    entry = _confirmed_entry(state, operation, args, canonical)
     project = _find_project(operation, state, args["organization"], args["project"])
     limit = transfer_http.upload_limit(state)
     known = {r["slug"]: r for r in project.get("resources", [])}
@@ -814,6 +1026,7 @@ def upload(ctx: Context, args: Dict[str, Any], kind: str) -> Any:
             "rejected": rejected,
             "next_step": NOTHING_NEXT_STEP,
         }
+    user = state.get("user", {}).get("username", "")
     confirmation_id, expires_at = gate.mint(state, operation, canonical, user, ctx.turn)
     return {
         "status": "confirmation_required",
@@ -854,16 +1067,35 @@ def download_file(ctx: Context, args: Dict[str, Any]) -> Any:
     files = _check_args(DOWNLOAD, "download", args)
     project = _find_project(DOWNLOAD, state, args["organization"], args["project"])
     known = {r["slug"]: r for r in project.get("resources", [])}
-    accepted: Accepted = []
+    issued = []
     rejected = []
-    for file in sorted(files, key=lambda f: (f["resource"], f.get("language") or "")):
+    order = sorted(
+        files,
+        key=lambda f: (f["resource"], f.get("language") or "", f.get("mode") or ""),
+    )
+    for file in order:
         resource = known.get(file["resource"])
         problem = _download_problem(file, project, resource)
-        if problem is None:
-            accepted.append((file, resource))
-        else:
+        if problem is not None:
             rejected.append({**_identity("download", file), "error": problem})
-    issued = _issue(ctx, "download", args, project, accepted)
+            continue
+        # A file Transifex is still exporting has no ticket yet.
+        stub = (resource or {}).get("stub_download", {})
+        exporting = stub.get("status") == "processing"
+        status = "processing" if exporting else "ready"
+        transfer = _record(state, "download", args, file, status)
+        named = {
+            "transfer_id": transfer["transfer_id"],
+            "resource": file["resource"],
+            "language": file.get("language"),
+            "mode": transfer["mode"],
+            "path": file["path"],
+            "status": status,
+        }
+        entry = {key: value for key, value in named.items() if value is not None}
+        if not exporting:
+            entry.update(_new_ticket(ctx, transfer, transfer["shell"]))
+        issued.append(entry)
     return {"files": issued, "rejected": rejected, "next_step": DOWNLOAD_NEXT_STEP}
 
 
@@ -894,29 +1126,15 @@ def install(registry: Registry) -> None:
         {
             "type": "object",
             "properties": {
-                "transfer_ids": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": (
-                        "The transfer_id of each file, as an upload tool returned "
-                        f"it. At most {MAX_FILES} per call"
-                    ),
-                }
+                "transfer_ids": _bounded(
+                    {"type": "string"},
+                    "The transfer_id of each file, as upload_source, "
+                    "upload_translation or download_file returned it",
+                )
             },
             "required": ["transfer_ids"],
         },
-        description=(
-            "Check the files of earlier uploads. Call it after the user's curl "
-            "command has run, and again while a file is still processing. Each "
-            "file comes back as awaiting_bytes (with expires_at, the time its "
-            "upload URL stops working), processing, done (with counts of what "
-            "Transifex created, updated, deleted or skipped) or failed (with "
-            "parse_errors listing the file's line and message, or an error object "
-            "with a next_step). An id that is unknown, or that another caller "
-            "started, comes back as just its transfer_id and a not_found error. "
-            "This only reads: it never uploads bytes, and an upload URL that "
-            "expired is not revived: call the upload tool again."
-        ),
+        description=STATUS_DESCRIPTION,
         handler=get_transfer_status,
     )
     registry.register(

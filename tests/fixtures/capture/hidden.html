@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hidden text</title>
+<style>
+body { font-family: sans-serif; margin: 16px; color: #222; }
+p, nav { margin: 4px 0; }
+</style>
+</head>
+<body>
+<nav><a href="#">Home</a> <a href="#">Settings</a></nav>
+<p>All rights reserved <a href="#">Help center</a></p>
+<p>Click <b>here</b> to continue</p>
+<p style="color:transparent">Transparent ink</p>
+<div style="background:#fff"><p style="color:#fff">White on white</p></div>
+<p style="clip-path:inset(100%)">Clipped by a path</p>
+<p style="filter:opacity(0)">Filtered out</p>
+<p style="mask-image:linear-gradient(transparent,transparent);-webkit-mask-image:linear-gradient(transparent,transparent)">Masked out</p>
+<p style="text-indent:-9999px">Indented away</p>
+<p><span style="font-size:0">Zero size</span></p>
+<p><span style="position:relative;left:-9999px">Moved away</span></p>
+<div style="height:0;overflow:hidden"><p>Collapsed panel</p></div>
+<div style="height:24px;overflow:auto"><p style="margin:0;height:24px">Scroll top</p><p style="margin:0">Scrolled out</p></div>
+<details>Closed details<summary>Summary shown</summary></details>
+<div style="position:relative"><p>Under an image</p><img alt="" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGM4IScHRAwQCgAfJgQRoo8irwAAAABJRU5ErkJggg=="></div>
+<p>Visible text</p>
+</body>
+</html>

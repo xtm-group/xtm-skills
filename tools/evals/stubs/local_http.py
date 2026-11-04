@@ -3,8 +3,10 @@
 `start(port, answer, host)` serves `<host>:<port>` only (a loopback address,
 `127.0.0.1` by default), in a background thread,
 until the stub server stops it. `answer(request)` returns the status and a
-value: bytes are sent as they are, anything else as JSON. Requests are not
-written to stderr: the stub server logs the ones its routes take.
+value: bytes are sent as they are, anything else as JSON, and a HEAD gets
+the headers alone. `Cut` bytes go out under the `Content-Length` of the whole
+file, so the client sees the stream stop short. Requests are not written to
+stderr: the stub server logs the ones its routes take.
 """
 
 from __future__ import annotations
@@ -16,6 +18,17 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Callable, Tuple
 
 Answer = Callable[[BaseHTTPRequestHandler], Tuple[int, Any]]
+
+
+class Cut(bytes):
+    """The first bytes of a file of `length` bytes, the rest never sent."""
+
+    length: int
+
+    def __new__(cls, head: bytes, length: int) -> "Cut":
+        cut = super().__new__(cls, head)
+        cut.length = length
+        return cut
 
 
 class _LoopbackServer(HTTPServer):
@@ -41,11 +54,13 @@ def start(port: int, answer: Answer, host: str = "127.0.0.1") -> HTTPServer:
             self.send_response(status)
             kind = "application/octet-stream" if raw else "application/json"
             self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
+            length = value.length if isinstance(value, Cut) else len(body)
+            self.send_header("Content-Length", str(length))
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
 
-        do_GET = do_PUT = do_POST = _reply
+        do_GET = do_PUT = do_POST = do_HEAD = _reply
 
         def log_message(self, format: str, *args: Any) -> None:
             pass

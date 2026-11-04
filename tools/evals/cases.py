@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 import yaml
@@ -49,6 +49,7 @@ OPTIONAL = (
     "main_flow",
     "path_exception",
     "measures",
+    "local_browser",
 )
 STATUSES = ("active", "pending")
 
@@ -121,6 +122,8 @@ ID_RE = re.compile(r"^EV-(\d{3})-(\d{2})$")
 SPEC_RE = re.compile(r"^\d{3}$")
 FR_RE = re.compile(r"^FR-\d+$")
 STORY_RE = re.compile(r"^US-\d+$")
+# One folder or file name: a version or a browser folder, never a path.
+PLAIN_NAME_RE = re.compile(r"^(?!\.+$)[\w.-]+$")
 
 
 def _kind(value: Any) -> str:
@@ -303,6 +306,34 @@ def _check_secrets(chk: _Checker, value: Any, fixture: Optional[Path]) -> None:
                     f"{base}.file",
                     f"{entry['file']} is not git-ignored in fixture {fixture.name}",
                 )
+
+
+def _check_local_browser(chk: _Checker, value: Any) -> None:
+    if not isinstance(value, dict):
+        chk.add("local_browser", f"must be a map, got {_kind(value)}")
+        return
+    base = "local_browser"
+    for key in value:
+        if key not in ("dir", "playwright", "browsers"):
+            chk.add(f"{base}.{key}", "unknown field")
+    if chk.string(value, "dir", f"{base}.dir"):
+        folder = value["dir"]
+        where = PureWindowsPath(folder)  # reads both kinds of separator
+        if where.anchor or ".." in where.parts:
+            chk.add(f"{base}.dir", f"must be relative to HOME with no .., got {folder}")
+    version = value.get("playwright")
+    if not isinstance(version, str) or not PLAIN_NAME_RE.match(version):
+        chk.add(f"{base}.playwright", f"must be a version string, got {version!r}")
+    browsers = value.get("browsers")
+    if not isinstance(browsers, list):
+        chk.add(f"{base}.browsers", f"must be a list, got {_kind(browsers)}")
+        return
+    for index, name in enumerate(browsers):
+        if not isinstance(name, str) or not PLAIN_NAME_RE.match(name):
+            chk.add(
+                f"{base}.browsers[{index}]",
+                f"must be a plain folder name, got {name!r}",
+            )
 
 
 def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
@@ -591,6 +622,8 @@ def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Prob
         chk.add("timeout_s", "must be a positive number of seconds")
     if "secrets" in data:
         _check_secrets(chk, data["secrets"], fixture_dir)
+    if "local_browser" in data:
+        _check_local_browser(chk, data["local_browser"])
 
     if "graders" in data:
         _check_graders(chk, data["graders"], "graders")

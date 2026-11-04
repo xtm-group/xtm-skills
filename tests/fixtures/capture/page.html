@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page title</title>
+<style>
+body { font-family: sans-serif; margin: 24px; }
+.css::after { content: "css@example.com"; }
+.attr::before { content: attr(data-tel); }
+</style>
+</head>
+<body>
+<h1>Account settings</h1>
+<p>Click <b>here</b>&nbsp;to continue</p>
+<p>Phone: 212&#8211;555&#8211;0155</p>
+<p>Contact: <span class="css"></span></p>
+<p><span class="attr" data-tel="+30 210 555 0199"></span></p>
+<p><img src="missing-avatar.png" alt="alt@example.com" width="300" height="24"></p>
+<p><select><option>Choose</option><option selected>select@example.com</option></select></p>
+<p><input type="text" value="field@example.com"> <input type="text" placeholder="Your name"></p>
+<p><textarea>Call me at 555 123 4567</textarea></p>
+<p><input type="email" value="typed@example.com"> <input type="password" value="hunter2"></p>
+<p><input autocomplete="cc-number" value="4111 1111 1111 1111"> <input name="cvc" placeholder="CVC"></p>
+<canvas width="200" height="40"></canvas>
+<div id="host"></div>
+<script>document.getElementById("host").attachShadow({mode: "open"}).innerHTML = "<p>Shadow: shadow@example.com</p>";</script>
+<table><tr><td>cell.split</td><td>@example.com</td></tr></table>
+<p style="display:none">Display none</p>
+<p style="visibility:hidden">Visibility hidden</p>
+<p aria-hidden="true">Aria hidden</p>
+<p style="position:absolute;left:-9999px">Off screen</p>
+<p style="opacity:0">Transparent</p>
+<div style="position:relative"><p>Under the banner</p><div style="position:absolute;inset:0;background:#000;color:#fff">Banner</div></div>
+<div style="height:2000px"></div>
+<p>Below the fold</p>
+</body>
+</html>

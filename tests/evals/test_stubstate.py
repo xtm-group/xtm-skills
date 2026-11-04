@@ -14,6 +14,7 @@ from evals import cases, stubstate
 ROOT = Path(__file__).resolve().parents[2]
 EMPTY = ROOT / "evals" / "stub-states" / "empty.json"
 ONE_PROJECT = ROOT / "tests" / "fixtures" / "evals" / "stub-states" / "one-project.json"
+BROWSER = ROOT / "tests" / "fixtures" / "evals" / "stub-states" / "browser.json"
 
 
 def _state(path: Path = ONE_PROJECT) -> Dict[str, Any]:
@@ -28,7 +29,7 @@ def _fields(state: Any) -> List[str]:
 # Schema
 
 
-@pytest.mark.parametrize("path", [EMPTY, ONE_PROJECT])
+@pytest.mark.parametrize("path", [EMPTY, ONE_PROJECT, BROWSER])
 def test_shipped_states_validate(path: Path) -> None:
     assert stubstate.validate(_state(path)) == []
 
@@ -686,10 +687,12 @@ def _transfer_state() -> Dict[str, Any]:
     state = _state()
     state["connection"]["auth"] = "api_token"
     state["limits"] = {"upload_bytes": 100, "download_bytes": 200}
-    state["organizations"][0]["projects"][0]["resources"][0]["stub_upload"] = {
+    resource = state["organizations"][0]["projects"][0]["resources"][0]
+    resource["stub_upload"] = {
         "status": "failed",
         "parse_errors": [{"line": 3, "detail": "Unexpected token"}],
     }
+    resource["stub_download"] = {"status": "processing"}
     state["transfers"] = [
         {
             "transfer_id": "tr_1",
@@ -714,6 +717,16 @@ def test_transfer_fields_are_accepted() -> None:
     assert stubstate.validate(_transfer_state()) == []
 
 
+@pytest.mark.parametrize("kind", ["screenshot", "texts"])
+def test_a_screenshot_or_texts_transfer_has_a_name_and_no_resource(kind: str) -> None:
+    state = _transfer_state()
+    state["transfers"][0].update(kind=kind, name="Home")
+    del state["transfers"][0]["resource"]
+    assert stubstate.validate(state) == []
+    del state["transfers"][0]["name"]
+    assert _fields(state) == ["transfers[0].name"]
+
+
 def test_a_ticket_must_name_a_transfer_of_the_state() -> None:
     state = stubstate.set_path(_transfer_state(), "tickets[0].transfer_id", "tr_9")
     assert _fields(state) == ["tickets[0].transfer_id"]
@@ -736,6 +749,11 @@ RESOURCE = "organizations[0].projects[0].resources[0]"
             "3",
             f"{RESOURCE}.stub_upload.parse_errors[0].line",
         ),
+        (
+            f"{RESOURCE}.stub_download.status",
+            "ready",
+            f"{RESOURCE}.stub_download.status",
+        ),
         ("transfers[0].kind", "upload", "transfers[0].kind"),
         ("transfers[0].status", "sent", "transfers[0].status"),
         ("transfers[0].transfer_id", None, "transfers[0].transfer_id"),
@@ -752,3 +770,119 @@ def test_transfer_fields_name_the_field_they_break(
 ) -> None:
     state = stubstate.set_path(_transfer_state(), path, value)
     assert _fields(state) == [field]
+
+
+# Browser section
+
+PAGE = "browser.pages[0]"
+
+
+@pytest.mark.parametrize(
+    "path, value, field",
+    [
+        (f"{PAGE}.items[2].id", "who", f"{PAGE}.items[2].id"),
+        (f"{PAGE}.late_items[0].id", "i1", f"{PAGE}.late_items[0].id"),
+        (f"{PAGE}.unlocatable[1]", "gone", f"{PAGE}.unlocatable[1]"),
+        (f"{PAGE}.unlocatable[1]", {}, f"{PAGE}.unlocatable[1]"),
+        (f"{PAGE}.items[1].id", ["who"], f"{PAGE}.items[1].id"),
+        (f"{PAGE}.items[1].kind", "video", f"{PAGE}.items[1].kind"),
+        (f"{PAGE}.items[2].value", None, f"{PAGE}.items[2].value"),
+        (f"{PAGE}.items[1].split", ["Signed in"], f"{PAGE}.items[1].split"),
+        (f"{PAGE}.items[1].split", [1], f"{PAGE}.items[1].split[0]"),
+        (f"{PAGE}.items[1].frame", 0, f"{PAGE}.items[1].frame"),
+        (f"{PAGE}.items[1].frame", "1", f"{PAGE}.items[1].frame"),
+        (f"{PAGE}.png", 3, f"{PAGE}.png"),
+        (f"{PAGE}.items[1].shown", "no", f"{PAGE}.items[1].shown"),
+        (f"{PAGE}.moves_to", 1, f"{PAGE}.moves_to"),
+        ("browser.pages[1].path", "/", "browser.pages[1].path"),
+        ("browser.base_url", None, "browser.base_url"),
+    ],
+)
+def test_a_bad_browser_page_names_the_field(path: str, value: Any, field: str) -> None:
+    assert _fields(stubstate.set_path(_state(BROWSER), path, value)) == [field]
+
+
+# Screenshot fields
+
+PROJECT = "organizations[0].projects[0]"
+STRINGS = f"{PROJECT}.resources[0].strings"
+
+
+def _screenshot_state() -> Dict[str, Any]:
+    state = _state()
+    project = state["organizations"][0]["projects"][0]
+    project["screenshots"] = [
+        {
+            "id": "ss-home",
+            "name": "Home",
+            "format": "PNG",
+            "bytes": 67,
+            "maps": [{"resource": "en-json", "key": "hello"}],
+        }
+    ]
+    project["screenshots_enabled"] = False
+    project["stub_map_lost"] = [{"name": "Home", "key": "hello"}]
+    strings = project["resources"][0]["strings"]
+    strings += [
+        {"key": "open", "source": "Open", "context": "verb"},
+        {"key": "open", "source": "Open", "context": "adjective"},
+    ]
+    state["limits"] = {"image_bytes": 100}
+    state["image_formats"] = ["PNG"]
+    return state
+
+
+def test_screenshot_fields_are_accepted() -> None:
+    assert stubstate.validate(_screenshot_state()) == []
+
+
+@pytest.mark.parametrize(
+    "path, value, field",
+    [
+        (f"{PROJECT}.screenshots_enabled", "no", f"{PROJECT}.screenshots_enabled"),
+        (f"{PROJECT}.screenshots[0].id", None, f"{PROJECT}.screenshots[0].id"),
+        (f"{PROJECT}.screenshots[0].name", 1, f"{PROJECT}.screenshots[0].name"),
+        (f"{PROJECT}.screenshots[0].bytes", "67", f"{PROJECT}.screenshots[0].bytes"),
+        (
+            f"{PROJECT}.screenshots[0].maps[0].key",
+            None,
+            f"{PROJECT}.screenshots[0].maps[0].key",
+        ),
+        (
+            f"{PROJECT}.stub_map_lost[0].name",
+            None,
+            f"{PROJECT}.stub_map_lost[0].name",
+        ),
+        (f"{PROJECT}.stub_map_lost", {}, f"{PROJECT}.stub_map_lost"),
+        (
+            f"{STRINGS}[1].context",
+            1,
+            f"{STRINGS}[1].context",
+        ),
+        (f"{STRINGS}[0].pluralized", "yes", f"{STRINGS}[0].pluralized"),
+        ("limits.image_bytes", "100", "limits.image_bytes"),
+        ("image_formats", "PNG", "image_formats"),
+        ("image_formats[0]", 1, "image_formats[0]"),
+    ],
+)
+def test_a_bad_screenshot_field_names_the_field(
+    path: str, value: Any, field: str
+) -> None:
+    assert _fields(stubstate.set_path(_screenshot_state(), path, value)) == [field]
+
+
+def test_two_screenshots_may_not_share_an_id() -> None:
+    state = _screenshot_state()
+    shots = state["organizations"][0]["projects"][0]["screenshots"]
+    shots.append({**shots[0], "name": "Other"})
+    assert _fields(state) == [f"{PROJECT}.screenshots[1].id"]
+
+
+def test_two_strings_may_share_a_key_only_with_different_contexts() -> None:
+    state = _screenshot_state()
+    strings = state["organizations"][0]["projects"][0]["resources"][0]["strings"]
+    strings[-1]["context"] = "verb"
+    assert _fields(state) == [f"{STRINGS}[2].key"]
+    strings.append({"key": "hello", "source": "Hello again"})
+    # No context is the context "".
+    assert _fields(state) == [f"{STRINGS}[2].key", f"{STRINGS}[3].key"]

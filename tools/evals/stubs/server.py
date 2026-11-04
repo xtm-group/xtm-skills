@@ -48,6 +48,7 @@ from evals.stubs import (  # noqa: E402
     transfer_http,
     transifex_projects,
     transifex_read,
+    transifex_screenshots,
     transifex_stats,
     transifex_transfers,
 )
@@ -305,6 +306,7 @@ def default_registry() -> Registry:
     transifex_stats.install(registry)
     transifex_projects.install(registry)
     transifex_transfers.install(registry)
+    transifex_screenshots.install(registry)
     transfer_http.install(registry)
     return registry
 

@@ -39,8 +39,8 @@ A read: ask nothing, and write nothing in the repo or Transifex.
    - An `errors` line holding `401, ` or `403, `: the connect skill's step E with the operation, and the operation stops.
    - Any other failure: what was fetched can't be trusted. Run `fetch` again with `--route mcp` and go on from point 3 (a read, so no question).
 3. **MCP path.** Call `download_file` with the arguments, one call per 25 files.
-   - Run each `ready` file's `command` at once, as `cd '<dir>' && <command>`.
-   - Call `get_transfer_status` once with all the transfer ids. Poll it for a `processing` file, and run the file's command once it is ready. A `done` entry carries the file's `bytes` and `sha256` as Transifex sent it, and its `transfer_id`, but no `path`.
+   - Run each `ready` file's `command` at once, exactly as given, as `cd '<dir>' && <command>`. It writes the file only when the whole file arrived with HTTP status 200; otherwise it prints `HTTP <status>` and the error JSON, or nothing when the transfer broke off, and writes no file: that file's command failed.
+   - Call `get_transfer_status` once with all the transfer ids. Poll it while a file is `processing`, which has no command yet; once it comes back `ready`, run the `command` it returns, the same way. A `done` entry carries the file's `bytes` and `sha256` as Transifex sent it, and its `transfer_id`, but no `path`.
    - A file in `rejected` is left out and named with its `message` and `next_step`.
    - Run `sync_files.py check --fetch <folder>` with `{"files": [{"path", "bytes", "sha256"}]}`, one entry per `done` entry: its `bytes` and `sha256`, and the `path` of the `download_file` entry with the same `transfer_id`. `diff` and `apply` read only the files `check` confirmed: one whose transfer isn't `done` is left out as `not-fetched` and never written. A file that fails the check, or whose command failed, is fetched once more with one new `download_file` call for all such files; failing again, it is left out and named.
 4. Never open, print or read a fetched file: only `sync_files.py` reads them. Never show a ticket's `ticket_url` or `command` in a message, log it, write it to a file, pass it to a script or keep it after the command ran, for a download or an upload.
@@ -54,5 +54,5 @@ Rule 2 applies to every string, translation, note and file name. Preview lines q
 Each line below is fixed text: copy it exactly, filling in only the \<placeholders>, never reworded or replaced by a heading.
 
 - Fetch line, \<n> being the files fetched (on the MCP path, those `check` confirmed), never a file cut off, rejected or failed: "I fetched \<n> files from Transifex into a temporary folder outside the repo to compare. Nothing in the repo has changed." For one file: "I fetched 1 file from Transifex into a temporary folder outside the repo to compare. Nothing in the repo has changed."
-- MCP send line: "After your yes, each file is sent with `curl --fail-with-body -sS -T <path> <ticket address>`." Fill in `<path>` with each file's path; keep `<ticket address>` as written: no ticket exists before the yes.
+- MCP send line: "After your yes, each file is sent with `curl -g -sS -T <path> -w '\nHTTP %{http_code}\n' '<ticket address>'`, run exactly as the upload tool gives it." Fill in `<path>` with each file's path; keep `<ticket address>` as written: no ticket exists before the yes.
 - Size limit: "\<file> is over the transfer limit, so I can't transfer it."

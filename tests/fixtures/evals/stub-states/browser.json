@@ -1,0 +1,44 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": true,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "user": {
+    "username": "eval-user"
+  },
+  "organizations": [],
+  "browser": {
+    "base_url": "http://localhost:5173",
+    "reachable": true,
+    "pages": [
+      {
+        "path": "/",
+        "status": 200,
+        "title": "Home & away",
+        "lang": "en",
+        "png": null,
+        "items": [
+          "Welcome\n  back",
+          {"id": "who", "kind": "text", "text": "Signed in as ana@example.com"},
+          {"id": "email", "kind": "field", "label": "Email", "value": "ana@example.com", "placeholder": "you@example.com"},
+          {"id": "name", "kind": "field", "label": "Name", "value": "<Ana>", "placeholder": "Your name"},
+          {"id": "card", "kind": "text", "text": "Card 4242 4242 4242 4242"},
+          {"id": "card-field", "kind": "field", "label": "Card", "value": "4242", "placeholder": "Card number"}
+        ],
+        "unlocatable": ["card", "card-field"],
+        "late_items": [
+          {"id": "toast", "kind": "text", "text": "Saved for ana@example.com"}
+        ]
+      },
+      {
+        "path": "/broken",
+        "status": 500,
+        "title": "Error",
+        "lang": "en",
+        "items": []
+      }
+    ]
+  }
+}

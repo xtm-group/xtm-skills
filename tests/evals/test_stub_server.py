@@ -63,6 +63,9 @@ STUB_ONLY_TOOLS = [
     "upload_translation",
     "get_transfer_status",
     "download_file",
+    "upload_screenshot",
+    "get_screenshots",
+    "match_strings",
 ]
 
 # A launcher that registers a write tool before it starts the server.
