@@ -53,7 +53,10 @@ jobs:
     name: evals
     # Fork PRs get no secrets, so the sessions cannot start there.
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    # pinned: on ubuntu-26.04, which ubuntu-latest moves to, Claude Code's
+    # seccomp step can't open its nested user namespace, so every sandboxed
+    # command fails and the evals fail at random by runner image
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       BASE_REF: ${{ github.base_ref }}
@@ -76,8 +79,9 @@ jobs:
           # Ubuntu 24.04 keeps unprivileged user namespaces from setting up their
           # own network, so every sandboxed command fails on loopback
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # fail here, not in every eval, when the sandbox still can't start
-          bwrap --unshare-all --dev-bind / / true
+          # fail here, not in every eval, when the sandbox still can't start:
+          # Claude Code's seccomp step opens a user namespace inside bwrap's
+          bwrap --unshare-all --dev-bind / / unshare --user true
       - name: Run the evals of the affected specs
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
