@@ -35,7 +35,7 @@ Fixed text: copy each line exactly, filling in only the \<placeholders>, one lin
 - `fetched-unparseable`: "Transifex's copy of it doesn't parse, so I can't compare it" (a source pull says pull-source.md's Transifex copy line instead);
 - `unlisted-content`: "it holds values that aren't strings, such as numbers or booleans, that Transifex's copy lacks, and the pull would remove them";
 - `shared-file`: "`.tx/config` maps \<langs> to this one file, so one language would overwrite another", \<langs> being its `languages`;
-- `ambiguous-language`: "\<other> also maps to \<lang>, and the `tx` CLI would push either one", \<other> being the other paths of its `files`;
+- `ambiguous-language`: "the `tx` CLI's push of \<lang> would also send \<other>", \<other> being the other paths of its `files`;
 - `not-checked`: "it wasn't checked (\<reason>)", \<reason> being its `check_reason`;
 - `yaml-unsupported`: "it is valid, but this version can't compare it";
 - `not-in-project`: "\<lang> isn't a language of this project";
