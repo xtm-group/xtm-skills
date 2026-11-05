@@ -1,6 +1,6 @@
 # Strings not localized
 
-How to find the user-facing strings an app shows without localizing them, judge them, and say what happens next. Searching only reads files.
+How to find, judge and route the user-facing strings an app shows without localizing them. Search only reads.
 
 ## Files
 
@@ -20,7 +20,7 @@ Search each app's folder by extension:
 
 ## Read bounds
 
-Always run each pattern first, as a count per file. Then read only the matched lines, with up to 3 lines around each; a file under 300 lines may be read whole, only to add context to matched lines, never instead of the patterns. Never load a whole repo or a large file.
+Before opening any code file, run each pattern as written (never merged or shortened), as a count per file. Open or read whole no code file until its counts are in; open only files with a match and read only matched lines, with up to 3 lines around each. A file under 300 lines may then be read whole, only to add context. Never load a whole repo or a large file.
 
 ## Search patterns
 
@@ -33,7 +33,7 @@ Regular expressions for the host's search tool. A match is a candidate only with
 ### Markup: JSX, TSX, Vue, Angular, Django and HTML
 
 - **Text** (kind `text`), in `.js`, `.jsx`, `.tsx`, `.vue`, `.html`, `.htm`: `(^|[^=])>[^<>]*[A-Za-z][^<>]*(<|$)`
-- **Tag at the line end**, in the same files: `(^|[^=])>\s*$`. The 3 lines read around it show text on the next line, a candidate of kind `text`; S2 judges it.
+- **Tag at the line end**, in the same files: `(^|[^=])>\s*$`. The 3 lines around it show text on the next line, a candidate of kind `text`.
 - In `.js` files these two patterns also catch comparisons such as `a > b`; S2 leaves them out.
 - **Attribute** (kind `attribute`) `title`, `alt`, `placeholder`, `aria-label` or `label`, with a literal value: ``(^|\s)(title|alt|placeholder|aria-label|label)=("[^"]*[A-Za-z]|'[^']*[A-Za-z]|\{\s*["'`][^"'`]*[A-Za-z])``
 - Bound attributes (`:title`, `[title]`) are expressions; the pattern leaves them out.
@@ -57,7 +57,7 @@ Regular expressions for the host's search tool. A match is a candidate only with
 
 ## Classification guide
 
-The lines around a candidate decide, and its place can outweigh its look (`OK` as a button label is `user`).
+The lines around a candidate decide; its place can outweigh its look (`OK` as a button label is `user`).
 
 - **Not a candidate:** text with no letter once the variables are taken out.
 - **`user`:** text the app's end user sees: labels, headings, button text, messages, titles, alt text, placeholders, choices shown in forms, page titles.
@@ -105,12 +105,12 @@ S4's line: "<m> moved to the findings, <d> dropped."
 
 ## Wrapping
 
-Say each quoted line word for word, filling in only its `<…>`. The edit loop's other lines are `report.md`'s.
+Say each quoted line word for word, filling in only its `<…>`. The loop's other lines are in `report.md`.
 
 - **Preview header:** "Batch <n> of <N>: <s> strings in <f> files." The preview ends with "Apply these <N> changes? yes / no", `<N>` being the strings this batch wraps.
 - **Keys,** at most 20, each new or reused key with its text: `<key> = "<text>"`, a reused one followed by `(reuses existing key)`.
-- **No key convention:** "No key naming convention found in <source file> (fewer than 80% of its keys share one style), so new keys use the default style: `<file>.<words>`, in camelCase."
-- **Not wrapped,** one line per item: "<file>:<line> not wrapped: <reason>. It stays in the report." The reason is a few words: why the reference can't wrap it, or the failed rule and its place as the check returns them.
+- **No key convention:** "No key naming convention found in <source file> (fewer than 5 keys, or fewer than 80% sharing one style), so new keys use the default style: `<file>.<words>`, in camelCase."
+- **Not wrapped,** one line per item: "<file>:<line> not wrapped: <reason>. It stays in the report." The reason is a few words: why it can't be wrapped, or the failed rule and its place as the check returns them.
 - **Source-file question:** "There is no source locale file for <framework> yet. Create `<path>` (<format>)? The app has to load it; I don't change the framework setup. 1. yes 2. use another path 3. no" On a no: "Then I can't wrap these strings: <framework> needs a source locale file. I changed nothing."
 - **Applied:** "Applied: <s> strings wrapped in <f> files, <k> keys added to <target files>. Strings left in the changed files: <n>. Locale file check of <target files>: <e> errors." When every message of the batch is inline, its last sentence is "No source locale file to check: the messages are inline."
 - **Declined:** "No file was changed; the <s> strings of this batch stay in the report."
