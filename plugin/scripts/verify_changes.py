@@ -9,9 +9,11 @@ the edit, and after an undo. The diff is applied in memory with each file's own
 line ending, byte-order mark and final newline, so none of them can change.
 
 As a command, `verify_changes.py check` or `verify_changes.py verify --digest D`
-reads a JSON request on stdin (`diff`, `files`, `locale_files`, `entries`).
-Paths are repo-relative, from the current folder. Neither command writes a file
-or keeps state, and no failure holds a line's text.
+reads a JSON request on stdin (`diff`, `files`, `locale_files`, `entries`,
+`items`). Each item, `{file, line, end_line}`, names old lines the diff may
+rewrite: they are exempt from the `lines` rule. Paths are repo-relative, from
+the current folder. Neither command writes a file or keeps state, and no
+failure holds a line's text.
 Standard library only; no network access.
 """
 
@@ -51,6 +53,7 @@ RULES = (
     "entries",
     "no-new-text",
     "placeholders",
+    "items",
 )
 APPLIED = "applied"
 FIX = "fix"
@@ -87,8 +90,9 @@ _STRUCTURE = {
     android_parser.FORMAT: "<>/=",
     xliff_parser.FORMAT: "<>/=",
 }
-_REQUEST_FIELDS = ("diff", "files", "locale_files", "entries")
+_REQUEST_FIELDS = ("diff", "files", "locale_files", "entries", "items")
 _LOCALE_FIELDS = ("path", "format", "syntax")
+_ITEM_FIELDS = ("file", "line", "end_line")
 
 _ESCAPE = re.compile(r"\\(?:u[0-9A-Fa-f]{4}|.)|&(?:#\d+|#[xX][0-9A-Fa-f]+|\w+);", re.S)
 _NOT_WORD = re.compile(r"[\s{}'\"`‘’“”«»„]")
@@ -121,6 +125,8 @@ _GIT_HEADERS = ("diff --git ", "index ")
 
 Failure = Dict[str, Any]
 Result = Dict[str, Any]
+# a file and the first and last of its old lines, 1-based
+Item = Tuple[str, int, int]
 
 
 class BadRequest(ValueError):
@@ -143,6 +149,7 @@ class Request:
     files: Optional[List[str]]
     locale_files: Dict[str, LocaleFile]
     entries: str
+    items: List[Item] = field(default_factory=list)
 
 
 @dataclass
@@ -242,7 +249,8 @@ def parse_request(raw: Any) -> Request:
     entries = raw.get("entries", KEEP)
     if entries not in (FIX, KEEP):
         raise BadRequest("entries")
-    return Request(diff, files, _locale_files(raw.get("locale_files", [])), entries)
+    listed = _locale_files(raw.get("locale_files", []))
+    return Request(diff, files, listed, entries, _items(raw.get("items", [])))
 
 
 def _locale_files(raw: Any) -> Dict[str, LocaleFile]:
@@ -262,6 +270,28 @@ def _locale_files(raw: Any) -> Dict[str, LocaleFile]:
             raise BadRequest("locale_files")
         listed[_clean_path(path)] = LocaleFile(str(fmt), str(syntax))
     return listed
+
+
+def _line_number(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _items(raw: Any) -> List[Item]:
+    if not isinstance(raw, list):
+        raise BadRequest("items")
+    items: List[Item] = []
+    for item in raw:
+        if not isinstance(item, dict) or set(item) - set(_ITEM_FIELDS):
+            raise BadRequest("items")
+        path = item.get("file")
+        line: Any = item.get("line")
+        end_line: Any = item.get("end_line", line)
+        if not isinstance(path, str) or not _encodable(path):
+            raise BadRequest("items")
+        if not _line_number(line) or not _line_number(end_line) or end_line < line:
+            raise BadRequest("items")
+        items.append((_clean_path(path), line, end_line))
+    return items
 
 
 # -- the diff ------------------------------------------------------------------
@@ -454,12 +484,16 @@ def digest(request: Request, before: Sequence[Tuple[str, Optional[bytes]]]) -> s
     """The first hex characters of the SHA-256 of the request and each file before it.
 
     The diff comes first, then the options that pick the rules, so a digest from
-    a check with other rules doesn't verify.
+    a check with other rules doesn't verify. Items join the options only when
+    there are some, so a request without them keeps its digest.
     """
     listed = sorted((p, f.format, f.syntax) for p, f in request.locale_files.items())
     files = None if request.files is None else sorted(request.files)
+    options: List[Any] = [files, listed, request.entries]
+    if request.items:
+        options.append(sorted(request.items))
     hasher = hashlib.sha256(request.diff.encode("utf-8"))
-    hasher.update(json.dumps([files, listed, request.entries]).encode("utf-8"))
+    hasher.update(json.dumps(options).encode("utf-8"))
     for path, data in before:
         state = "-" if data is None else hashlib.sha256(data).hexdigest()
         hasher.update(f"\0{path}\0{state}".encode("utf-8"))
@@ -530,10 +564,14 @@ def _keeps_tokens(old: str, new: str) -> bool:
     return all(part in remaining for part in _CODE_TOKEN.findall(old))
 
 
-def _line_failures(file_diff: FileDiff) -> List[Failure]:
+def _line_failures(file_diff: FileDiff, items: List[Item]) -> List[Failure]:
+    """A replaced line keeps its tokens, and none is removed, outside the items."""
+    spans = [(first, last) for path, first, last in items if path == file_diff.path]
     found: List[Failure] = []
     for hunk in file_diff.hunks:
         for number, old, new in _replacements(hunk):
+            if any(first <= number <= last for first, last in spans):
+                continue
             if new is None:
                 detail = "a line is removed with no replacement"
             elif not _keeps_tokens(old, new):
@@ -883,7 +921,7 @@ def _check_file(
         return data, [_failure("stale", path, stale_line, detail)]
     after = replace(before, lines=lines)
     if listed is None:
-        return data, _line_failures(file_diff)
+        return data, _line_failures(file_diff, request.items)
     return data, _locale_failures(file_diff, listed, request.entries, before, after)
 
 

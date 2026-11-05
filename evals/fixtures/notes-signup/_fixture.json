@@ -1,0 +1,65 @@
+{
+  "base": "notes-unlocalized",
+  "note": [
+    "Built on notes-unlocalized: adds a React sign-up form with JSX text and attributes.",
+    "Traps: src/components/SignupForm.jsx lines 4 (text), 5 (placeholder), 6 (alt), 7 (title and text), plus the base's five strings (src/app.js:1, 2, 3; src/notes.js:3, 9); none to confirm.",
+    "No i18n framework: package.json has react and react-dom only; no locale file (as the base)."
+  ],
+  "facts": [
+    {
+      "id": "signup-heading",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 4,
+      "text": "Create your account"
+    },
+    {
+      "id": "signup-placeholder",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 5,
+      "text": "Email address"
+    },
+    {
+      "id": "signup-alt",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 6,
+      "text": "Company logo"
+    },
+    {
+      "id": "signup-title",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 7,
+      "text": "Send the form"
+    },
+    {
+      "id": "signup-button",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 7,
+      "text": "Sign up"
+    },
+    {
+      "id": "no-i18n-framework",
+      "kind": "dependencies",
+      "file": "package.json",
+      "has": [
+        "react",
+        "react-dom"
+      ],
+      "lacks": [
+        "i18next",
+        "react-i18next",
+        "react-intl",
+        "@formatjs/intl",
+        "vue-i18n",
+        "@angular/localize",
+        "@transifex/native",
+        "@transifex/react",
+        "@transifex/dom"
+      ]
+    }
+  ]
+}
