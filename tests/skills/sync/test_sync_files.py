@@ -726,6 +726,50 @@ def test_a_language_two_local_files_map_to_is_left_out_of_a_push(
     assert language["path"] == "src/locales/fr_FR.json"
 
 
+@pytest.mark.parametrize("route", ["cli", "mcp"])
+def test_a_language_another_file_has_as_its_local_code_is_left_out_of_a_push(
+    repo: Callable[..., Path], fetch: Callable[..., Result], route: str
+) -> None:
+    # `tx push -t -l fr` also sends `fr.json`, whose local code is `fr`, to
+    # `fr_CA`, adding `fr_CA` to the project when it lacks it
+    files = {**FILES, "src/locales/fr_FR.json": "{}"}
+    root = repo(CONFIG + "lang_map = fr: fr_FR, fr_CA: fr\n", files)
+    request = _request(stats=[_row("fr")])
+    result = _ok(
+        fetch(
+            root,
+            "--languages",
+            "fr",
+            op="push_translations",
+            route=route,
+            request=request,
+        )
+    )
+    assert _resource((0, result))["languages"] == []
+    assert result["left_out"] == [
+        {
+            "path": "src/locales/fr_FR.json",
+            "language": "fr",
+            "reason": "ambiguous-language",
+            "files": ["src/locales/fr.json", "src/locales/fr_FR.json"],
+        }
+    ]
+    # without the other file, the mapped one is pushed
+    (root / "src/locales/fr.json").unlink()
+    result = _ok(
+        fetch(
+            root,
+            "--languages",
+            "fr",
+            op="push_translations",
+            route=route,
+            request=request,
+        )
+    )
+    (language,) = _resource((0, result))["languages"]
+    assert language["path"] == "src/locales/fr_FR.json"
+
+
 @pytest.mark.parametrize("op", TRANSLATION_OPS)
 @pytest.mark.parametrize(
     ("config", "args", "paths"),

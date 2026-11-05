@@ -46,8 +46,8 @@ With `--op push_translations` the request also holds `languages`, the
 project's target languages (as is or wrapped as `stats`), and `parse` may hold `plural_missing`. Per resource
 it takes the translation files of the languages named, else of those on disk,
 and leaves out a resource Transifex lacks, a language the project lacks, a named
-language with no local file, a language two local files map to (the CLI
-would send either; with both files), a file that doesn't parse, one the check
+language with no local file, a language `tx push -t -l` would send two local files for (one mapped to
+it, the other mapped to it or having it as its local code; with both files), a file that doesn't parse, one the check
 didn't check (with its reason), one whose plurals miss
 a form (with its key count, and sample keys for the first 5 such files), and the
 types no parser here reads. It fetches the source and translation files into
@@ -780,7 +780,9 @@ def fetch(
         if not pull and over(source_path):
             leave(source, "over-limit")
             continue
-        # per Transifex code, the local files on disk the CLI maps to it
+        # per code, the local files on disk `tx push -t -l <code>` sends: those
+        # whose Transifex code is <code>, and those whose local code is, which
+        # go to their own Transifex code (and add it to the project if missing)
         sharing: Dict[str, List[str]] = {}
         if push:
             paths, found = _languages(parsed, section, item, targets, names, root)
@@ -788,7 +790,8 @@ def fetch(
             remote_of = {local: remote for remote, local in item["lang_map"].items()}
             for local, path in item["translations"].items():
                 if path != source:
-                    sharing.setdefault(remote_of.get(local, local), []).append(path)
+                    for code in dict.fromkeys([remote_of.get(local, local), local]):
+                        sharing.setdefault(code, []).append(path)
         if translations:
             # the languages each file is mapped to, as one file on any disk:
             # `tx pull` would write one over the other, and the hub refuses
