@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from unittest.mock import ANY
 
 import json_parser
+import locale_check
 import pytest
 import sync_files
 from evals.fakes import tx_main, txengine
@@ -468,6 +469,12 @@ def test_files_the_check_didnt_check_but_doesnt_name_stop_the_fetch(
     request = _request(stats=[_row("fr")], parse=parse, languages=["fr", "de"])
     result = fetch(repo(files=_local("de")), op="push_translations", request=request)
     assert result == (1, {"error": "parse check incomplete", "count": 6, "named": 1})
+
+
+def test_the_check_and_fetch_read_the_same_types() -> None:
+    # fetch takes a file the check skipped for its format as one of a type it
+    # doesn't read either: a type only one of them reads would go unchecked
+    assert set(locale_check.CHECKED_FORMATS) == set(sync_files.CHECKED_TYPES)
 
 
 @pytest.mark.parametrize("op", ["push_source", "push_translations", "pull_source"])
