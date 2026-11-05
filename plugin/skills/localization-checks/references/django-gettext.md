@@ -2,6 +2,8 @@
 
 For Django apps that use Django's translation framework. The forms come from the Django translation documentation.
 
+Step 3's `--framework` value: `django-gettext`.
+
 ## Already translated
 
 Text in these forms is not a candidate:
@@ -43,7 +45,7 @@ msgstr ""
 
 `msgctxt` only for a context; `#, python-format` only when the message has `%(name)s`; a `#:` reference line only when most entries carry one (follow them). `msgstr ""`, or the msgid when most entries repeat it. Escape the text for PO (`"`, `\`, newlines as `\n`).
 
-New source file, the PO skeleton: `locale/<source language>/LC_MESSAGES/django.po` next to `manage.py`, format `PO`:
+New source file, the PO skeleton: `locale/<source language>/LC_MESSAGES/django.po` next to `manage.py`, `locale_files` format `PO` (leave `syntax` out; the script reads it from each entry's flags):
 
 ```
 msgid ""

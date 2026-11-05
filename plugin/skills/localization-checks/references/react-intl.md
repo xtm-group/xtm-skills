@@ -2,6 +2,8 @@
 
 For apps that use react-intl. The forms come from the FormatJS react-intl documentation.
 
+Step 3's `--framework` value: `react-intl`.
+
 ## Already translated
 
 Text in these forms is not a candidate:
@@ -27,13 +29,13 @@ Calls come from the FormatJS documentation, React Intl, Components and API.
 - JSX text: `<FormattedMessage id="key" />`.
 - An attribute or code in a function component: `intl.formatMessage({ id: "key" })`, with `const intl = useIntl();`.
 - Inline `defaultMessage` (`defaultMessage="text"`, or `defaultMessage: "text"` in a descriptor) only when most of the repo's calls carry one. The message then also goes to the source locale file when the app has one.
-- When the file already imports from `react-intl`, add the new names to that import line; otherwise add one import line after the file's last import. The `useIntl()` binding goes once, as the first line of the enclosing component's (or custom hook's) body, never in a nested function (event handler, `useMemo` callback, `.map` callback); code in a nested function uses that `intl`.
+- When the file already imports from `react-intl`, add the new names to that import line; otherwise add one import line after the file's last import. The `useIntl()` binding goes once, as the first line of the enclosing component's (or custom hook's) body, never in a nested function (event handler, `useMemo` callback, `.map` callback); code in a nested function uses that `intl`. A hook's dependency list (`useMemo`, `useCallback`, `useEffect`) whose callback now uses `intl` gains it: `[tasks]` becomes `[tasks, intl]`.
 
 ## Messages and entries
 
 Messages live in the source locale file (`role` `source`), usually flat JSON `"key": "text"`; or inline in `defaultMessage` when the repo does that and has no file. Follow the file: a new entry in sorted position when its keys are sorted, else last (add the comma to the line before); escape the text for JSON (`"`, `\`, newlines); keep the indentation and final newline.
 
-New source file: `src/locales/<source language>.json`, format `KEYVALUEJSON`, flat; body `{}` with two-space indentation. With inline `defaultMessage` in use and no file, no file is needed: don't ask. The app has to load a new file.
+New source file: `src/locales/<source language>.json`, `locale_files` format `KEYVALUEJSON`, `syntax` `icu`, flat; body `{}` with two-space indentation. With inline `defaultMessage` in use and no file, no file is needed: don't ask. The app has to load a new file.
 
 ## Placeholders
 

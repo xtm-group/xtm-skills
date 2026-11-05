@@ -2,6 +2,8 @@
 
 For apps that use Angular's built-in i18n (`@angular/localize`). The forms come from the Angular internationalization guide.
 
+Step 3's `--framework` value: `angular-i18n`.
+
 ## Already translated
 
 Text in these forms is not a candidate:
@@ -34,7 +36,7 @@ Messages live in the source locale file (`role` `source`), written directly in t
 - XLIFF 2.0: `<unit id="key"><segment><source>text</source></segment></unit>`.
 - Escape the text for XML (`&` as `&amp;`, `<` as `&lt;`). Keep the indentation and final newline.
 
-New source file: `src/locale/messages.xlf`, format `XLIFF` 1.2, with `<?xml version="1.0" encoding="UTF-8" ?>`, an `<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">` root, `<file source-language="<source language>" datatype="plaintext" original="ng2.template">` and an empty `<body>`.
+New source file: `src/locale/messages.xlf`, `locale_files` format `XLIFF` (version 1.2) and `syntax` `icu`, with `<?xml version="1.0" encoding="UTF-8" ?>`, an `<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">` root, `<file source-language="<source language>" datatype="plaintext" original="ng2.template">` and an empty `<body>`.
 
 ## Placeholders
 
@@ -57,7 +59,7 @@ One search: `@angular/localize/init` imported in the app's code, or listed in `p
 
 ## Not wrapped
 
-Template text whose interpolations can't be mapped to placeholders; an Angular source file that isn't XLIFF (JSON, ARB or XMB); unclear which source file holds the messages.
+Template text whose interpolations can't be mapped to placeholders; an app whose extracted source isn't XLIFF (the `extract-i18n` `format` in `angular.json` is `json`, `arb` or `xmb`, or the source is a `messages.json`, `.arb` or `.xmb` file): its items stay "Not wrapped" with that reason, the source-file question isn't asked and no `messages.xlf` is created beside it; unclear which source file holds the messages.
 
 ## Preview lines
 
