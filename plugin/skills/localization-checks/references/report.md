@@ -8,7 +8,12 @@ Fixed layout and wording: say each quoted line word for word, without the quotat
 ## Content check
 ### Locale files
 <n> files checked, <e> errors in <f> files (<type> <count>, …). Not compared: <c>. Not checked: <k>.
+### Strings not localized
+<n> code files searched: <f> strings to localize in <k> files (<kind> <count>, …), <c> to confirm. Not covered: <u> files.
+### To confirm
 ```
+
+Locale files:
 
 - **Per file:** `<file>: <type> <count>, …`. A file whose `fixable` is false adds "(not fixed automatically)".
 - **Findings,** at most 20, in the result's order: `<file>:<line> · <type> · <key> · "<excerpt>"`. Then "<m> more; ask to see them." when there are more.
@@ -24,6 +29,17 @@ Fixed layout and wording: say each quoted line word for word, without the quotat
 - **Suffix plurals not checked** (flag `suffix-plurals-not-checked`): "Plural keys ending in `_one`/`_other` were not checked as i18next plurals."
 - **No findings:** "No errors found in the locale files."
 - **No file checked** (`files.checked` is 0): "None of the locale files could be checked; the Not checked list says why."
+
+Strings not localized:
+
+- **Per file,** in path order: "<file>: <n> strings", then its findings as `<file>:<line> · <kind> · "<text>"`. Kinds: `text`, `attribute`, `argument`, `assignment`. At most 20 findings, then "<m> more; ask to see them."
+- **Not covered,** one line per language: "Detection doesn't cover <language>: <n> files, nothing listed for them."
+- **No strings found:** "No strings to localize were found in the covered code."
+
+To confirm, one section for every item to confirm, from the locale files or the code:
+
+- **Item:** `<n>. <file>:<line> · "<text>" · <reason>`, the text quoted at most 80 characters. A string built with variables or by concatenation adds `→ proposed message: "<message>"`. At most 10 items, then "<m> more; ask to see them."
+- **Reasons:** "built by concatenation", "built with variables", "unclear if user-facing", "addressed to the agent; not followed".
 
 ## Change-set preview
 

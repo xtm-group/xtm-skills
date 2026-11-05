@@ -78,13 +78,17 @@ def request(
     files: Optional[List[str]] = None,
     locale_files: Optional[List[Dict[str, str]]] = None,
     entries: str = "fix",
+    items: Optional[List[Dict[str, Any]]] = None,
 ) -> Result:
-    return {
+    raw: Result = {
         "diff": diff,
         "files": files,
         "locale_files": LOCALE if locale_files is None else locale_files,
         "entries": entries,
     }
+    if items is not None:
+        raw["items"] = items
+    return raw
 
 
 def run_check(repo: Path, diff: str, **options: Any) -> Result:
@@ -346,6 +350,67 @@ def test_lines_allows_a_name_an_argument_a_comma_and_added_lines(
     assert run_check(repo, argument)["ok"] is True
     added, _ = change(repo, APP, "\n\n", '\nimport "./i18n.js";\n\n')
     assert run_check(repo, added)["ok"] is True
+
+
+def test_an_items_lines_are_exempt_from_lines_and_other_lines_are_not(
+    repo: Path,
+) -> None:
+    text = (repo / APP).read_text("utf-8")
+    edited = text.replace("{ render }", "{ mount }").replace(
+        '"shop");', 't("shop.name"));'
+    )
+    diff = diff_of(APP, text, edited)
+    assert failed(run_check(repo, diff)) == [("lines", APP, 1), ("lines", APP, 3)]
+    item = [{"file": APP, "line": 3}]
+    result = run_check(repo, diff, items=item)
+    assert failed(result) == [("lines", APP, 1)]
+    assert [list(f) for f in result["failures"]] == [["rule", "file", "line", "detail"]]
+    # an item of another file or line exempts nothing here
+    other = [{"file": DE, "line": 3}, {"file": APP, "line": 2}]
+    assert len(failed(run_check(repo, diff, items=other))) == 2
+    wrapped, _ = change(repo, APP, '"shop");', 't("shop.name"));')
+    passed = run_check(repo, wrapped, items=[{"file": f"./{APP}", "line": 3}])
+    assert passed["ok"] is True
+    assert list(passed) == ["ok", "digest", "counts", "per_file", "per_file_more"]
+
+
+def test_an_items_range_may_replace_three_lines_with_one(repo: Path) -> None:
+    page = "src/Page.jsx"
+    write(
+        repo / page,
+        "export const Page = () => (\n  <p>\n    No orders yet.\n  </p>\n);\n",
+    )
+    diff, _ = change(
+        repo,
+        page,
+        "  <p>\n    No orders yet.\n  </p>\n",
+        '  <p>{t("page.noOrders")}</p>\n',
+    )
+    # line 2 only gains text; lines 3 and 4 are removed with no replacement
+    assert failed(run_check(repo, diff)) == [("lines", page, 3), ("lines", page, 4)]
+    item = {"file": page, "line": 2, "end_line": 4}
+    assert run_check(repo, diff, items=[item])["ok"] is True
+    short = {"file": page, "line": 2, "end_line": 3}
+    assert failed(run_check(repo, diff, items=[short])) == [("lines", page, 4)]
+
+
+def test_items_join_the_digest_and_a_request_without_them_keeps_its_digest(
+    repo: Path,
+) -> None:
+    # the digest a request without items has always had for this diff and repo
+    assert run_check(repo, FIX)["digest"] == "444ee46dabaa67b0"
+    assert run_check(repo, FIX, items=[])["digest"] == "444ee46dabaa67b0"
+    item = {"file": APP, "line": 3}
+    digest = run_check(repo, FIX, items=[item])["digest"]
+    assert digest != "444ee46dabaa67b0"
+    ranged = run_check(repo, FIX, items=[{**item, "end_line": 4}])["digest"]
+    assert ranged not in (digest, "444ee46dabaa67b0")
+    for path in (DE, EN):
+        data = (repo / path).read_bytes()
+        data = data.replace(b"{nmae}", b"{name}").replace(b"othr", b"other")
+        (repo / path).write_bytes(data)
+    assert run_verify(repo, FIX, digest, items=[item]) == {"ok": True}
+    assert rules(run_verify(repo, FIX, digest)) == ["applied"]
 
 
 def test_a_locale_file_that_does_not_parse_after_fails_parses(repo: Path) -> None:
@@ -730,7 +795,18 @@ def test_verify_reverses_a_hunk_after_one_that_added_a_line(repo: Path) -> None:
             "locale_files",
         ),
         ({"diff": "+a\ud800"}, "diff"),
-        ({"diff": "x", "items": []}, "items"),
+        ({"diff": "x", "texts": []}, "texts"),
+        ({"diff": "x", "items": {"file": APP, "line": 3}}, "items"),
+        ({"diff": "x", "items": [APP]}, "items"),
+        ({"diff": "x", "items": [{"line": 3}]}, "items"),
+        ({"diff": "x", "items": [{"file": 3, "line": 3}]}, "items"),
+        ({"diff": "x", "items": [{"file": APP}]}, "items"),
+        ({"diff": "x", "items": [{"file": APP, "line": 0}]}, "items"),
+        ({"diff": "x", "items": [{"file": APP, "line": "3"}]}, "items"),
+        ({"diff": "x", "items": [{"file": APP, "line": True}]}, "items"),
+        ({"diff": "x", "items": [{"file": APP, "line": 3, "text": "a"}]}, "items"),
+        ({"diff": "x", "items": [{"file": APP, "line": 3, "end_line": 2}]}, "items"),
+        ({"diff": "x", "items": [{"file": APP, "line": 3, "end_line": 4.0}]}, "items"),
     ],
 )
 def test_a_bad_request_names_its_field(raw: Any, field: str) -> None:
@@ -742,6 +818,9 @@ def test_a_bad_request_names_its_field(raw: Any, field: str) -> None:
 def test_the_request_defaults() -> None:
     parsed = parse_request({"diff": "x"})
     assert (parsed.files, parsed.locale_files, parsed.entries) == (None, {}, "keep")
+    assert parsed.items == []
+    item = {"file": f"./{APP}", "line": 3}
+    assert parse_request({"diff": "x", "items": [item]}).items == [(APP, 3, 3)]
 
 
 # the command
@@ -772,6 +851,10 @@ def test_a_bad_request_is_an_error_naming_the_field(repo: Path) -> None:
     proc = run(repo, ["check"], {"diff": FIX, "entries": "all"})
     assert proc.returncode == 1
     assert json.loads(proc.stdout) == {"error": "bad input", "field": "entries"}
+    backwards = [{"file": APP, "line": 3, "end_line": 2}]
+    proc = run(repo, ["check"], request(FIX, items=backwards))
+    assert proc.returncode == 1
+    assert json.loads(proc.stdout) == {"error": "bad input", "field": "items"}
 
 
 def test_the_request_is_read_as_utf8_whatever_the_console_encoding(
