@@ -112,7 +112,7 @@ Say each quoted line word for word, filling in only its `<…>`. The loop's othe
 - **No key convention:** "No key naming convention found in <source file> (fewer than 5 keys, or fewer than 80% sharing one style), so new keys use the default style: `<file>.<words>`, in camelCase."
 - **Not wrapped,** one line per item: "<file>:<line> not wrapped: <reason>. It stays in the report." The reason is a few words: why it can't be wrapped, or the failed rule and its place as the check returns them.
 - **Source-file question:** "There is no source locale file for <framework> yet. Create `<path>` (<format>)? The app has to load it; I don't change the framework setup. 1. yes 2. use another path 3. no" On a no: "Then I can't wrap these strings: <framework> needs a source locale file. I changed nothing."
-- **Applied:** "Applied: <s> strings wrapped in <f> files, <k> keys added to <target files>. Strings left in the changed files: <n>. Locale file check of <target files>: <e> errors." When every message of the batch is inline, its last sentence is "No source locale file to check: the messages are inline."
+- **Applied:** "Applied: <s> strings wrapped in <f> files, <k> keys added to <target files>. Strings left in the changed files: <n>. Locale file check of <target files>: <e> errors." When every message of the batch is inline, it ends after "Strings left in the changed files: <n>."
 - **Declined:** "No file was changed; the <s> strings of this batch stay in the report."
 - **Continue question:** "Continue with batch <n> of <N> (<s> strings in <f> files)? yes / no"
 - **GitApp next step:** "GitApp reads your default branch: commit these changes and merge them, and GitApp syncs the new strings."
