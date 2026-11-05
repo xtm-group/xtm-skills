@@ -27,6 +27,7 @@ Forms come from the Angular documentation, Internationalization, "Prepare compon
 - Template text: `i18n="@@key"` on an element whose only content is the text; `<ng-container i18n="@@key">text</ng-container>` when the text sits beside other children.
 - An attribute: add `i18n-<attribute>="@@key"` on the element and keep the literal (`title="Close" i18n-title="@@key"`).
 - Code: `` $localize`:@@key:text` ``, with a variable as `` $localize`:@@key:Hello ${expr}:name:` ``. It needs no import or binding.
+- An inline template (a component's `template:` string) takes the template forms above, the same as a template file.
 
 ## Messages and entries
 

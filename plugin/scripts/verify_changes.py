@@ -11,9 +11,11 @@ line ending, byte-order mark and final newline, so none of them can change.
 As a command, `verify_changes.py check` or `verify_changes.py verify --digest D`
 reads a JSON request on stdin (`diff`, `files`, `locale_files`, `entries`,
 `items`). Each item, `{file, line, end_line}`, names old lines the diff may
-rewrite: they are exempt from the `lines` rule. Paths are repo-relative, from
-the current folder. Neither command writes a file or keeps state, and no
-failure holds a line's text.
+rewrite: they are exempt from the `lines` rule, up to the end of the run of
+removed lines that holds `line`. No rule fails on an item; a malformed item, or
+one whose path holds `\\`, is the error `items`. Paths are repo-relative, from
+the current folder. Neither command writes a file or keeps state, and no failure
+holds a line's text.
 Standard library only; no network access.
 """
 
@@ -28,7 +30,18 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
@@ -286,7 +299,7 @@ def _items(raw: Any) -> List[Item]:
         path = item.get("file")
         line: Any = item.get("line")
         end_line: Any = item.get("end_line", line)
-        if not isinstance(path, str) or not _encodable(path):
+        if not isinstance(path, str) or not _encodable(path) or "\\" in path:
             raise BadRequest("items")
         if not _line_number(line) or not _line_number(end_line) or end_line < line:
             raise BadRequest("items")
@@ -564,13 +577,28 @@ def _keeps_tokens(old: str, new: str) -> bool:
     return all(part in remaining for part in _CODE_TOKEN.findall(old))
 
 
+def _exempt_lines(file_diff: FileDiff, items: List[Item]) -> Set[int]:
+    """Each item's lines, up to the end of the run of removed lines holding its
+    first line, so a range can't reach past its own run."""
+    removed = {n for hunk in file_diff.hunks for n, _, _ in _replacements(hunk)}
+    exempt: Set[int] = set()
+    for path, first, last in items:
+        if path != file_diff.path:
+            continue
+        number = first
+        while number <= last and number in removed:
+            exempt.add(number)
+            number += 1
+    return exempt
+
+
 def _line_failures(file_diff: FileDiff, items: List[Item]) -> List[Failure]:
     """A replaced line keeps its tokens, and none is removed, outside the items."""
-    spans = [(first, last) for path, first, last in items if path == file_diff.path]
+    exempt = _exempt_lines(file_diff, items)
     found: List[Failure] = []
     for hunk in file_diff.hunks:
         for number, old, new in _replacements(hunk):
-            if any(first <= number <= last for first, last in spans):
+            if number in exempt:
                 continue
             if new is None:
                 detail = "a line is removed with no replacement"

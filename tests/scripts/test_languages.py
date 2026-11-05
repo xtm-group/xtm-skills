@@ -820,3 +820,19 @@ def test_the_language_part_is_case_insensitive(lang: str, same_as: str) -> None:
 )
 def test_base_is_the_language_of_a_name(name: str, expected: str) -> None:
     assert languages.base(name) == expected
+
+
+def test_the_django_references_plural_forms_are_the_transifex_ones() -> None:
+    reference = REPO / "plugin/skills/localization-checks/references/django-gettext.md"
+    line = next(
+        line
+        for line in reference.read_text("utf-8").splitlines()
+        if line.startswith("`<formula>`")
+    )
+    table = re.findall(r"((?:`[a-z]+`, )*`[a-z]+`): `(nplurals=[^`]+)`", line)
+    pairs = [
+        (code, form) for names, form in table for code in names[1:-1].split("`, `")
+    ]
+    assert len(pairs) == 11
+    for code, form in pairs:
+        assert plural_forms(code) == form, code

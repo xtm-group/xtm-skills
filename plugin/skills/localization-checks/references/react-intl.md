@@ -58,4 +58,4 @@ One search each: `IntlProvider` or `createIntl`. Neither in the app: not set up 
 
 ## Not wrapped
 
-In a class component; outside a component (a helper function) where no `intl` object is in reach; a component whose body is a concise arrow; unclear which source file holds the messages.
+An attribute or code in a class component, outside a component (a helper function) where no `intl` object is in reach, or in a component whose body is a concise arrow (JSX text needs only `<FormattedMessage>`, so it is wrapped there); unclear which source file holds the messages.

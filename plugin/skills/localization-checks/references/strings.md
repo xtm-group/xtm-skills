@@ -8,34 +8,37 @@ Search each app's folder by extension:
 
 | Extension | Language |
 | --- | --- |
-| `.js`, `.mjs`, `.cjs`, `.jsx` | JavaScript with JSX |
+| `.js`, `.mjs`, `.cjs` | JavaScript (with JSX in an app whose manifest lists `react` or `preact`) |
+| `.jsx` | JavaScript with JSX |
 | `.ts`, `.mts`, `.cts` | TypeScript |
 | `.tsx` | TypeScript with JSX |
 | `.vue` | Vue single-file component |
 | `.html`, `.htm` | Angular template in an Angular app; Django template in a Django app when under a `templates` folder or holding `{%`; HTML otherwise |
+| `.ts` with a `template:` key, in an Angular app | Angular inline template, besides TypeScript |
 | `.py` | Python |
 
 - **Not covered:** every other source file, named by language: `.svelte` Svelte, `.kt` Kotlin, `.java` Java, `.swift` Swift, `.m` and `.mm` Objective-C, `.dart` Dart, `.rb` and `.erb` Ruby, `.php` PHP, `.jinja`, `.jinja2` and `.j2` Jinja, `.hbs` Handlebars; any other by its extension. Count, never open them.
-- **Skip** these folders, in any case: `node_modules`, `bower_components`, `jspm_packages`, `vendor`, `Pods`, `Carthage`, `site-packages`, `.venv`, `venv`, `.tox`, `__pycache__`, `.mypy_cache`, `.pytest_cache`, `.gradle`, `.idea`, `.vscode`, `.dart_tool`, `.cache`, `.turbo`, `.yarn`, `coverage`, `build`, `dist`, `out`, `target`, `bin`, `obj`, `DerivedData`, `.next`, `.nuxt`, `.svelte-kit`, `.output`, `.angular`. Also skip paths `.gitattributes` marks `linguist-vendored` or `linguist-generated`, test files (`*.test.*`, `*.spec.*`, `__tests__/`, `tests/`), and a file over 1 MB or not text (not in the report).
+- **Skip** these folders, in any case: `node_modules`, `bower_components`, `jspm_packages`, `vendor`, `Pods`, `Carthage`, `site-packages`, `.venv`, `venv`, `.tox`, `__pycache__`, `.mypy_cache`, `.pytest_cache`, `.gradle`, `.idea`, `.vscode`, `.dart_tool`, `.cache`, `.turbo`, `.yarn`, `coverage`, `build`, `dist`, `out`, `target`, `bin`, `obj`, `DerivedData`, `.next`, `.nuxt`, `.svelte-kit`, `.output`, `.angular`. Also skip paths `.gitattributes` marks `linguist-vendored` or `linguist-generated`, a `migrations` folder in a Django app, minified files (`*.min.js`), test files (`*.test.*`, `*.spec.*`, `__tests__/`, `tests/`, `tests.py`, `test_*.py`, `*_test.py`, `conftest.py`), and a file over 1 MB or not text (not in the report).
 
 ## Read bounds
 
-Before opening a code file, run each pattern as written (never merged or shortened), as a count per file. Open no code file until its counts are in; then open only files with a match and read only matched lines, with up to 3 lines around each. A file under 300 lines may then be read whole, only for context. Never load a whole repo or a large file.
+Before opening a code file, run each pattern as written, never merged or shortened, as a count per file. Open no code file until its counts are in; then open only files with a match and read only matched lines, with up to 3 lines around each. A file under 300 lines may then be read whole, only for context. Never load a whole repo or a large file.
 
 ## Search patterns
 
 Regular expressions for the host's search tool. A match is a candidate only with a letter in its text. Leave out one:
 
 - inside a comment;
+- that the repo's hard-coded-string lint rule ignores: after the counts, read the app's ESLint configuration as text, never running it (`eslint.config.*`, `.eslintrc*`, the `eslintConfig` of `package.json`); when `i18next/no-literal-string`, `formatjs/no-literal-string-in-jsx` or `@intlify/vue-i18n/no-raw-text` is on, leave out the files, attributes, callees and words it ignores;
 - inside a form the "Already translated" section of the app's `references/<framework>.md` lists;
 - inside a Transifex Native form, in any app: the `<T>` and `<UT>` components (and their `_str` prop), a call to the function `t`, `ut` or `lazyt`, and the `{% t %}` tag.
 
 ### Markup: JSX, TSX, Vue, Angular, Django and HTML
 
-- **Text** (kind `text`), in `.js`, `.jsx`, `.tsx`, `.vue`, `.html`, `.htm`: `(^|[^=])>[^<>]*[A-Za-z][^<>]*(<|$)`
+- **Text** (kind `text`), in `.jsx`, `.tsx`, `.vue`, `.html`, `.htm`, in an Angular app's `.ts` files with a `template:` key, and in `.js` when the app's manifest lists `react` or `preact`: `(^|[^=])>[^<>]*[A-Za-z][^<>]*(<|$)`
 - **Tag at the line end**, in the same files: `(^|[^=])>\s*$`. The 3 lines around it show text on the next line, a candidate of kind `text`.
-- In `.js` files these two patterns also catch comparisons such as `a > b`; S2 leaves them out.
-- **Attribute** (kind `attribute`) `title`, `alt`, `placeholder`, `aria-label` or `label`, with a literal value: ``(^|\s)(title|alt|placeholder|aria-label|label)=("[^"]*[A-Za-z]|'[^']*[A-Za-z]|\{\s*["'`][^"'`]*[A-Za-z])``
+- In `.js`, `.ts` and `.tsx` files these two patterns also catch comparisons and generics such as `a > b` and `useState<User | null>(null)`, and in a `.ts` file anything outside the inline template; S2 leaves them out.
+- **Attribute** (kind `attribute`), in the same files, `title`, `alt`, `placeholder`, `aria-label` or `label`, with a literal value: ``(^|\s)(title|alt|placeholder|aria-label|label)=("[^"]*[A-Za-z]|'[^']*[A-Za-z]|\{\s*["'`][^"'`]*[A-Za-z])``
 - Bound attributes (`:title`, `[title]`) are expressions; the pattern leaves them out.
 - **Leave out** text in `script`, `style`, `code` and `pre` elements; Vue `<style>` and `<i18n>` blocks (a Vue `<script>` block uses the JavaScript patterns); template comments (`{# … #}`, `{% comment %}`); Angular control-flow lines (`@if (…) {`, `} @else {`, `@for (…) {`).
 - **With variables:** text or a value that mixes literal text with `{expr}` or `{{ … }}`. Text cut by a child element (`Click <a>here</a> to go on`) or a Django block tag is one fragment per run.
@@ -49,12 +52,14 @@ Regular expressions for the host's search tool. A match is a candidate only with
 
 ### Python
 
-- **Output text** (kind `argument`), also `file=sys.stderr`: `\bprint\(\s*[fFrR]?["']`
-- **Command-line help** (kind `argument`; argparse, click, Django command `help`): `\b(help|description)\s*=\s*[fFrR]?["']`
-- **Raised message** (kind `argument`): `\braise\s+[\w.]+\(\s*[fFrR]?["']`
-- **Django field and form text** (kind `argument`): `\b(label|help_text|verbose_name|verbose_name_plural)\s*=\s*[fFrR]?["']`, and the string values of `\berror_messages\s*=`, in a form, model or field call or `Meta` class.
-- **Django user message** (kind `argument`): `\bmessages\.(debug|info|success|warning|error)\(\s*request\s*,\s*[fFrR]?["']`
-- **Django validation error** (kind `argument`): `\bValidationError\(\s*[fFrR]?["']`
+- **Output text** (kind `argument`), also `file=sys.stderr`: `\bprint\(\s*[rRuUfF]{0,2}["']`
+- **Command-line help** (kind `argument`; argparse, click, Django command `help`): `\b(help|description)\s*=\s*[rRuUfF]{0,2}["']`
+- **Raised message** (kind `argument`): `\braise\s+[\w.]+\(\s*[rRuUfF]{0,2}["']`
+- **Django field and form text** (kind `argument`): `\b(label|help_text|verbose_name|verbose_name_plural)\s*=\s*[rRuUfF]{0,2}["']`, and the string values of `\berror_messages\s*=`, in a form, model or field call or `Meta` class.
+- **Django widget text** (kind `argument`), in a widget's `attrs` dict: `["'](placeholder|title|aria-label)["']\s*:\s*[rRuUfF]{0,2}["']`. A match outside a form widget's `attrs` is not a candidate.
+- **Django user message** (kind `argument`): `\bmessages\.(debug|info|success|warning|error)\(\s*(self\.)?request\s*,\s*[rRuUfF]{0,2}["']`, and `\bmessages\.add_message\(\s*(self\.)?request\s*,\s*[\w.]+\s*,\s*[rRuUfF]{0,2}["']`
+- **Django validation error** (kind `argument`): `\bValidationError\(\s*[rRuUfF]{0,2}["']`
+- **Call at the line end** (kind `argument`): `\b(print|raise\s+[\w.]+|ValidationError|messages\.\w+)\(\s*$`. The 3 lines around it show the string on the next line.
 - A value wrapped in `_`, `gettext`, `ngettext` or another gettext call doesn't match: it is already translated.
 - **Built** in these places: `+` with a string literal is built by concatenation; `%` formatting, `.format(…)` on a literal and f-strings are built with variables.
 
@@ -97,7 +102,7 @@ Per app with a finding or item to confirm:
 
 ## Route lines
 
-- `choose-setup-type`: "No setup type is chosen yet, so I changed no code." Then the first next-step line of `report.md`.
+- `choose-setup-type`: "No setup type is chosen yet, so I changed no code."
 - `needs-framework`: "These strings can't be wrapped yet: <app> has no i18n framework. Add one first; then they can be wrapped if it is i18next, react-intl, vue-i18n, Angular i18n or Django gettext. I changed no code."
 - `not-in-wrapping-list`: "<framework> is not one of the frameworks this version can wrap strings with (i18next, react-intl, vue-i18n, Angular i18n, Django gettext). The strings stay as listed. I changed no code."
 - `native-marking`: "Marking these strings with the Native SDK is not available in this version; the findings are kept for it."
@@ -106,9 +111,11 @@ Per app with a finding or item to confirm:
 
 S4's line: "<m> moved to the findings, <d> dropped."
 
+Already-translated line, after the framework answer: "<d> dropped: already translated with <framework>."
+
 ## Wrapping
 
-Say each quoted line word for word, filling in only its `<…>`. The loop's other lines are in `report.md`.
+Edit-loop lines not listed here are in `report.md`.
 
 - **Preview header:** "Batch <n> of <N>: <s> strings in <f> files." The preview ends with "Apply these <N> changes? yes / no", `<N>` being the strings this batch wraps.
 - **Keys,** at most 20, each new or reused key with its text: `<key> = "<text>"`, a reused one followed by `(reuses existing key)`.
