@@ -13,18 +13,18 @@ Search each app's folder by extension:
 | `.tsx` | TypeScript with JSX |
 | `.vue` | Vue single-file component |
 | `.html`, `.htm` | Angular template in an Angular app; Django template in a Django app when under a `templates` folder or holding `{%`; HTML otherwise |
-| `.py` | Python |
+| `.py` | Python, in a Django app only |
 
-- **Not covered:** every other source file, named by language: `.svelte` Svelte, `.kt` Kotlin, `.java` Java, `.swift` Swift, `.m` and `.mm` Objective-C, `.dart` Dart, `.rb` and `.erb` Ruby, `.php` PHP, `.jinja`, `.jinja2` and `.j2` Jinja, `.hbs` Handlebars; any other by its extension. Count them; never open them.
+- **Not covered:** every other source file, named by language: `.svelte` Svelte, `.kt` Kotlin, `.java` Java, `.swift` Swift, `.m` and `.mm` Objective-C, `.dart` Dart, `.rb` and `.erb` Ruby, `.php` PHP, `.jinja`, `.jinja2` and `.j2` Jinja, `.hbs` Handlebars; `.py` outside a Django app; any other by its extension. Count them; never open them.
 - **Skip** these folders, in any case: `node_modules`, `bower_components`, `jspm_packages`, `vendor`, `Pods`, `Carthage`, `site-packages`, `.venv`, `venv`, `.tox`, `__pycache__`, `.mypy_cache`, `.pytest_cache`, `.gradle`, `.idea`, `.vscode`, `.dart_tool`, `.cache`, `.turbo`, `.yarn`, `coverage`, `build`, `dist`, `out`, `target`, `bin`, `obj`, `DerivedData`, `.next`, `.nuxt`, `.svelte-kit`, `.output`, `.angular`. Also skip the paths `.gitattributes` marks `linguist-vendored` or `linguist-generated`, test files (`*.test.*`, `*.spec.*`, `__tests__/`, `tests/`), and a file over 1 MB or not text, which the report doesn't list.
 
 ## Read bounds
 
-Run each pattern as a count per file first. Then read only the matched lines, with up to 3 lines around each; read a file whole only when it is under 300 lines. Never load a whole repo or a large file.
+Always run each pattern first, as a count per file. Then read only the matched lines, with up to 3 lines around each; a file under 300 lines may be read whole, only to add context to matched lines, never instead of the patterns. Never load a whole repo or a large file.
 
 ## Search patterns
 
-Regular expressions for the host's search tool. A match is a candidate only when its text has a letter. Leave out a match:
+Regular expressions for the host's search tool. A match is a candidate only with a letter in its text. Leave out a match:
 
 - inside a comment;
 - inside a form the "Already translated" section of the app's `references/<framework>.md` lists;
@@ -47,7 +47,7 @@ Regular expressions for the host's search tool. A match is a candidate only when
 - **Leave out** imports, `require(…)`, and `console.*` and `logger.*` calls.
 - **Built** in these places: a `+` chain with a string literal holding a letter is built by concatenation; a template literal with `${…}` and literal text is built with variables.
 
-### Python (Django)
+### Python (Django app only)
 
 - **Field and form text** (kind `argument`): `\b(label|help_text|verbose_name|verbose_name_plural)\s*=\s*[fFrR]?["']`, and the string values of `\berror_messages\s*=`, in a form, model or field call or a `Meta` class.
 - **User message** (kind `argument`): `\bmessages\.(debug|info|success|warning|error)\(\s*request\s*,\s*[fFrR]?["']`
@@ -57,7 +57,7 @@ Regular expressions for the host's search tool. A match is a candidate only when
 
 ## Classification guide
 
-The lines around a candidate decide; the place it sits in can outweigh how it looks (`OK` as a button label is `user`).
+The lines around a candidate decide, and its place can outweigh its look (`OK` as a button label is `user`).
 
 - **Not a candidate:** text with no letter once the variables are taken out.
 - **`user`:** text the app's end user sees: labels, headings, button text, messages, titles, alt text, placeholders, choices shown in forms, page titles.
@@ -73,7 +73,7 @@ One message for the whole string, kept with the finding as ordered parts: litera
 
 - Show it with each variable as `{name}`, and a literal `{` or `}` as `'{'` or `'}'`.
 - Name a variable after its expression, short and readable: `user.firstName` → `firstName`, `{{ total|floatformat }}` → `total`, `%(name)s` → `name`. A repeated name gets a number (`name2`).
-- Collapse runs of whitespace in literal text to one space.
+- Collapse whitespace runs in literal text to one space.
 
 ## Routes
 
@@ -100,6 +100,8 @@ Per app with a finding or an item to confirm:
 - `native-marking`: "Marking these strings with the Native SDK is not available in this version; the findings are kept for it."
 
 `wrapping` has no route line: the wrapping steps follow.
+
+S4's line: "<m> moved to the findings, <d> dropped."
 
 ## Wrapping
 

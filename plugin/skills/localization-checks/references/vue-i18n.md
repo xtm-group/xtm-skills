@@ -2,6 +2,8 @@
 
 For apps that use vue-i18n. The forms come from the Vue I18n documentation.
 
+Step 3's `--framework` value: `vue-i18n`.
+
 ## Already translated
 
 Text in these forms is not a candidate:
@@ -35,7 +37,7 @@ Calls come from the Vue I18n documentation, Message Format Syntax and Compositio
 
 Messages live in the component's `<i18n>` block when it has one, else in the source locale file (`role` `source`). In a block, add the entry as the block is laid out: under the source language key unless the block has a `locale` attribute, in JSON or YAML as its `lang` says. In the file, follow it: nested or flat JSON, a new entry in sorted position when its keys are sorted, else last (add the comma to the line before); YAML double-quoted. Escape the text for the format; keep the indentation and final newline.
 
-New source file: `src/locales/<source language>.json`, format `KEYVALUEJSON`, nested; body `{}` with two-space indentation. When every item's component has an `<i18n>` block, no file is needed: don't ask. The app has to load a new file.
+New source file: `src/locales/<source language>.json`, `locale_files` format `KEYVALUEJSON`, `syntax` `vue`, nested; body `{}` with two-space indentation. When every item's component has an `<i18n>` block, no file is needed: don't ask. The app has to load a new file.
 
 ## Placeholders
 

@@ -2,6 +2,8 @@
 
 For apps that use i18next or react-i18next. The forms come from the i18next and react-i18next documentation.
 
+Step 3's `--framework` value: `i18next`, or `i18next-icu` when the app's `package.json` lists `i18next-icu`.
+
 ## Already translated
 
 Text in these forms is not a candidate:
@@ -26,13 +28,13 @@ Use the form the "Forms the repo uses" counts show most in that file's kind of c
 - JSX text: `{t("key")}`; an attribute: `title={t("key")}`.
 - In a function component, `t` comes from `const { t } = useTranslation();`, with `import { useTranslation } from "react-i18next";`. A file that already uses `withTranslation` uses `props.t`.
 - Code outside components: `i18next.t("key")` with `import i18next from "i18next";`, or `i18n.t("key")` from the repo's own init module when the repo imports one.
-- When the file already imports from the module, add the new name to that import line; otherwise add one import line after the file's last import. The `useTranslation()` binding goes once, as the first line of the enclosing component's (or custom hook's) body, never in a nested function (event handler, `useMemo` callback, `.map` callback); code in a nested function uses that `t`.
+- When the file already imports from the module, add the new name to that import line; otherwise add one import line after the file's last import. The `useTranslation()` binding goes once, as the first line of the enclosing component's (or custom hook's) body, never in a nested function (event handler, `useMemo` callback, `.map` callback); code in a nested function uses that `t`. A hook's dependency list (`useMemo`, `useCallback`, `useEffect`) whose callback now uses `t` gains it: `[tasks]` becomes `[tasks, t]`.
 
 ## Messages and entries
 
 Messages live in the source locale file (the target with `role` `source`), under the default namespace unless the code names one (`t("ns:key")`). Follow the file: nested or flat JSON, a new entry in sorted position when its keys are sorted, else last (add the comma to the line before); `STRUCTURED_JSON` as `"key": {"string": "text"}`; YAML under the language root key, the value double-quoted. Escape the text for the format (JSON `"`, `\` and newlines), and keep the file's indentation and final newline.
 
-New source file: `public/locales/<source language>/translation.json` when `public/` exists, else `locales/<source language>/translation.json` in the app folder; format `KEYVALUEJSON`, nested; body `{}` with two-space indentation. The app has to load it.
+New source file: `public/locales/<source language>/translation.json` when `public/` exists, else `locales/<source language>/translation.json` in the app folder; `locale_files` format `KEYVALUEJSON`, `syntax` `i18next` (`icu` with i18next-icu), nested; body `{}` with two-space indentation. The app has to load it.
 
 ## Placeholders
 
