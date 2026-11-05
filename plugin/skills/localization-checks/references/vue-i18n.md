@@ -62,3 +62,7 @@ One search each: `createI18n(` or `new VueI18n(`, and `.use(i18n)` or `Vue.use(V
 ## Not wrapped
 
 Script code outside the forms above; a component whose body is a concise arrow (a concise-arrow `setup`); unclear which source file or block holds the messages.
+
+## Preview lines
+
+When the batch adds entries to an `<i18n>` block, say after the keys of the preview: "The `<i18n>` blocks of <files> aren't checked; check that they still parse."

@@ -394,6 +394,38 @@ def test_an_items_range_may_replace_three_lines_with_one(repo: Path) -> None:
     assert failed(run_check(repo, diff, items=[short])) == [("lines", page, 4)]
 
 
+def test_an_items_range_stops_at_the_end_of_its_run_of_removed_lines(
+    repo: Path,
+) -> None:
+    form = "src/Form.jsx"
+    write(
+        repo / form,
+        "export const Form = ({ onSubmit }) => (\n"
+        "  <form onSubmit={onSubmit}>\n"
+        "    <h2>Create your account</h2>\n"
+        "  </form>\n"
+        ");\n",
+    )
+    diff, _ = change(
+        repo,
+        form,
+        "  <form onSubmit={onSubmit}>\n    <h2>Create your account</h2>\n",
+        '  <form>\n    <h2>{t("form.title")}</h2>\n',
+    )
+    assert failed(run_check(repo, diff, items=[{"file": form, "line": 3}])) == [
+        ("lines", form, 2)
+    ]
+    # a range starting on an unchanged line exempts nothing
+    wide = {"file": form, "line": 1, "end_line": 100000}
+    assert failed(run_check(repo, diff, items=[wide])) == [
+        ("lines", form, 2),
+        ("lines", form, 3),
+    ]
+    # the run holds lines 2 and 3, but the range starts at 3
+    tail = {"file": form, "line": 3, "end_line": 100000}
+    assert failed(run_check(repo, diff, items=[tail])) == [("lines", form, 2)]
+
+
 def test_items_join_the_digest_and_a_request_without_them_keeps_its_digest(
     repo: Path,
 ) -> None:
@@ -800,6 +832,7 @@ def test_verify_reverses_a_hunk_after_one_that_added_a_line(repo: Path) -> None:
         ({"diff": "x", "items": [APP]}, "items"),
         ({"diff": "x", "items": [{"line": 3}]}, "items"),
         ({"diff": "x", "items": [{"file": 3, "line": 3}]}, "items"),
+        ({"diff": "x", "items": [{"file": "src\\app.js", "line": 3}]}, "items"),
         ({"diff": "x", "items": [{"file": APP}]}, "items"),
         ({"diff": "x", "items": [{"file": APP, "line": 0}]}, "items"),
         ({"diff": "x", "items": [{"file": APP, "line": "3"}]}, "items"),

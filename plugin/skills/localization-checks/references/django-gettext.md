@@ -57,7 +57,7 @@ msgstr ""
 "Plural-Forms: <formula>\n"
 ```
 
-`<formula>` by source language: `en`, `de`, `es`, `it`, `nl`, `pt`, `sv`: `nplurals=2; plural=(n != 1);`. `fr`: `nplurals=2; plural=(n > 1);`. `ja`, `ko`, `zh`: `nplurals=1; plural=0;`. For any other language the formula comes from the developer's answer to the source-file question. The project has to list the folder in `LOCALE_PATHS`.
+`<formula>` by source language, as Transifex has it: `en`, `de`, `nl`, `sv`: `nplurals=2; plural=(n != 1);`. `es`, `it`: `nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;`. `fr`, `pt`: `nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;`. `ja`, `ko`, `zh`: `nplurals=1; plural=0;`. For any other language the formula comes from the developer's answer to the source-file question.
 
 ## Placeholders
 
@@ -74,7 +74,7 @@ A message's key is its msgid, the text itself, so there is no key convention and
 
 ## Initialised
 
-One search each: `USE_I18N` in the settings (true, or absent), and `LocaleMiddleware` or `LOCALE_PATHS`. Not both: not set up (name what is missing).
+Not set up when the settings have `USE_I18N = False`, or the app has none of: a `django.po` file, `LOCALE_PATHS` in the settings, an import from `django.utils.translation`, `{% load i18n %}` (name what is missing). `LocaleMiddleware` isn't needed: an app may pick the language itself.
 
 ## Not wrapped
 
@@ -83,3 +83,5 @@ Unclear which source file holds the messages.
 ## Preview lines
 
 Say, after the keys of the preview: "I added the entries to <source file> directly. To regenerate it from the code later, run `python manage.py makemessages -l <source language>`; I haven't run it." Never run the command.
+
+When the batch creates the source file and the settings' `LOCALE_PATHS` doesn't list the `locale` folder that holds it, also say: "Add `<locale folder>` to `LOCALE_PATHS` in your settings; Django doesn't read it otherwise."
