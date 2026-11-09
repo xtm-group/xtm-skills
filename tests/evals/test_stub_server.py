@@ -760,6 +760,7 @@ def test_get_projects_returns_summaries_and_filters(make_stub: Any) -> None:
         "slug": "eval-project",
         "name": "Eval Project",
         "source_language": "en",
+        "type": "file_based",
         "archived": False,
         "datetime_created": row["datetime_created"],
         "datetime_modified": "2026-10-01T00:00:00Z",

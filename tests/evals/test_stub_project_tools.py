@@ -155,6 +155,7 @@ def test_create_project_is_registered_as_a_gated_write_with_its_schema() -> None
         "source_language",
         "target_languages",
         "slug",
+        "type",
         "confirm",
         "confirmation_id",
     }
@@ -393,6 +394,7 @@ def test_the_confirmation_records_the_slug_it_created(make_client: Any) -> None:
         {"slug": "other-app"},
         {"source_language": "es"},
         {"target_languages": ["fr"]},
+        {"type": "live"},
     ],
 )
 def test_an_earlier_previews_id_does_not_confirm_other_arguments(
@@ -558,6 +560,8 @@ def test_confirm_must_be_a_real_boolean(make_client: Any, confirm: Any) -> None:
         ({"target_languages": [1]}, "target_languages"),
         ({"slug": 5}, "slug"),
         ({"confirmation_id": 7}, "confirmation_id"),
+        ({"type": "glossary"}, "type"),
+        ({"type": None}, "type"),
     ],
 )
 def test_an_argument_of_the_wrong_type_is_a_validation_error(
@@ -673,6 +677,19 @@ def test_a_plain_text_failure_is_still_logged_as_text(
     run = Run(run_dir=tmp_path, records=tmp_path)
     spec = {"tool": "create_project", "error_contains": "Error calling tool"}
     assert stub_calls.check({}, spec, run)["ok"] is True
+
+
+@pytest.mark.parametrize("kind", ["native", "live"])
+def test_create_project_creates_the_type_asked_for(make_client: Any, kind: str) -> None:
+    client = make_client()
+    failed, preview = _preview(client, type=kind)
+    assert not failed and preview["summary"]["type"] == kind
+
+    failed, created = _confirm(client, preview["confirmation_id"], type=kind)
+
+    assert not failed and created["type"] == kind
+    projects = client.read_state()["organizations"][0]["projects"]
+    assert projects[-1]["type"] == kind
 
 
 # get_project

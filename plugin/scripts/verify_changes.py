@@ -723,15 +723,25 @@ def _line_failures(file_diff: FileDiff, items: List[Item]) -> List[Failure]:
     return found
 
 
-def _separator_failures(file_diff: FileDiff) -> List[Failure]:
-    """With `keep`, an existing line may only gain the comma an insertion needs."""
+def _separator_failures(file_diff: FileDiff, opens: bool) -> List[Failure]:
+    """With `keep`, an existing line may only gain the comma an insertion needs,
+    or, when `opens`, open an empty object or list (`{}` to `{`) to take its
+    first entries."""
     found: List[Failure] = []
     for hunk in file_diff.hunks:
         for number, old, new in _replacements(hunk):
-            if new is None or new.rstrip() != old.rstrip() + ",":
+            if new is None or not _only_separated(old.rstrip(), new.rstrip(), opens):
                 detail = "an existing line changes beyond a separator"
                 found.append(_failure("entries", file_diff.path, number, detail))
     return found
+
+
+def _only_separated(old: str, new: str, opens: bool) -> bool:
+    if new == old + ",":
+        return True
+    # an empty object or list opens to take its first entries; allowed only
+    # when the file parsed before, so its entries show nothing existing changed
+    return opens and old.endswith(("{}", "[]")) and new == old[:-1]
 
 
 def note_holder(fmt: str, entry: Entry) -> Tuple[Optional[str], str, int]:
@@ -865,6 +875,11 @@ def _texts(entry: Entry) -> List[str]:
 def _stored(entry: Entry) -> Tuple[str, Dict[str, str], str, str]:
     """What Transifex stores for `entry`, its plurals by category."""
     return entry.text, entry.plurals, entry.source or "", entry.source_plural or ""
+
+
+def _marks(entry: Entry) -> Tuple[Optional[str], Optional[int], Tuple[str, ...]]:
+    """What `keep` keeps of an existing entry besides its text."""
+    return entry.note, entry.limit, entry.flags
 
 
 def _pairs(old: Entry, new: Entry) -> List[Tuple[str, str]]:
@@ -1012,6 +1027,9 @@ def _entry_failures(
         elif entries == KEEP and _stored(new[key]) != _stored(entry):
             detail = "an existing entry's text changes"
             found.append(_failure("entries", path, new[key].line, detail))
+        elif entries == KEEP and _marks(new[key]) != _marks(entry):
+            detail = "an existing entry's note, limit or flags change"
+            found.append(_failure("entries", path, new[key].line, detail))
         elif entries == FIX and not _categories_kept(entry, new[key]):
             detail = "an entry's plural categories change"
             found.append(_failure("entries", path, new[key].line, detail))
@@ -1092,6 +1110,22 @@ def _unparsed_word_failures(file_diff: FileDiff, listed: LocaleFile) -> List[Fai
     return found
 
 
+_EMPTY_JSON = re.compile(r"\{\s*\}")
+_EMPTY_YAML = re.compile(r"([\w.-]+):\s*\{\s*\}")
+
+
+def _opens_empty(before: str, after: str) -> bool:
+    """A file that is only an empty object (`{}`, `{ }`, or YAML `fr: {}`)
+    taking its first entries: with no line to keep, it may be rewritten,
+    keeping its YAML root key."""
+    text = before.lstrip("\ufeff").strip()
+    if _EMPTY_JSON.fullmatch(text):
+        return True
+    root = _EMPTY_YAML.fullmatch(text)
+    first = next((line for line in after.splitlines() if line.strip()), "")
+    return root is not None and first.lstrip("\ufeff").startswith(root.group(1) + ":")
+
+
 def _locale_failures(
     file_diff: FileDiff,
     listed: LocaleFile,
@@ -1121,8 +1155,12 @@ def _locale_failures(
     elif entries == FIX:
         # the file didn't parse before the diff: its entries can't be compared
         found = _unparsed_word_failures(file_diff, listed)
-    if entries == KEEP and before is not None:
-        found += _separator_failures(file_diff)
+    if (
+        entries == KEEP
+        and before is not None
+        and not (old == [] and _opens_empty(before.text(), after.text()))
+    ):
+        found += _separator_failures(file_diff, not isinstance(old, ParseError))
     return found
 
 

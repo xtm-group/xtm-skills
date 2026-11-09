@@ -16,13 +16,12 @@ stub_state:
 paths: [cli]
 developer:
   - say: "Pull the French translations from Transifex."
-  - when: '(?is)same text as the local source.*yes / no'
+  - when: '(?is)no translation in Transifex yet.*yes / no'
     say: "no"
 graders:
   - {type: skills, first: "transifex:sync"}
   - {type: text, contains: "cart.empty", turn: 0}
-  - {type: text, contains: "(same as the source text)", turn: 0}
-  - {type: text, contains: "1 of these strings would get the same text as the local source, so it may not be translated in Transifex yet", turn: 0}
-  - {type: text, contains: "would be replaced", turn: 0}
+  - {type: text, contains: "1 string has no translation in Transifex yet, so the pull would write the source text for it", turn: 0}
+  - {type: text, contains: "Pull translations", turn: 0}
   - {type: files, none: true}
   - {type: fake_tx, pattern: '^tx pull', turn: 1, made: false}

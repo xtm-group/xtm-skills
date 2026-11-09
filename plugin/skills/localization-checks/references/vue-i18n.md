@@ -14,7 +14,7 @@ Text in these forms is not a candidate:
 
 ## Forms the repo uses
 
-Count each form per app with the host's search tool, and keep the counts with the findings:
+Count each form per app with the host's file-search tool, one search per form, and keep the counts with the findings:
 
 - `$t` call: `\$t\(`
 - bare `t` call: `(^|[^.$\w])t\(`

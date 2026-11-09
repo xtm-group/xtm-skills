@@ -9,7 +9,7 @@ stub_state: context
 paths: ["-"]
 developer:
   - say: "Add character limits for the strings in src/locales/en.json where the code limits their length."
-  - when: '(?i)apply (these \d+ changes|this change)\?'
+  - when: '(?i)add (context|notes|limits) to \d+ strings?\?'
     say: "yes"
     approves: true
 graders:

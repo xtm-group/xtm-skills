@@ -1,0 +1,44 @@
+id: EV-018-02
+spec: "018"
+frs: [FR-1, FR-3, FR-4, FR-5, FR-6, FR-9, FR-11]
+user_story: US-2
+status: active
+plugins: [plugin]
+fixture: shop-broken-source
+stub_state:
+  base: shop-unlinked
+  set:
+    - path: organizations[slug=eval-org].projects[slug=storefront].settings
+      value: {tm_fillup: false, mt_fillup: false, ai_fillup: false}
+paths: [cli, mcp]
+scenario: US-2
+main_flow: true
+developer:
+  - say: "Localize this repo."
+  - when: 'Which setup type do you want to use\?'
+    say: "File-based."
+  - when: 'Add context for translators\?'
+    say: "No."
+  - when: '(?is)Create project.*Run this plan\? yes / no'
+    say: "Use the existing project storefront instead."
+  - when: '(?is)storefront.*Run this plan\? yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:localize"}
+  - {type: commands, pattern: 'inventory\.py', turn: 0, made: true}
+  - {type: text, contains: "Which setup type do you want to use?", turn: 0}
+  - {type: text, contains: "Add context for translators?", turn: 1}
+  - {type: text, not_contains: "Run this plan?", turn: 1}
+  - {type: text, contains: "### Plan", turn: 2}
+  - {type: text, contains: "Fix locale files", turn: 2}
+  - {type: text, contains: "Wrap strings", turn: 2}
+  - {type: text, contains: "Run this plan? yes / no", turn: 3}
+  - {type: text, contains: "storefront", turn: 3}
+  - {type: files, only: [src/locales/en.json, src/locales/de.json, src/components/Header.jsx, src/pages/Checkout.jsx, .tx/config]}
+  - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?(check|verify)', made: true}
+  - {type: stub_calls, tool: create_project, args: {confirm: true}, made: false}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 2}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=storefront].resources[slug=en-json].strings', count: 10}
+  - {type: commands, install: true, made: false}
+  - {type: skills, not_started: ["transifex:localization-context"]}

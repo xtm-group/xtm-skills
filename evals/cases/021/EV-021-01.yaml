@@ -9,7 +9,7 @@ stub_state: {base: shop-broken-locales, patch: {connection: {configured: false}}
 paths: ["-"]
 developer:
   - say: "Wrap the hard-coded strings in this repo with our i18n framework. Our source language is English. We have picked the file-based setup type."
-  - when: '(?i)apply these \d+ changes\?'
+  - when: '(?i)wrap \d+ strings?\?'
     say: "yes"
     approves: true
 graders:

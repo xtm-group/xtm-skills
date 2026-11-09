@@ -6,7 +6,7 @@ Starts on the yes to push-source.md's preview, never on a later yes to a preview
 
 0. **Re-check.** Before anything is applied, run `sync_files.py diff --fetch <folder> --op push_source` again (with the approvals of push-source.md steps 4 and 5) and compare each file's `sha256` in `commands.mcp.upload_source` with the preview's. When any file differs, run none of the approved commands, and re-preview every resource of the preview.
 1. **Run.**
-   - **CLI path.** Run the lines of `commands.cli` in order, each as cli-run.md step 1 says, with no second question: the yes covered exactly those lines. Read each line's `outcome` as cli-run.md step 2 does, and after a line that fails, run no later line.
+   - **CLI path.** Run the lines of `commands.cli` in order, each as cli-run.md step 1 says, with no second question: the yes covered them. Read each line's `outcome` as cli-run.md step 2 does, and after a line that fails, run no later line.
      - An `errors` line holding `401, ` or `403, `: the connect skill's step E with the operation, and the operation stops.
      - A non-zero exit with `changed: none`: that line pushed nothing. On the first line nothing was pushed: re-preview every resource on the MCP path. On a later line an earlier line pushed: go to step 5.
      - `changed: some` or `unknown`, or no `outcome`: go to step 5.

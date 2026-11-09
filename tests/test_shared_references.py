@@ -41,3 +41,21 @@ def test_a_skill_names_only_scripts_that_exist() -> None:
         if not (skill / name).is_file()
     }
     assert missing == set()
+
+
+def _paragraphs(start: str, stop: str) -> Dict[str, str]:
+    """Each SKILL.md's paragraph from `start` up to `stop`, its number dropped."""
+    found: Dict[str, str] = {}
+    for path in PLUGIN.glob("skills/*/SKILL.md"):
+        for line in path.read_text("utf-8").splitlines():
+            text = re.sub(r"^\d+\. ", "", line)
+            if text.startswith(start):
+                found[path.parent.name] = text.split(stop)[0]
+    return found
+
+
+def test_a_rule_several_skills_repeat_is_one_text() -> None:
+    reading = _paragraphs("**Reading and searching files.**", "\0")
+    hand_off = _paragraphs("**Workflow hand-off.**", " Asked for alone")
+    assert len(reading) == 5 and len(set(reading.values())) == 1, reading
+    assert len(hand_off) == 4 and len(set(hand_off.values())) == 1, hand_off

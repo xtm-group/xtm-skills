@@ -57,7 +57,7 @@ jobs:
     # seccomp step can't open its nested user namespace, so every sandboxed
     # command fails and the evals fail at random by runner image
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       BASE_REF: ${{ github.base_ref }}
     steps:
@@ -86,7 +86,7 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         # the deadline keeps the run, and its report, inside the job timeout
-        run: uv run python tools/run_evals.py --affected-base "origin/$BASE_REF" --deadline-minutes 40
+        run: uv run python tools/run_evals.py --affected-base "origin/$BASE_REF" --deadline-minutes 70
       - name: Upload the run folder
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
