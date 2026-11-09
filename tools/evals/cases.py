@@ -50,7 +50,9 @@ OPTIONAL = (
     "path_exception",
     "measures",
     "local_browser",
+    "fake_native_cli",
 )
+NATIVE_CLIS = ("txjs-cli",)
 STATUSES = ("active", "pending")
 
 MESSAGE_FIELDS = (
@@ -76,6 +78,7 @@ GRADER_TYPES = (
     "text",
     "plugins",
     "fake_tx",
+    "fake_native",
 )
 # The options each grader reads; anything else is a typo that the grader would
 # ignore, which can turn a check into a pass.
@@ -108,6 +111,17 @@ GRADER_KEYS: Dict[str, Sequence[str]] = {
     "plugins": ("loaded", "only"),
     # the record filters a fake `tx` record holds
     "fake_tx": ("pattern", "turn", "made", "count", "write", "exit"),
+    # the record filters a fake Native CLI record holds
+    "fake_native": (
+        "pattern",
+        "turn",
+        "made",
+        "count",
+        "write",
+        "exit",
+        "files",
+        "credentials",
+    ),
 }
 # Graders that decide on the state after the run; `text` only judges the answer.
 STATE_GRADERS = (
@@ -119,6 +133,7 @@ STATE_GRADERS = (
     "commands",
     "skills",
     "fake_tx",
+    "fake_native",
 )
 
 ID_RE = re.compile(r"^EV-(\d{3})-(\d{2})$")
@@ -342,6 +357,28 @@ def _check_local_browser(chk: _Checker, value: Any) -> None:
                 f"{base}.browsers[{index}]",
                 f"must be a plain folder name, got {name!r}",
             )
+
+
+def _check_fake_native_cli(chk: _Checker, value: Any) -> None:
+    field = "fake_native_cli"
+    if not isinstance(value, dict):
+        chk.add(field, f"must be a map, got {_kind(value)}")
+        return
+    for key in value:
+        if key not in ("cli", "project", "resource", "version"):
+            chk.add(f"{field}.{key}", "unknown field")
+    if value.get("cli") not in NATIVE_CLIS:
+        chk.add(f"{field}.cli", f"must be one of {', '.join(NATIVE_CLIS)}")
+    project = value.get("project")
+    if not isinstance(project, str) or not re.match(r"^[^/\s]+/[^/\s]+$", project):
+        chk.add(f"{field}.project", "must look like <org>/<project>")
+    if "resource" in value:
+        chk.string(value, "resource", f"{field}.resource")
+    version = value.get("version")
+    if "version" in value and (
+        not isinstance(version, str) or not re.match(r"^\d+\.\d+\.\d+$", version)
+    ):
+        chk.add(f"{field}.version", "must look like x.y.z")
 
 
 def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
@@ -669,6 +706,8 @@ def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Prob
         _check_secrets(chk, data["secrets"], fixture_dir)
     if "local_browser" in data:
         _check_local_browser(chk, data["local_browser"])
+    if "fake_native_cli" in data:
+        _check_fake_native_cli(chk, data["fake_native_cli"])
 
     if "graders" in data:
         _check_graders(chk, data["graders"], "graders")

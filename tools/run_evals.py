@@ -59,8 +59,16 @@ ALWAYS_ON: List[Dict[str, Any]] = [
     {"type": "claude-unsupported"},
     {"type": "tx-unsupported"},
 ]
+NATIVE_UNSUPPORTED: Dict[str, Any] = {"type": "native-unsupported"}
 LIMIT = 4096
 SHOWN_PROBLEMS = 20
+
+
+def always_on_for(case: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The always-on graders of a case: `native-unsupported` only with a fake Native CLI."""
+    if case.get("fake_native_cli"):
+        return [*ALWAYS_ON, NATIVE_UNSUPPORTED]
+    return list(ALWAYS_ON)
 
 
 class _UsageError(Exception):
@@ -206,7 +214,7 @@ def _execute(
             settings,
             left,
             graders.grade,
-            always_on=ALWAYS_ON,
+            always_on=always_on_for(case),
             path=path,
             claude=claude,
             expected=expected,

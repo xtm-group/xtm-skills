@@ -13,7 +13,7 @@
   (on `127.0.0.2` on Linux, `LINUX_STUB_HOST`);
 - `bin/`: first on `PATH`, holding links to tools whose directory was dropped,
   the recording `claude` launcher and, on the `cli` path, the fake `tx`
-  launcher;
+  launcher and, with a `fake_native_cli` field, the fake `npx` launcher;
 - `tmp/`: the run's `TMPDIR`; on Linux a short folder under `/tmp` instead,
   removed after the case, because the sandbox keeps Unix sockets there;
 - `settings.json`: the Claude Code settings of the run;
@@ -69,6 +69,8 @@ KEEP_TOOLS = ("git", "python3", "node", "npm")
 # takes its place) and Claude Code (the fake `claude` records what it is asked).
 HIDDEN_NAMES = ("tx", "tx.exe", "claude")
 FAKE_CLAUDE = Path(__file__).resolve().parent / "fakes" / "claude_cli.py"
+FAKE_NPX = Path(__file__).resolve().parent / "fakes" / "npx_main.py"
+FAKE_NATIVE_VERSION = "8.0.3"
 LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 DENIED_TOOLS = ["WebFetch", "WebSearch"]
 # On Linux the Bash sandbox bridges its proxy through Unix sockets in the
@@ -219,6 +221,33 @@ def _write_fake_claude(bin_dir: Path) -> None:
     launcher.unlink(missing_ok=True)  # a link to a real binary: not its target
     # -I: no PYTHON* variables, nothing from the working folder; -B: no .pyc in the repo
     command = shlex.join([sys.executable, "-I", "-B", str(FAKE_CLAUDE)])
+    launcher.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
+    launcher.chmod(0o755)
+
+
+def _write_fake_native(
+    case: Mapping[str, Any], run_dir: Path, records: Path, root: Path
+) -> None:
+    """With a `fake_native_cli` field: the `npx` launcher and `fake-native.json`."""
+    field = case.get("fake_native_cli")
+    if not field:
+        return
+    project = str(field["project"])
+    data = {
+        "cli": field["cli"],
+        "version": field.get("version", FAKE_NATIVE_VERSION),
+        "project": project,
+        "resource": field.get("resource", project.split("/", 1)[1]),
+        "strings": fixtures.native_strings(str(case.get("fixture", "")), root),
+    }
+    (records / "fake-native.json").write_text(
+        json.dumps(data, indent=2) + "\n", encoding="utf-8"
+    )
+    if paths.IS_WINDOWS:
+        return  # no launcher: sessions run only on macOS and Linux
+    launcher = run_dir / "bin" / "npx"
+    launcher.unlink(missing_ok=True)  # a link to a real binary: not its target
+    command = shlex.join([sys.executable, "-I", "-B", str(FAKE_NPX)])
     launcher.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
     launcher.chmod(0o755)
 
@@ -513,6 +542,8 @@ def _build(
         [str(b) for b in hook.get("bin") or []],
         env_secrets,
     )
+
+    _write_fake_native(case, run_dir, records, root)
 
     settings = run_dir / "settings.json"
     settings.write_text(

@@ -45,6 +45,8 @@ GRADERS: Dict[str, Check] = {
     "secrets": secrets.check,
     "fake_tx": fake_tx.check,
     "tx-unsupported": fake_tx.check_unsupported,
+    "fake_native": log.check_fake_native,
+    "native-unsupported": log.check_native_unsupported,
 }
 
 
