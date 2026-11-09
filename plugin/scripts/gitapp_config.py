@@ -6,14 +6,18 @@ public docs state: `file`, `dir` and `dynamic` filters, the `<lang>`, `<dir>`
 and `<file>` placeholders, `ignore_dirs`, `ignore_files` and
 `settings.language_mapping`. Offline the project's languages are unknown, so
 `<lang>` matches a Transifex language code or a mapped repo code found on disk.
-`remote` gives the host of each git remote, never its URL. Only `remote` starts
-a process: local, read-only `git remote` commands.
+`check` validates the text of a config against those rules and reports every
+problem at once, never quoting the text, and, given a project's resources, each
+source file's GitApp resource. `remote` gives the host and repository path of
+each git remote, never its URL. Only `remote` starts a process: local, read-only
+`git remote` commands.
 Standard library only; no network access.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -23,10 +27,11 @@ from typing import Any, Dict, Iterable, List, Optional, Pattern, Set, Tuple, Uni
 
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
+import languages  # noqa: E402
 import yaml_reader  # noqa: E402
 from languages import LANGUAGE_CODES  # noqa: E402
 from locale_entries import ParseError  # noqa: E402
-from script_result import fail, ok, run  # noqa: E402
+from script_result import fail, load_request, ok, run  # noqa: E402
 from textfile import (  # noqa: E402
     PathRefused,
     TextDecodeError,
@@ -335,8 +340,14 @@ def _folders(item: Filter, paths: Dict[str, Any]) -> List[str]:
     return folders
 
 
-def _match(repo: PathLike, filters: List[Filter], mapping: Dict[str, str]) -> None:
-    """Fill each filter's `files` and `missing`, as GitApp matches them."""
+def _match(
+    repo: PathLike,
+    filters: List[Filter],
+    mapping: Dict[str, str],
+    shared: bool = False,
+) -> None:
+    """Fill each filter's `files` and `missing`, as GitApp matches them. With
+    `shared`, every filter lists all its matches, with no priority between filters."""
     prepared: Dict[int, Dict[str, Any]] = {}
     for item in filters:
         item["files"], item["missing"] = [], []
@@ -364,7 +375,8 @@ def _match(repo: PathLike, filters: List[Filter], mapping: Dict[str, str]) -> No
     pairs: Dict[int, List[Tuple[str, str]]] = {}
     for item in sorted(usable, key=lambda f: _TYPE_ORDER[f["filter_type"]]):
         pairs[item["index"]] = _sources(item, prepared[item["index"]], files, claimed)
-        claimed.update(source for source, _ in pairs[item["index"]])
+        if not shared:
+            claimed.update(source for source, _ in pairs[item["index"]])
     translations: Set[str] = set()
     for item in usable:
         language = item.get("source_language")
@@ -431,6 +443,427 @@ def files(repo: PathLike, rel: str) -> Dict[str, Any]:
     }
 
 
+# --- check ------------------------------------------------------------------------
+
+# The rules follow GitApp's public help pages "GitHub: Installation and
+# configuration" and "GitLab: Installation and configuration" (both last
+# modified 9 Oct 2026; the second has the parameter table). A rule those pages
+# do not state is not here. The value says whether a finding always blocks
+# (True: a file GitApp cannot read, a source file no entry covers, or the
+# language mapping, which applies to the whole config) or blocks only on what a
+# config change writes (False): on an entry kept as it is, or on a setting that
+# is never written, the same finding is a warning.
+CHECK_RULES: Dict[str, bool] = {
+    "yaml-invalid": True,
+    "not-gitapp": True,
+    "unknown-key": False,
+    "field-missing": False,
+    "filter-type-invalid": False,
+    "lang-placeholder-missing": False,
+    # `..` is not stated on any public page: it is this matcher's repo-safety
+    # refusal, the one path `files` also refuses
+    "path-invalid": False,
+    "language-mapping-invalid": False,
+    # an entry with no match in the repo matches no given source, so this is a
+    # warning on any well-formed entry; it blocks only on one that lacks a
+    # required field
+    "source-not-found": False,
+    "source-uncovered": True,
+    "source-matched-twice": False,
+    "pattern-matches-extra": False,
+    "translation-mismatch": False,
+    # one mapping applies to the whole config, so these block wherever they are
+    "language-mapping-missing": True,
+    "language-mapping-unneeded": True,
+    "language-conflict": True,
+}
+CHECK_LIMIT = 20
+ENTRY_SOURCES = 5
+
+_TOP_KEYS = ("filters", "settings")
+_SETTINGS_KEYS = ("pr_branch_name", "language_mapping")
+_FILTER_KEYS = ("filter_type",) + _COMMON_FIELDS
+_REQUIRED = ("file_format", "source_language")
+_TYPE_REQUIRED = {
+    "file": ("source_file",),
+    "dir": ("source_file_dir", "source_file_extension"),
+    "dynamic": ("source_files_expression",),
+}
+
+
+class _Findings:
+    """The problems and warnings of one document, each at most `CHECK_LIMIT`."""
+
+    def __init__(self, kept: Set[int]) -> None:
+        self.kept = kept
+        self.problems: List[Dict[str, Any]] = []
+        self.warnings: List[Dict[str, Any]] = []
+        self.more = 0
+
+    def add(
+        self,
+        rule: str,
+        entry: Union[int, str, None],
+        line: int,
+        message: str,
+        warn: bool = False,
+    ) -> None:
+        item = {"rule": rule, "entry": entry, "line": line, "message": message}
+        if not (warn or (not CHECK_RULES[rule] and entry in self.kept)):
+            if len(self.problems) < CHECK_LIMIT:
+                self.problems.append(item)
+            else:
+                self.more += 1
+        elif len(self.warnings) < CHECK_LIMIT:
+            self.warnings.append(item)
+
+
+def _missing(item: Map) -> List[Tuple[str, int]]:
+    """Each required field of the filter that is absent or empty, with its line."""
+    fields = {f.key: f for f in item.entries}
+    kind = (_text(fields["filter_type"].value) or "") if "filter_type" in fields else ""
+    kind = kind.strip()
+    missing = []
+    for name in (
+        _REQUIRED + _TYPE_REQUIRED.get(kind, ()) + ("translation_files_expression",)
+    ):
+        value = (_text(fields[name].value) or "").strip() if name in fields else ""
+        # an empty `source_file_dir` is the repo root
+        if not value and not (name == "source_file_dir" and name in fields):
+            line = fields[name].key_line if name in fields else item.line
+            missing.append((name, line))
+    return missing
+
+
+def _check_filter(found: _Findings, n: int, item: Map) -> None:
+    fields = {f.key: f for f in item.entries}
+    values = {key: (_text(f.value) or "").strip() for key, f in fields.items()}
+    kind = values.get("filter_type", "")
+    if kind not in _TYPE_FIELDS:
+        allowed = set(_FILTER_KEYS).union(*_TYPE_FIELDS.values())
+    else:
+        allowed = set(_FILTER_KEYS) | set(_TYPE_FIELDS[kind])
+    for key, field in fields.items():
+        if key not in allowed:
+            found.add("unknown-key", n, field.key_line, f"unknown key {key}")
+    for name, line in _missing(item):
+        found.add("field-missing", n, line, f"{name} is missing or empty")
+    if kind not in _TYPE_FIELDS:
+        found.add(
+            "filter-type-invalid",
+            n,
+            fields["filter_type"].key_line,
+            "filter_type must be file, dir or dynamic",
+        )
+    expression = values.get("translation_files_expression")
+    if expression and "<lang>" not in expression:
+        line = fields["translation_files_expression"].key_line
+        found.add(
+            "lang-placeholder-missing",
+            n,
+            line,
+            "translation_files_expression has no <lang>",
+        )
+    for name in _PATH_FIELDS + ("ignore_dirs", "ignore_files"):
+        if name not in fields:
+            continue
+        node = fields[name].value
+        nodes = node.items if isinstance(node, Seq) else [node]
+        for each in nodes:
+            text = _text(each)
+            if text and _clean(text) is None:
+                found.add(
+                    "path-invalid",
+                    n,
+                    fields[name].key_line,
+                    f"{name} must stay inside the repo: no .. part",
+                )
+                break
+
+
+def _check_settings(found: _Findings, node: Map) -> None:
+    for entry in node.entries:
+        if entry.key != "settings" or not isinstance(entry.value, Map):
+            continue
+        for field in entry.value.entries:
+            if field.key not in _SETTINGS_KEYS:
+                found.add(
+                    "unknown-key",
+                    "settings",
+                    field.key_line,
+                    f"unknown key {field.key} under settings",
+                    warn=True,
+                )
+            elif field.key == "language_mapping":
+                value = field.value
+                empty = isinstance(value, Scalar) and not value.text
+                good = isinstance(value, Map) and all(
+                    isinstance(i.value, Scalar) and i.value.text for i in value.entries
+                )
+                if not (empty or good):
+                    found.add(
+                        "language-mapping-invalid",
+                        "settings",
+                        field.key_line,
+                        "language_mapping must map each language code to a code",
+                    )
+
+
+def _joined(numbers: List[Any]) -> str:
+    names = [str(n) for n in numbers]
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _check_matches(
+    found: _Findings,
+    filters: List[Filter],
+    lines: Dict[int, int],
+    mapping: Dict[str, str],
+    given: Dict[str, Dict[str, Any]],
+    first_line: int,
+) -> None:
+    """The repo, coverage and translation rules, on each filter's matches."""
+    owners: Dict[str, List[int]] = {}
+    for item in filters:
+        n = item["index"] + 1
+        hits = [hit for hit in item["files"] if hit["source"] in given]
+        if "error" not in item and not item["files"]:
+            what = (
+                f"source_file {item['source_file']} is not in the repo"
+                if item["filter_type"] == "file"
+                else "the entry matches no file in the repo"
+            )
+            found.add("source-not-found", n, lines[n], what)
+        extra = [hit["source"] for hit in item["files"] if hit["source"] not in given]
+        if item["filter_type"] == "dir" and hits and extra:
+            found.add(
+                "pattern-matches-extra",
+                n,
+                lines[n],
+                f"the entry also matches {len(extra)} file(s) that are not source "
+                f"files, for example {extra[0]}",
+            )
+        for hit in hits:
+            owners.setdefault(hit["source"], []).append(n)
+            for each in given[hit["source"]]["translations"]:
+                code = each.get("transifex_code") or each["language"]
+                wanted = hit["pattern"].replace("<lang>", mapping.get(code, code))
+                if wanted != each["path"]:
+                    found.add(
+                        "translation-mismatch",
+                        n,
+                        lines[n],
+                        f"translation_files_expression does not give {each['path']}",
+                    )
+                    break
+    for path in sorted(given):
+        who = owners.get(path, [])
+        if not who:
+            found.add(
+                "source-uncovered",
+                None,
+                first_line,
+                f"{path} is matched by no entry",
+            )
+        elif len(who) > 1:
+            found.add(
+                "source-matched-twice",
+                who[0],
+                lines[who[0]],
+                f"{path} is matched by entries {_joined(who)}",
+            )
+
+
+def _check_languages(
+    found: _Findings,
+    node: Map,
+    given: Dict[str, Dict[str, Any]],
+    project: Dict[str, Any],
+    first_line: int,
+) -> None:
+    """The language mapping against the project's codes: a repo code spelled
+    unlike its project code needs an entry, an entry to the same spelling is not
+    needed, and one language spelled two ways can't be mapped at all."""
+    spellings: Dict[str, Set[str]] = {}
+    for source in given.values():
+        for each in source["translations"]:
+            code = each["language"]
+            spellings.setdefault(languages.key(code), set()).add(code)
+    mapping: Dict[str, Optional[str]] = {}
+    lines: Dict[str, int] = {}
+    line = first_line
+    for entry in node.entries:
+        if entry.key != "settings" or not isinstance(entry.value, Map):
+            continue
+        for field in entry.value.entries:
+            if field.key == "language_mapping" and isinstance(field.value, Map):
+                line = field.key_line
+                for item in field.value.entries:
+                    mapping[item.key] = _text(item.value)
+                    lines[item.key] = item.key_line
+    for tx, local in mapping.items():
+        if tx == local:
+            found.add(
+                "language-mapping-unneeded",
+                "settings",
+                lines[tx],
+                f"language_mapping maps {tx} to the same code",
+            )
+    codes = set(project["languages"]) | {project["source_language"]}
+    for group in sorted(spellings.values(), key=sorted):
+        if len(group) > 1:
+            found.add(
+                "language-conflict",
+                None,
+                first_line,
+                f"one language is spelled {_joined(sorted(group))}; one mapping "
+                "applies to the whole config",
+            )
+            continue
+        spelled = next(iter(group))
+        code = languages.match(spelled, codes)
+        if code is not None and code != spelled and code not in mapping:
+            found.add(
+                "language-mapping-missing",
+                "settings",
+                line,
+                f"{spelled} files need the language_mapping entry {code}: {spelled}",
+            )
+
+
+def check(
+    text: str,
+    repo: Optional[PathLike] = None,
+    sources: Iterable[Dict[str, Any]] = (),
+    left_out: Iterable[str] = (),
+    resources: Optional[Iterable[str]] = None,
+    branch: Optional[str] = None,
+    service: Optional[str] = None,
+    repository: Optional[str] = None,
+    project: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """The rules' findings for the config `text`, as `check` prints them.
+
+    `ok` is true when there is no problem; a warning never changes it. With a
+    `repo`, each entry's matches in it are checked against `sources` (each
+    `{"path", "translations": [{"path", "language", "transifex_code"?}]}`, repo
+    paths) and `left_out`; without one, only the text is checked and nothing is
+    kept. A well-formed entry that matches none of the sources is a kept one: its
+    findings are warnings; an entry the matcher refuses is never kept. With
+    `resources` too, `link` gives each matched source's GitApp resource. With a
+    `project` (`{"source_language", "languages"}`), the language mapping is
+    checked against its codes.
+    """
+    found = _Findings(set())
+    entries: List[Dict[str, Any]] = []
+    matched: Set[str] = set()
+    try:
+        root = yaml_reader.read(text)
+    except ParseError as exc:
+        found.add("yaml-invalid", None, exc.line, "the file is not valid YAML")
+        root = None
+    except RecursionError:
+        found.add("yaml-invalid", None, 1, "the file is nested too deeply")
+        root = None
+    if not found.problems:
+        node = _config_node(root)
+        # a `git:` key without filters still replaces a root list
+        seq = _filters(node)
+        if seq is None or not isinstance(node, Map):
+            first = root.line if isinstance(root, (Map, Seq)) else 1
+            found.add("not-gitapp", None, first, _STRUCTURE_MESSAGE)
+        else:
+            maps = [item for item in seq.items if isinstance(item, Map)]
+            filters: List[Filter] = []
+            given: Dict[str, Dict[str, Any]] = {}
+            if repo is not None:
+                left = set(left_out)
+                given = {s["path"]: s for s in sources if s["path"] not in left}
+                filters = [_declared(i, item) for i, item in enumerate(maps)]
+                mapping = _settings(node)[1]
+                _match(repo, filters, mapping, shared=True)
+                # only a well-formed entry that matches no given source is kept;
+                # one the matcher refuses, or that lacks a required field,
+                # blocks like any other
+                found.kept = {
+                    f["index"] + 1
+                    for f in filters
+                    if "error" not in f
+                    and not _missing(maps[f["index"]])
+                    and not any(hit["source"] in given for hit in f["files"])
+                }
+            for entry in node.entries:
+                if entry.key not in _TOP_KEYS:
+                    found.add(
+                        "unknown-key", None, entry.key_line, f"unknown key {entry.key}"
+                    )
+            for n, item in enumerate(maps, start=1):
+                _check_filter(found, n, item)
+            _check_settings(found, node)
+            if repo is not None:
+                lines = {n: item.line for n, item in enumerate(maps, start=1)}
+                _check_matches(found, filters, lines, mapping, given, seq.line)
+                if project is not None:
+                    _check_languages(found, node, given, project, seq.line)
+                for each in filters:
+                    shown = sorted(
+                        h["source"] for h in each["files"] if h["source"] in given
+                    )
+                    matched.update(shown)
+                    entries.append(
+                        {
+                            "n": each["index"] + 1,
+                            "line": lines[each["index"] + 1],
+                            "filter_type": each["filter_type"],
+                            "sources": shown[:ENTRY_SOURCES],
+                            "sources_more": max(0, len(shown) - ENTRY_SOURCES),
+                        }
+                    )
+    return {
+        "ok": not found.problems and not found.more,
+        "problems": found.problems,
+        "problems_more": found.more,
+        "warnings": found.warnings,
+        "entries": entries,
+        "link": None
+        if repo is None or resources is None
+        else _link(sorted(matched), set(resources), branch, service, repository),
+    }
+
+
+def _resource_name(service: str, repository: str, branch: str, path: str) -> str:
+    """GitApp's resource slug for a source file, as its public auto-syncing pages
+    give it: the md5 of `<service>#<repository>#<branch>#<path>`."""
+    text = f"{service}#{repository}#{branch}#{path}"
+    return hashlib.md5(text.encode("utf-8"), usedforsecurity=False).hexdigest()
+
+
+def _link(
+    paths: List[str],
+    resources: Set[str],
+    branch: Optional[str],
+    service: Optional[str],
+    repository: Optional[str],
+) -> Dict[str, Any]:
+    """Each source in `paths` with its resource in `resources`, or None. With no
+    branch, service or repository, none has one: never a false "linked"."""
+    found: List[Dict[str, Any]] = []
+    for path in paths:
+        name = None
+        if branch and service and repository:
+            name = _resource_name(service, repository, branch, path)
+        found.append({"path": path, "resource": name if name in resources else None})
+    with_resource = sum(1 for item in found if item["resource"])
+    return {
+        "linked": bool(found) and with_resource == len(found),
+        "with_resource": with_resource,
+        "sources": found,
+    }
+
+
+_STRUCTURE_MESSAGE = "the file is not a GitApp config: it has no list of filters"
+
+
 # --- remote -----------------------------------------------------------------------
 
 _SCHEME_URL = re.compile(r"^([A-Za-z][A-Za-z0-9+.\-]*)://(.*)$", re.DOTALL)
@@ -491,6 +924,28 @@ def parse_host(url: str) -> Optional[str]:
     return None
 
 
+def parse_repository(url: str) -> Optional[str]:
+    """The path a remote URL names after its host (`owner/repo`), as written, or
+    `None` when it names no host or no path. The scheme, user, password, token,
+    port, query, fragment, slashes at either end and a `.git` suffix are left out.
+    """
+    if parse_host(url) is None:
+        return None
+    text = url.strip()
+    scheme = _SCHEME_URL.match(text)
+    if scheme:
+        rest = scheme.group(2)
+        authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+        path = re.split(r"[?#]", rest[len(authority) :], maxsplit=1)[0]
+    else:
+        scp = _SCP_URL.match(text)
+        path = text[scp.end() :] if scp else ""
+    path = path.strip("/")
+    if path.endswith(".git"):
+        path = path[: -len(".git")].strip("/")
+    return path or None
+
+
 def _git_env() -> Dict[str, str]:
     """A small environment for git: no `GIT_*` variable of the caller's reaches it."""
     env = {
@@ -542,7 +997,8 @@ def _git(git: str, root: str, *args: str) -> Optional[str]:
 
 
 def remotes(repo: PathLike) -> Dict[str, Any]:
-    """`{"remotes": [{"name", "host"}]}`, sorted by name; the URL is never kept.
+    """`{"remotes": [{"name", "host", "repository"}]}`, sorted by name; the URL is
+    never kept.
 
     With no `git`, or outside a repo, the list is empty and `reason` says why.
     """
@@ -556,11 +1012,128 @@ def remotes(repo: PathLike) -> Dict[str, Any]:
     found = []
     for name in sorted({line.strip() for line in names.splitlines() if line.strip()}):
         url = _git(git, root, "remote", "get-url", name) or ""
-        found.append({"name": name, "host": parse_host(url)})
+        found.append(
+            {"name": name, "host": parse_host(url), "repository": parse_repository(url)}
+        )
     return {"remotes": found}
 
 
 # --- command line -----------------------------------------------------------------
+
+
+def _config_text(args: argparse.Namespace, request: Dict[str, Any]) -> str:
+    """The text `check` validates: stdin's `config`, or the repo file `--file`."""
+    text = request.get("config")
+    if args.file is None:
+        if not isinstance(text, str):
+            fail("bad input", field="config")
+        return text
+    if text is not None:
+        fail("bad input", field="config")
+    try:
+        return read_text(guard_path(args.repo, args.file, written=False))[0]
+    except PathRefused as exc:
+        fail("file refused", code=exc.code)
+    except TextDecodeError as exc:
+        fail("not valid text", line=exc.line)
+    except OSError:
+        fail("cannot read the file")
+
+
+def _repo_path(repo: str, value: Any, field: str) -> str:
+    """A repo path from stdin, cleaned; a bad one is `fail`."""
+    path = _clean(value) if isinstance(value, str) else None
+    if not path:
+        fail("bad input", field=field)
+    try:
+        guard_path(repo, path, written=False)
+    except PathRefused as exc:
+        fail("file refused", code=exc.code, field=field)
+    return path
+
+
+def _list_of(request: Dict[str, Any], field: str) -> List[Any]:
+    value = request.get(field)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        fail("bad input", field=field)
+    return value
+
+
+def _required_sources(request: Dict[str, Any]) -> None:
+    if not request.get("sources"):
+        fail("bad input", field="sources")
+
+
+def _sources_in(
+    repo: str, request: Dict[str, Any]
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """stdin's `sources` (each path with its translations) and `left_out`, with
+    their paths cleaned; `sources` must be a non-empty list and `left_out` may be
+    missing; a bad one is `fail`."""
+    _required_sources(request)
+    sources: List[Dict[str, Any]] = []
+    for item in _list_of(request, "sources"):
+        if not isinstance(item, dict):
+            fail("bad input", field="sources")
+        translations: List[Dict[str, str]] = []
+        for each in _list_of(item, "translations"):
+            language = each.get("language") if isinstance(each, dict) else None
+            code = each.get("transifex_code") if isinstance(each, dict) else None
+            if not isinstance(language, str) or not isinstance(code or "", str):
+                fail("bad input", field="sources")
+            translations.append(
+                {
+                    "path": _repo_path(repo, each.get("path"), "sources"),
+                    "language": language,
+                    "transifex_code": code or "",
+                }
+            )
+        sources.append(
+            {
+                "path": _repo_path(repo, item.get("path"), "sources"),
+                "translations": translations,
+            }
+        )
+    left_out = [_repo_path(repo, p, "left_out") for p in _list_of(request, "left_out")]
+    return sources, left_out
+
+
+def _link_in(
+    request: Dict[str, Any],
+) -> Tuple[Optional[List[str]], Dict[str, Optional[str]]]:
+    """stdin's `resources` (a list of slugs, or missing) and the `branch`,
+    `service` and `repository` they are matched with; a bad one is `fail`."""
+    resources = request.get("resources")
+    if resources is not None and not (
+        isinstance(resources, list) and all(isinstance(r, str) for r in resources)
+    ):
+        fail("bad input", field="resources")
+    given: Dict[str, Optional[str]] = {}
+    for field in ("branch", "service", "repository"):
+        value = request.get(field)
+        if value is not None and not isinstance(value, str):
+            fail("bad input", field=field)
+        given[field] = value
+    return resources, given
+
+
+def _project_in(request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """stdin's `project`: null, or its source language and target languages."""
+    project = request.get("project")
+    if project is None:
+        return None
+    if not isinstance(project, dict):
+        fail("bad input", field="project")
+    codes = project.get("languages")
+    if not (
+        isinstance(project.get("source_language"), str)
+        and isinstance(codes, list)
+        and all(isinstance(code, str) for code in codes)
+    ):
+        fail("bad input", field="project")
+    return {"source_language": project["source_language"], "languages": codes}
 
 
 def main() -> None:
@@ -571,8 +1144,13 @@ def main() -> None:
     )
     reading.add_argument("--repo", default=".")
     reading.add_argument("--file", required=True)
-    remote = commands.add_parser("remote", help="the host of each git remote")
+    remote = commands.add_parser(
+        "remote", help="the host and repository of each git remote"
+    )
     remote.add_argument("--repo", default=".")
+    checking = commands.add_parser("check", help="check the text of a GitApp config")
+    checking.add_argument("--repo", default=".")
+    checking.add_argument("--file")
     args = parser.parse_args()
     if args.command is None:
         fail("usage")
@@ -580,6 +1158,17 @@ def main() -> None:
         fail("repo is not a folder")
     if args.command == "remote":
         ok(remotes(args.repo))
+    if args.command == "check":
+        request = load_request(sys.stdin.buffer.read())
+        text = _config_text(args, request)
+        sources, left_out = _sources_in(args.repo, request)
+        resources, link = _link_in(request)
+        project = _project_in(request)
+        ok(
+            check(
+                text, args.repo, sources, left_out, resources, project=project, **link
+            )
+        )
     try:
         result = files(args.repo, args.file)
     except FileNotFoundError:

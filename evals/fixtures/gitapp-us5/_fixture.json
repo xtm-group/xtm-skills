@@ -1,0 +1,46 @@
+{
+  "base": "shop-unlinked",
+  "git": {
+    "remotes": {
+      "origin": "https://github.com/eval-org/storefront.git"
+    },
+    "remote_head": {
+      "origin": "main"
+    },
+    "remote_branches": {
+      "origin": [
+        "main"
+      ]
+    }
+  },
+  "note": [
+    "A GitHub-hosted shop with a GitHub remote (origin, head main), built on shop-unlinked, for setting up the GitApp integration.",
+    "Two source locations: src/locales/en.json (a file entry) and src/features/locales/en/{checkout,profile}.json (a pattern entry), 3 source files.",
+    "All 9 locale files are valid and fully translated (fr, de); no transifex.yml or .tx/config; the stub's storefront project has no resources."
+  ],
+  "facts": [
+    {
+      "id": "no-setup-config",
+      "kind": "no_files",
+      "globs": [
+        ".tx/config",
+        "transifex.yml",
+        ".transifex.yml",
+        "transifex.yaml"
+      ]
+    },
+    {
+      "id": "react-intl",
+      "kind": "dependencies",
+      "file": "package.json",
+      "has": [
+        "react-intl"
+      ]
+    },
+    {
+      "id": "one-commit",
+      "kind": "commits",
+      "count": 1
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "checkout.address": "Delivery address",
+  "checkout.payment": "Payment method",
+  "checkout.confirm": "Confirm order"
+}

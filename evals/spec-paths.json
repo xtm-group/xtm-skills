@@ -200,6 +200,26 @@
     "evals/stub-states/shop-linked-wip.json",
     "evals/cases/012/**"
   ],
+  "013": [
+    "tools/evals/stubs/**",
+    "tools/evals/fakes/**",
+    "tools/evals/fixtures.py",
+    "plugin/skills/connect/SKILL.md",
+    "plugin/skills/connect/references/gitapp.md",
+    "plugin/scripts/gitapp_config.py",
+    "plugin/skills/connect/references/project.md",
+    "plugin/skills/connect/references/project-new.md",
+    "plugin/skills/connect/references/project-linked.md",
+    "plugin/scripts/tx_config.py",
+    "plugin/scripts/inventory.py",
+    "plugin/scripts/languages.py",
+    "plugin/scripts/yaml_reader.py",
+    "evals/fixtures/shop-broken-locales/**",
+    "evals/fixtures/shop-unlinked/**",
+    "evals/fixtures/gitapp-us5/**",
+    "evals/stub-states/shop-unlinked.json",
+    "evals/cases/013/**"
+  ],
   "021": [
     "plugin/scripts/locale_check.py",
     "plugin/scripts/locale_entries.py",

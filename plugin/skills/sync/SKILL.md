@@ -57,6 +57,8 @@ description: >-
 
 ## Steps
 
+**GitApp.** When the repo's setup is GitApp (precondition 1 of [references/file-sync.md](references/file-sync.md)), follow [references/gitapp-sync.md](references/gitapp-sync.md) before any push or pull, in place of the steps below.
+
 **Push source.** When the developer asks to push source strings, or the localize workflow reaches this step within their request, read [references/file-sync.md](references/file-sync.md), then follow [references/push-source.md](references/push-source.md).
 
 **After a push.** On the developer's yes to a source or translation push preview, read [references/after-a-push.md](references/after-a-push.md) before running anything. For a source push, start with its step 0; for a translation push, follow push-translations.md's After the yes.
