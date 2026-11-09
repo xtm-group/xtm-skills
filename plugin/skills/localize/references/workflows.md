@@ -50,10 +50,10 @@ The plan of `references/workflow-plan.md`, every value from the looking, approve
   | Source format | Holds | Offers |
   | --- | --- | --- |
   | Structured JSON | notes and limits | before the push only |
-  | PO, XLIFF, Android XML, YAML | notes only | both: the second for the limits |
+  | PO, XLIFF, Android XML, YAML, ARB | notes only | both: the second for the limits |
   | Key-value JSON | neither | after the push only |
   | Native (the marked calls' `_comment`, `_charlimit`) | notes and limits | before the push only |
-  | Any other format (STRINGS, STRINGSDICT, XCSTRINGS, ARB, RESX, PROPERTIES, Chrome JSON, …) | not listed | none: the developer can ask for context |
+  | Any other format (STRINGS, STRINGSDICT, XCSTRINGS, RESX, PROPERTIES, Chrome JSON, …) | not listed | none: the developer can ask for context |
 
   The Translator context question decides whether these run; the table decides where.
 - **Native in this version:** the Native setup (marking and the Native config) isn't available yet. On Native, once the type is fixed, say "Native setup isn't available in this version; nothing was changed.", plan no row and run nothing.

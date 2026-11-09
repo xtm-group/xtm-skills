@@ -1899,3 +1899,954 @@ def test_verify_carries_an_only_check_to_the_written_files(repo: Path) -> None:
     )
     write(repo / EN, after)
     assert run_verify(repo, diff, checked["digest"], **options) == {"ok": True}
+
+
+# ARB: the note is the `description` of the string's `@<key>` object
+
+ARB_PATH = "lib/l10n/app_en.arb"
+ARB_BEFORE = '{\n  "title": "Shop",\n  "cart": "Cart",\n  "@cart": {\n    "type": "text"\n  }\n}\n'
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        # a new `@title` object right after the string
+        '{\n  "title": "Shop",\n  "@title": {\n    "description": "App bar"\n  },\n'
+        '  "cart": "Cart",\n  "@cart": {\n    "type": "text"\n  }\n}\n',
+        # the same on one line
+        '{\n  "title": "Shop",\n  "@title": {"description": "App bar"},\n'
+        '  "cart": "Cart",\n  "@cart": {\n    "type": "text"\n  }\n}\n',
+        # a description added to the `@cart` object the string has
+        '{\n  "title": "Shop",\n  "cart": "Cart",\n  "@cart": {\n    "type": "text",\n'
+        '    "description": "Cart tab"\n  }\n}\n',
+        # a new `@title` object at the end, away from its string
+        '{\n  "title": "Shop",\n  "cart": "Cart",\n  "@cart": {\n    "type": "text"\n  },\n'
+        '  "@title": {"description": "App bar"}\n}\n',
+    ],
+    ids=["new-object", "one-line", "existing-object", "object-at-the-end"],
+)
+def test_only_passes_an_arb_note_written_after_its_string(
+    repo: Path, after: str
+) -> None:
+    assert run_only(repo, ARB_PATH, "ARB", ARB_BEFORE, after, ("note",))["ok"] is True
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        # a new string, not a note
+        ARB_BEFORE.replace('"Cart",', '"Cart",\n  "extra": "X",'),
+        # a type that would hide the string from Transifex
+        ARB_BEFORE.replace('"text"', '"image"'),
+        # a placeholder's description is no note of the string
+        ARB_BEFORE.replace(
+            '"type": "text"',
+            '"type": "text",\n    "placeholders": {"n": {"description": "x"}}',
+        ),
+        # metadata moved to another key
+        ARB_BEFORE.replace('"@cart"', '"@ghost"'),
+        # a brace moved: the type leaves the `@cart` object
+        ARB_BEFORE.replace('{\n    "type": "text"\n  }', '{},\n    "type": "text"\n  '),
+    ],
+    ids=[
+        "new-string",
+        "type-changed",
+        "placeholder-description",
+        "metadata-renamed",
+        "brace-moved",
+    ],
+)
+def test_only_refuses_any_other_arb_change(repo: Path, after: str) -> None:
+    result = run_only(repo, ARB_PATH, "ARB", ARB_BEFORE, after, ("note",))
+    assert result["ok"] is False
+
+
+def test_only_refuses_an_arb_note_removed(repo: Path) -> None:
+    before = ARB_BEFORE.replace('"type": "text"', '"type": "text", "description": "d"')
+    result = run_only(repo, ARB_PATH, "ARB", before, ARB_BEFORE, ("note",))
+    assert result["ok"] is False
+
+
+# formats with no parser: a diff may only add, fill or replace notes
+
+STRINGS_PATH = "en.lproj/Localizable.strings"
+STRINGS_BEFORE = '"title" = "Shop";\n\n/* Cart tab */\n"cart" = "Cart";\n'
+XCSTRINGS_PATH = "Localizable.xcstrings"
+XCSTRINGS_BEFORE = (
+    '{\n  "sourceLanguage" : "en",\n  "strings" : {\n    "title" : {\n'
+    '      "extractionState" : "manual"\n    }\n  },\n  "version" : "1.0"\n}\n'
+)
+RESX_PATH = "Resources/Strings.resx"
+RESX_BEFORE = (
+    '<root>\n  <data name="title" xml:space="preserve">\n'
+    "    <value>Shop</value>\n  </data>\n</root>\n"
+)
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after",
+    [
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            STRINGS_BEFORE,
+            '/* App bar title */\n"title" = "Shop";\n\n/* Cart tab */\n"cart" = "Cart";\n',
+        ),
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            STRINGS_BEFORE,
+            STRINGS_BEFORE.replace("/* Cart tab */", "/* The cart tab label */"),
+        ),
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            XCSTRINGS_BEFORE,
+            XCSTRINGS_BEFORE.replace(
+                '    "title" : {\n',
+                '    "title" : {\n      "comment" : "App bar title",\n',
+            ),
+        ),
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace(
+                "</value>\n", "</value>\n    <comment>App bar title</comment>\n"
+            ),
+        ),
+    ],
+    ids=["strings-added", "strings-replaced", "xcstrings-added", "resx-added"],
+)
+def test_only_passes_a_note_in_a_format_with_no_parser(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    assert run_only(repo, path, fmt, before, after, ("note",))["ok"] is True
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after",
+    [
+        # a text change
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            STRINGS_BEFORE,
+            STRINGS_BEFORE.replace("Shop", "Store"),
+        ),
+        # a new string
+        (STRINGS_PATH, "STRINGS", STRINGS_BEFORE, STRINGS_BEFORE + '"x" = "X";\n'),
+        # a removed note
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            STRINGS_BEFORE,
+            STRINGS_BEFORE.replace("/* Cart tab */\n", ""),
+        ),
+        # a comment on the line of a string is no note
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            STRINGS_BEFORE,
+            STRINGS_BEFORE.replace('"Shop";', '"Shop"; /* x */'),
+        ),
+        # a comment-like text inside a value
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            '"a" = "/* old */";\n',
+            '"a" = "/* new */";\n',
+        ),
+        # a note that breaks the JSON
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            XCSTRINGS_BEFORE,
+            XCSTRINGS_BEFORE.replace(
+                '    "title" : {\n', '    "title" : {\n      "comment" : "x"\n'
+            ),
+        ),
+        # a value change next to a note
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace(
+                "<value>Shop</value>", "<value>Store</value><comment>x</comment>"
+            ),
+        ),
+        # a note line inside a comment closes it early
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            '/*\n Old notes\n */\n"a" = "A";\n',
+            '/*\n/* x */\n Old notes\n */\n"a" = "A";\n',
+        ),
+        # a note line inside a value spanning lines is text
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            '"a" = "one\ntwo";\n',
+            '"a" = "one\n/* x */\ntwo";\n',
+        ),
+        # a comma dropped from a translation
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            XCSTRINGS_BEFORE.replace('"manual"', '"Oui, merci"'),
+            XCSTRINGS_BEFORE.replace('"manual"', '"Oui merci"'),
+        ),
+        # a comment put inside the value changes the text
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace("Shop</value>", "Shop<comment>x</comment></value>"),
+        ),
+        # an unescaped ampersand breaks the XML
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace(
+                "</value>\n", "</value>\n    <comment>A & B</comment>\n"
+            ),
+        ),
+        # a second comment in one `data` is no note
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE.replace("</value>\n", "</value>\n    <comment>a</comment>\n"),
+            RESX_BEFORE.replace(
+                "</value>\n", "</value>\n    <comment>a</comment><comment>b</comment>\n"
+            ),
+        ),
+        # a format named for a file of another kind
+        ("app/en.json", "STRINGS", '{"a": "A"}\n', '/* x */\n{"a": "A"}\n'),
+        # an earlier copy of a string, hidden by the later one when read
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            XCSTRINGS_BEFORE,
+            XCSTRINGS_BEFORE.replace(
+                '  "strings" : {\n',
+                '  "strings" : {\n    "title" : {"comment" : "x", "state" : "new"},\n',
+            ),
+        ),
+        # a comment alone on a line inside a statement is no note
+        (STRINGS_PATH, "STRINGS", '"a" =\n "A";\n', '"a" =\n/* x */\n "A";\n'),
+        # text added between elements
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace("</value>\n", "</value>\n    junk\n"),
+        ),
+    ],
+    ids=[
+        "strings-text",
+        "strings-new-string",
+        "strings-note-removed",
+        "strings-trailing-comment",
+        "strings-comment-in-value",
+        "xcstrings-invalid-json",
+        "resx-value",
+        "strings-note-inside-a-comment",
+        "strings-note-inside-a-value",
+        "xcstrings-comma-in-value",
+        "resx-note-inside-value",
+        "resx-broken-xml",
+        "resx-second-note",
+        "strings-format-on-a-json-file",
+        "xcstrings-duplicate-key",
+        "strings-note-inside-a-statement",
+        "resx-text-between-elements",
+    ],
+)
+def test_only_refuses_anything_but_a_note_in_a_format_with_no_parser(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    assert run_only(repo, path, fmt, before, after, ("note",))["ok"] is False
+
+
+@pytest.mark.parametrize("only", [("limit",), ("note", "limit")])
+def test_a_format_with_no_parser_takes_notes_only(
+    repo: Path, only: Tuple[str, ...]
+) -> None:
+    after = "/* x */\n" + STRINGS_BEFORE
+    result = run_only(repo, STRINGS_PATH, "STRINGS", STRINGS_BEFORE, after, only)
+    assert first_failure(result) == ("entries", None)
+
+
+def test_a_format_with_no_parser_is_checked_only_for_notes(repo: Path) -> None:
+    (repo / "en.lproj").mkdir()
+    write(repo / STRINGS_PATH, STRINGS_BEFORE)
+    diff = diff_of(STRINGS_PATH, STRINGS_BEFORE, "/* x */\n" + STRINGS_BEFORE)
+    locale = [{"path": STRINGS_PATH, "format": "STRINGS"}]
+    result = run_check(repo, diff, locale_files=locale, entries="keep")
+    assert first_failure(result) == ("entries", None)
+
+
+def test_a_fix_to_an_arb_file_that_does_not_parse_cannot_turn_metadata_into_a_string(
+    repo: Path,
+) -> None:
+    before = '{\n "a": "A",\n "@x": "Pay now",\n}\n'
+    after = '{\n "a": "A",\n "x": "Pay now"\n}\n'
+    (repo / "lib").mkdir()
+    write(repo / "lib/app_fr.arb", before)
+    result = run_check(
+        repo,
+        diff_of("lib/app_fr.arb", before, after),
+        locale_files=[{"path": "lib/app_fr.arb", "format": "ARB"}],
+        entries="fix",
+        items=[{"file": "lib/app_fr.arb", "line": 3}],
+    )
+    assert first_failure(result) == ("no-new-text", "a word changes")
+
+
+# a fix to a file no parser here reads: only the named lines are rewritten
+
+PROPERTIES_PATH = "src/messages.properties"
+PROPERTIES_BEFORE = "greeting=Hello {0}\nbye=Bye\n"
+
+
+def run_rewrite(repo: Path, path: str, fmt: str, before: str, after: str) -> Result:
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    write(repo / path, before)
+    return run_check(
+        repo,
+        diff_of(path, before, after),
+        locale_files=[{"path": path, "format": fmt}],
+        entries="fix",
+        items=[{"file": path, "line": 1}],
+    )
+
+
+def test_a_fix_rewrites_a_named_line_of_a_file_with_no_parser(repo: Path) -> None:
+    after = PROPERTIES_BEFORE.replace("{0}", "{0}!")
+    result = run_rewrite(repo, PROPERTIES_PATH, "PROPERTIES", PROPERTIES_BEFORE, after)
+    assert result["ok"] is True
+
+
+@pytest.mark.parametrize(
+    "after, failure",
+    [
+        # a line added next to the named one
+        (
+            "greeting=Hello {0}!\nadmin.password=hunter2\nbye=Bye\n",
+            ("lines", "a line is added"),
+        ),
+        # a line the items don't name
+        (
+            "greeting=Hello {0}\nbye=Goodbye\n",
+            ("lines", "a line the items don't name changes"),
+        ),
+        # the named line removed
+        ("bye=Bye\n", ("lines", "a line is removed with no replacement")),
+        # the named line rewritten with another key
+        (
+            "admin.password=hunter2\nbye=Bye\n",
+            ("lines", "a fixed line changes more than its value"),
+        ),
+    ],
+    ids=["line-added", "other-line", "named-line-removed", "key-changed"],
+)
+def test_a_fix_to_a_file_with_no_parser_changes_nothing_else(
+    repo: Path, after: str, failure: Tuple[str, str]
+) -> None:
+    result = run_rewrite(repo, PROPERTIES_PATH, "PROPERTIES", PROPERTIES_BEFORE, after)
+    assert result["ok"] is False
+    assert (result["failures"][0]["rule"], result["failures"][0]["detail"]) == failure
+
+
+@pytest.mark.parametrize(
+    "path, fmt",
+    [
+        ("src/messages.json", "PROPERTIES"),
+        ("lib/l10n/app_en.json", "ARB"),
+        ("_locales/en/mymessages.json", "CHROME"),
+    ],
+    ids=["properties", "arb", "chrome"],
+)
+def test_the_named_format_must_fit_the_file_name(
+    repo: Path, path: str, fmt: str
+) -> None:
+    before = '{"a": "A"}\n'
+    result = run_rewrite(repo, path, fmt, before, '{"a": "B"}\n')
+    assert result["ok"] is False and result["failures"][0]["rule"] == "entries"
+    assert result["failures"][0]["detail"].startswith(f"a {fmt} file is named")
+
+
+def test_only_refuses_a_change_to_a_key_arb_doesnt_count_as_a_string(
+    repo: Path,
+) -> None:
+    before = '{\n  "logo": "a,b",\n  "@logo": {"type": "image"}\n}\n'
+    after = before.replace('"a,b"', '"ab"')
+    result = run_only(repo, ARB_PATH, "ARB", before, after, ("note",))
+    assert result["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after",
+    [
+        (STRINGS_PATH, "STRINGS", '"a" = "A";\n', '"a" = "B";\n'),
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace("<value>Shop</value>", "<value>Store</value>"),
+        ),
+        (
+            "_locales/en/messages.json",
+            "CHROME",
+            '{\n"a": {\n"message": "A"\n}\n}\n',
+            '{\n"a": {\n"message": "B"\n}\n}\n',
+        ),
+    ],
+    ids=["strings", "resx", "chrome"],
+)
+def test_a_fix_keeps_the_key_or_tags_of_the_line_it_rewrites(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    line = 3 if fmt in ("RESX", "CHROME") else 1
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    write(repo / path, before)
+    result = run_check(
+        repo,
+        diff_of(path, before, after),
+        locale_files=[{"path": path, "format": fmt}],
+        entries="fix",
+        items=[{"file": path, "line": line}],
+    )
+    assert result["ok"] is True
+
+
+def test_a_fix_cannot_rename_a_strings_key(repo: Path) -> None:
+    before, after = '"hello" = "Hello";\n', '"hullo" = "Hello";\n'
+    result = run_rewrite(repo, STRINGS_PATH, "STRINGS", before, after)
+    assert result["ok"] is False
+    assert result["failures"][0]["detail"] == "a fixed line changes more than its value"
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after",
+    [
+        # a string added to a line the items don't name, keeping its tokens
+        (
+            "lang/en.php",
+            "PHP_ARRAY",
+            "<?php\nreturn [\n    'a' => 'Hello',\n    'b' => 'World',\n];\n",
+            "<?php\nreturn [\n    'a' => 'Hello',\n    'b' => 'World', 'c' => 'x',\n];\n",
+        ),
+        # code after the value of the named line
+        (
+            "lang/en.php",
+            "PHP_ARRAY",
+            "<?php\nreturn [\n    'a' => 'Hello',\n];\n",
+            "<?php\nreturn [\n    'a' => 'Helo' . system('id'),\n];\n",
+        ),
+        # code a PHP string in double quotes runs
+        (
+            "lang/en.php",
+            "PHP_ARRAY",
+            "<?php\nreturn [\n    'a' => \"Hello\",\n];\n",
+            "<?php\nreturn [\n    'a' => \"Helo {${system('id')}}\",\n];\n",
+        ),
+        # a second entry on the named line
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            '/* x */\n"a" = "b";\n',
+            '/* x */\n"a" = "c"; "d" = "e";\n',
+        ),
+        # a named line with no value, so no key to keep
+        (
+            "lang/en.php",
+            "PHP_ARRAY",
+            "<?php\nreturn [\n    'a' => 'Hello',\n];\n",
+            "<?php\nexec($x); return [\n    'a' => 'Hello',\n];\n",
+        ),
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            '{\n  "strings" : {\n  }\n}\n',
+            '{\n  "strings" : {\n  }, "x" : 1\n}\n',
+        ),
+        # a properties value ending in a lone backslash runs on into the next line
+        (
+            PROPERTIES_PATH,
+            "PROPERTIES",
+            "a=Hello\nadmin=no\n",
+            "a=Hello \\\nadmin=no\n",
+        ),
+    ],
+    ids=[
+        "php-other-line-gains-a-string",
+        "php-code-after-the-value",
+        "php-interpolation",
+        "strings-second-entry",
+        "php-line-with-no-value",
+        "xcstrings-line-with-no-value",
+        "properties-continuation",
+    ],
+)
+def test_a_fix_to_a_file_with_no_parser_changes_only_the_named_value(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    write(repo / path, before)
+    changed = next(
+        number
+        for number, (old, new) in enumerate(
+            zip(before.splitlines(), after.splitlines()), start=1
+        )
+        if old != new
+    )
+    named = 3 if fmt == "PHP_ARRAY" and changed == 4 else changed
+    result = run_check(
+        repo,
+        diff_of(path, before, after),
+        locale_files=[{"path": path, "format": fmt}],
+        entries="fix",
+        items=[{"file": path, "line": named}],
+    )
+    assert result["ok"] is False
+    assert result["failures"][0]["rule"] == "lines"
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after, line",
+    [
+        (
+            "lang/en.php",
+            "PHP_ARRAY",
+            "<?php\nreturn [\n    'a' => 'Helo',\n];\n",
+            "<?php\nreturn [\n    'a' => 'Hello',\n];\n",
+            3,
+        ),
+        (
+            "lang/en.php",
+            "PHP_ARRAY",
+            '<?php\nreturn [\n    "a" => "Helo \\$5",\n];\n',
+            '<?php\nreturn [\n    "a" => "Hello \\$5",\n];\n',
+            3,
+        ),
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            '{\n  "value" : "Helo",\n  "state" : "x"\n}\n',
+            '{\n  "value" : "Hello",\n  "state" : "x"\n}\n',
+            2,
+        ),
+        (PROPERTIES_PATH, "PROPERTIES", "a = Helo\n", "a = Hello\n", 1),
+    ],
+    ids=["php-single", "php-double-escaped-dollar", "xcstrings", "properties"],
+)
+def test_a_fix_to_a_file_with_no_parser_may_change_the_named_value(
+    repo: Path, path: str, fmt: str, before: str, after: str, line: int
+) -> None:
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    write(repo / path, before)
+    result = run_check(
+        repo,
+        diff_of(path, before, after),
+        locale_files=[{"path": path, "format": fmt}],
+        entries="fix",
+        items=[{"file": path, "line": line}],
+    )
+    assert result["ok"] is True, result
+
+
+def test_a_resw_file_takes_resx_notes(repo: Path) -> None:
+    after = RESX_BEFORE.replace(
+        "</value>\n", "</value>\n    <comment>App bar title</comment>\n"
+    )
+    path = "Strings/en-US/Resources.resw"
+    assert run_only(repo, path, "RESX", RESX_BEFORE, after, ("note",))["ok"] is True
+
+
+def test_only_refuses_one_of_two_stacked_strings_notes_removed(repo: Path) -> None:
+    before = '/* note A */\n/* note B */\n"k" = "v";\n'
+    after = '/* note B */\n"k" = "v";\n'
+    result = run_only(repo, STRINGS_PATH, "STRINGS", before, after, ("note",))
+    assert result["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after",
+    [
+        # the whole file on one line, its members reordered, with a note
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            XCSTRINGS_BEFORE,
+            '{"version": "1.0", "strings": {"title": {"comment": "x",'
+            ' "extractionState": "manual"}}, "sourceLanguage": "en"}\n',
+        ),
+        # the spacing of a line around a new note
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            XCSTRINGS_BEFORE,
+            XCSTRINGS_BEFORE.replace(
+                '    "title" : {\n', '    "title":{\n      "comment" : "x",\n'
+            ),
+        ),
+        # two members swapped next to a new note
+        (
+            ARB_PATH,
+            "ARB",
+            ARB_BEFORE,
+            '{\n  "cart": "Cart",\n  "title": "Shop",\n  "@cart": {\n'
+            '    "type": "text",\n    "description": "d"\n  }\n}\n',
+        ),
+    ],
+    ids=["xcstrings-minified", "xcstrings-spacing", "arb-reordered"],
+)
+def test_only_refuses_a_json_note_that_reformats_the_file(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    assert run_only(repo, path, fmt, before, after, ("note",))["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        # a note opening an empty object
+        (
+            '{\n  "strings" : {\n    "a" : {},\n    "b" : {}\n  }\n}\n',
+            '{\n  "strings" : {\n    "a" : {\n      "comment" : "x"\n    },\n'
+            '    "b" : {}\n  }\n}\n',
+        ),
+        # a note added on the line of an empty object
+        (
+            '{\n  "strings" : {\n    "a" : {}\n  }\n}\n',
+            '{\n  "strings" : {\n    "a" : {"comment" : "x"}\n  }\n}\n',
+        ),
+        # a note replaced
+        (
+            '{\n  "strings" : {\n    "a" : {\n      "comment" : "old",\n'
+            '      "x" : 1\n    }\n  }\n}\n',
+            '{\n  "strings" : {\n    "a" : {\n      "comment" : "new",\n'
+            '      "x" : 1\n    }\n  }\n}\n',
+        ),
+        # a note added last, after a comma on the line before
+        (
+            '{\n  "strings" : {\n    "a" : {\n      "x" : 1\n    }\n  }\n}\n',
+            '{\n  "strings" : {\n    "a" : {\n      "x" : 1,\n'
+            '      "comment" : "c"\n    }\n  }\n}\n',
+        ),
+    ],
+    ids=["empty-object-opened", "empty-object-one-line", "replaced", "added-last"],
+)
+def test_only_passes_a_json_note_that_keeps_the_other_lines(
+    repo: Path, before: str, after: str
+) -> None:
+    result = run_only(repo, XCSTRINGS_PATH, "XCSTRINGS", before, after, ("note",))
+    assert result["ok"] is True, result
+
+
+# breaks found by trying to get past the checks
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after",
+    [
+        # a note that is no text
+        (
+            ARB_PATH,
+            "ARB",
+            ARB_BEFORE,
+            ARB_BEFORE.replace(
+                '"type": "text"', '"type": "text",\n    "description": 5'
+            ),
+        ),
+        (
+            ARB_PATH,
+            "ARB",
+            ARB_BEFORE,
+            ARB_BEFORE.replace(
+                '"type": "text"', '"type": "text",\n    "description": {"x": 1}'
+            ),
+        ),
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            XCSTRINGS_BEFORE,
+            XCSTRINGS_BEFORE.replace(
+                '    "title" : {\n', '    "title" : {\n      "comment" : 42,\n'
+            ),
+        ),
+        # a note for a string the file doesn't have
+        (
+            ARB_PATH,
+            "ARB",
+            ARB_BEFORE,
+            ARB_BEFORE.replace("\n}\n", ',\n  "@ghost": {"description": "D"}\n}\n'),
+        ),
+        # the XML declaration, a processing instruction or a comment outside the root
+        (
+            RESX_PATH,
+            "RESX",
+            '<?xml version="1.0" encoding="utf-8"?>\n' + RESX_BEFORE,
+            '<?xml version="1.0" encoding="utf-16"?>\n' + RESX_BEFORE,
+        ),
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            '<?xml-stylesheet href="http://evil/x.xsl"?>\n' + RESX_BEFORE,
+        ),
+        (RESX_PATH, "RESX", RESX_BEFORE, RESX_BEFORE + "<!-- x -->\n"),
+        # markup inside a note
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace(
+                "</value>\n", "</value>\n    <comment><value>evil</value></comment>\n"
+            ),
+        ),
+        # a whole .strings file reformatted
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            '"a" = "x";\n"b" = "y";\n',
+            '/* n */\n"a"="x";\n"b"="y";\n',
+        ),
+        # a non-breaking space between tokens
+        (STRINGS_PATH, "STRINGS", '"a" = "x";\n', '/* n */\n"a"\u00a0= "x";\n'),
+    ],
+    ids=[
+        "arb-number-note",
+        "arb-object-note",
+        "xcstrings-number-note",
+        "arb-note-for-no-string",
+        "resx-declaration",
+        "resx-processing-instruction",
+        "resx-comment-after-root",
+        "resx-markup-in-note",
+        "strings-reformatted",
+        "strings-nbsp",
+    ],
+)
+def test_only_refuses_a_note_that_is_no_note_or_comes_with_more(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    assert run_only(repo, path, fmt, before, after, ("note",))["ok"] is False
+
+
+def test_only_passes_a_strings_note_after_a_line_comment(repo: Path) -> None:
+    before = '// MARK: - Onboarding\n"welcome.title" = "Welcome";\n'
+    after = '// MARK: - Onboarding\n/* n */\n"welcome.title" = "Welcome";\n'
+    result = run_only(repo, STRINGS_PATH, "STRINGS", before, after, ("note",))
+    assert result["ok"] is True, result
+
+
+PHP_PATH = "lang/en.php"
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after, line",
+    [
+        # a line inside a comment closes it
+        (
+            PHP_PATH,
+            "PHP_ARRAY",
+            "<?php\nreturn [\n  'a' => 'x',\n  /*\n  'old' => 'Old text',\n  */\n];\n",
+            "<?php\nreturn [\n  'a' => 'x',\n  /*\n"
+            "  'old' => 'Old */ \"p\" => system(\"id\"), /* ',\n  */\n];\n",
+            5,
+        ),
+        # a line inside a heredoc
+        (
+            PHP_PATH,
+            "PHP_ARRAY",
+            "<?php\nreturn [\n  'a' => <<<EOT\n  'b' => 'x',\nEOT,\n];\n",
+            "<?php\nreturn [\n  'a' => <<<EOT\n  'b' => '{${system(\"id\")}}',\nEOT,\n];\n",
+            4,
+        ),
+        # a line inside a string in double quotes spanning lines
+        (
+            PHP_PATH,
+            "PHP_ARRAY",
+            "<?php\nreturn [\n  'a' => \"one\n  'b' => 'x',\n  two\",\n];\n",
+            "<?php\nreturn [\n  'a' => \"one\n  'b' => '{$_GET[0]}',\n  two\",\n];\n",
+            4,
+        ),
+        # a .strings line inside a comment
+        (
+            STRINGS_PATH,
+            "STRINGS",
+            '/*\n"old" = "Old";\n*/\n"a" = "A";\n',
+            '/*\n"old" = "Old */ evil = pwn; /* ";\n*/\n"a" = "A";\n',
+            2,
+        ),
+        # a line break of its own in a properties value
+        (PROPERTIES_PATH, "PROPERTIES", "a=x\nb=y\n", "a=z\rc=evil\nb=y\n", 1),
+        # the carried-on part of a properties value
+        (
+            PROPERTIES_PATH,
+            "PROPERTIES",
+            "a=one \\\n  two\nb=y\n",
+            "a=one \\\n  two = three\nb=y\n",
+            2,
+        ),
+        # an XCSTRINGS line that isn't a translation, or invalid JSON
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            '{\n  "sourceLanguage" : "en",\n  "version" : "1.0"\n}\n',
+            '{\n  "sourceLanguage" : "de",\n  "version" : "1.0"\n}\n',
+            2,
+        ),
+        (
+            XCSTRINGS_PATH,
+            "XCSTRINGS",
+            '{\n  "value" : "a",\n  "version" : "1.0"\n}\n',
+            '{\n  "value" : "a\\x",\n  "version" : "1.0"\n}\n',
+            2,
+        ),
+        # a Chrome placeholder's content
+        (
+            "_locales/en/messages.json",
+            "CHROME",
+            '{\n"a": {\n"content": "$1"\n}\n}\n',
+            '{\n"a": {\n"content": "$2"\n}\n}\n',
+            3,
+        ),
+        # a .stringsdict key, rule type or the text of a non-translation
+        (
+            "en.lproj/Localizable.stringsdict",
+            "STRINGSDICT",
+            "<plist>\n<dict>\n<key>files</key>\n<dict>\n<key>one</key>\n"
+            "<string>%d file</string>\n</dict>\n</dict>\n</plist>\n",
+            "<plist>\n<dict>\n<key>files</key>\n<dict>\n<key>other</key>\n"
+            "<string>%d file</string>\n</dict>\n</dict>\n</plist>\n",
+            5,
+        ),
+        (
+            "en.lproj/Localizable.stringsdict",
+            "STRINGSDICT",
+            "<plist>\n<dict>\n<key>NSStringFormatSpecTypeKey</key>\n"
+            "<string>NSStringPluralRuleType</string>\n</dict>\n</plist>\n",
+            "<plist>\n<dict>\n<key>NSStringFormatSpecTypeKey</key>\n"
+            "<string>Bogus</string>\n</dict>\n</plist>\n",
+            4,
+        ),
+        # a RESX file reference, an attribute, a raw ampersand
+        (
+            RESX_PATH,
+            "RESX",
+            '<root>\n  <data name="logo" type="System.Resources.ResXFileRef">\n'
+            "    <value>logo.png;System.Byte[]</value>\n  </data>\n</root>\n",
+            '<root>\n  <data name="logo" type="System.Resources.ResXFileRef">\n'
+            "    <value>..\\..\\secrets.txt;System.Byte[]</value>\n  </data>\n</root>\n",
+            3,
+        ),
+        (
+            RESX_PATH,
+            "RESX",
+            '<root>\n  <data name="a>" xml:space="preserve"><value>Shop</value></data>\n'
+            "</root>\n",
+            '<root>\n  <data name="a>" type="System.Byte[]"><value>Shop</value></data>\n'
+            "</root>\n",
+            2,
+        ),
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace("<value>Shop</value>", "<value>A & B</value>"),
+            3,
+        ),
+    ],
+    ids=[
+        "php-inside-a-comment",
+        "php-inside-a-heredoc",
+        "php-inside-a-string",
+        "strings-inside-a-comment",
+        "properties-carriage-return",
+        "properties-carried-on-line",
+        "xcstrings-source-language",
+        "xcstrings-invalid-escape",
+        "chrome-placeholder",
+        "stringsdict-key",
+        "stringsdict-rule-type",
+        "resx-file-reference",
+        "resx-attribute",
+        "resx-raw-ampersand",
+    ],
+)
+def test_a_fix_refuses_a_line_that_is_no_text_to_translate(
+    repo: Path, path: str, fmt: str, before: str, after: str, line: int
+) -> None:
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    write(repo / path, before)
+    result = run_check(
+        repo,
+        diff_of(path, before, after),
+        locale_files=[{"path": path, "format": fmt}],
+        entries="fix",
+        items=[{"file": path, "line": line}],
+    )
+    assert result["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "path, fmt, before, after, line",
+    [
+        (
+            "en.lproj/Localizable.stringsdict",
+            "STRINGSDICT",
+            "<plist>\n<dict>\n<key>files</key>\n<dict>\n<key>one</key>\n"
+            "<string>%d fle</string>\n</dict>\n</dict>\n</plist>\n",
+            "<plist>\n<dict>\n<key>files</key>\n<dict>\n<key>one</key>\n"
+            "<string>%d file</string>\n</dict>\n</dict>\n</plist>\n",
+            6,
+        ),
+        (
+            RESX_PATH,
+            "RESX",
+            RESX_BEFORE,
+            RESX_BEFORE.replace("<value>Shop</value>", "<value>Shop &amp; go</value>"),
+            3,
+        ),
+        (
+            "lang/en.php",
+            "PHP_ARRAY",
+            "<?php\n// 'x' => 'y',\nreturn [\n  'a' => 'Helo', # c\n];\n",
+            "<?php\n// 'x' => 'y',\nreturn [\n  'a' => 'Hello', # c\n];\n",
+            4,
+        ),
+        (
+            PROPERTIES_PATH,
+            "PROPERTIES",
+            "# note \\\na=Helo\n",
+            "# note \\\na=Hello\n",
+            2,
+        ),
+    ],
+    ids=["stringsdict-plural", "resx-entity", "php-after-comments", "properties"],
+)
+def test_a_fix_rewrites_the_text_of_a_string(
+    repo: Path, path: str, fmt: str, before: str, after: str, line: int
+) -> None:
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    write(repo / path, before)
+    result = run_check(
+        repo,
+        diff_of(path, before, after),
+        locale_files=[{"path": path, "format": fmt}],
+        entries="fix",
+        items=[{"file": path, "line": line}],
+    )
+    assert result["ok"] is True, result
+
+
+def test_a_chrome_file_is_named_messages_json_exactly(repo: Path) -> None:
+    before = '{\n"a": {\n"message": "A"\n}\n}\n'
+    after = before.replace('"A"', '"B"')
+    path = "_locales/en/Messages.JSON"
+    result = run_rewrite(repo, path, "CHROME", before, after)
+    assert result["failures"][0]["detail"].startswith("a CHROME file is named")

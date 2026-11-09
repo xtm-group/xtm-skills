@@ -17,6 +17,7 @@ from evals.graders import (
     log,
     plugins,
     secrets,
+    shell_reads,
     skills,
     stub_calls,
     stub_state,
@@ -47,6 +48,7 @@ GRADERS: Dict[str, Check] = {
     "tx-unsupported": fake_tx.check_unsupported,
     "fake_native": log.check_fake_native,
     "native-unsupported": log.check_native_unsupported,
+    "shell-reads": shell_reads.check,
 }
 
 

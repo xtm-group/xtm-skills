@@ -22,7 +22,7 @@ applies the graders to each session with `grade(record, spec, run)`, where `run`
 is the `Run` of that session (its folders, and the case's `expected/` folder
 when `expected` is given). The always-on graders (approval, unstubbed,
 plugin-tree, claude-unsupported, tx-unsupported, native-unsupported on a case
-with `fake_native_cli`, and the secret grader) run on every session
+with `fake_native_cli`, shell-reads and the secret grader) run on every session
 without being listed; right after grading, also
 when the session ended in error, the values it searched for are removed from
 what is on disk and from what `run_case` returns (`[secret:<name>]` instead).
@@ -372,6 +372,7 @@ def _play(
                 "skills": parsed["skills"],
                 "mcp_servers": parsed["mcp_servers"],
                 "mcp_status": parsed["mcp_status"],
+                "tools": parsed["tools"],
             }
         if parsed["session_id"] and not session_id:
             session_id = parsed["session_id"]

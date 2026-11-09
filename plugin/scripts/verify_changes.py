@@ -39,6 +39,7 @@ from typing import (
     Any,
     Callable,
     Dict,
+    FrozenSet,
     Iterator,
     List,
     NamedTuple,
@@ -58,6 +59,7 @@ import json_parser  # noqa: E402
 import placeholders  # noqa: E402
 import po_parser  # noqa: E402
 import xliff_parser  # noqa: E402
+import xml_reader  # noqa: E402
 import yaml_parser  # noqa: E402
 from locale_entries import CATEGORIES, Entry, ParseError  # noqa: E402
 from script_result import fail, ok, run  # noqa: E402
@@ -94,6 +96,7 @@ PARSERS: Dict[str, Callable[[str], List[Entry]]] = {
     json_parser.STRUCTURED: lambda text: json_parser.parse_text(
         text, json_parser.STRUCTURED
     ),
+    json_parser.ARB: lambda text: json_parser.parse_text(text, json_parser.ARB),
     yaml_parser.RAILS: lambda text: yaml_parser.parse_text(text, yaml_parser.RAILS),
     yaml_parser.GENERIC: lambda text: yaml_parser.parse_text(text, yaml_parser.GENERIC),
     po_parser.FORMAT: po_parser.parse_text,
@@ -125,6 +128,14 @@ FIELDS = {
         re.compile(","),
         False,
     ),
+    # the note is a `description` in the string's `@<key>` object; a diff that
+    # adds one is checked whole (NOTES_APART), so this tells only where it goes
+    json_parser.ARB: Fields(
+        re.compile(r'(?:,\s?)?"description"\s*:\s*(?:"(?:[^"\\]|\\.)*"|null)'),
+        None,
+        None,
+        False,
+    ),
     po_parser.FORMAT: Fields(re.compile(r"^#\..*"), None, None, True),
     android_parser.FORMAT: Fields(re.compile(r"<!--.*?-->"), None, None, True),
     yaml_parser.RAILS: _COMMENT_LINE,
@@ -140,6 +151,281 @@ FIELDS = {
     ),
 }
 NO_FIELDS = Fields(None, None, None, False)
+# A file's content apart from its notes: what may not change, and where the
+# notes sit, so none is removed. Raises ValueError when the text can't be read.
+_Apart = Tuple[Any, FrozenSet[Any]]
+_STRINGS_PUNCT = frozenset("=;")
+
+
+_ASCII_SPACE = frozenset(" \t\r\n\f\v")
+
+
+def _strings_apart(text: str) -> _Apart:
+    """A `.strings` file as its tokens, and each note by the token index it
+    comes before and its place among the notes there, so a note taken from a
+    stack of them shows: a note is a `/* */` comment alone on its lines where a
+    statement may start (a `//` comment between keeps that place); any other
+    comment is a token, so it can't change either. Only ASCII space separates
+    tokens."""
+    tokens, notes, _ = _strings_scan(text)
+    return tokens, frozenset(notes)
+
+
+def _strings_note_lines(text: str) -> Set[int]:
+    """The lines a `.strings` file's notes sit on, 1-based."""
+    return _strings_scan(text)[2]
+
+
+def _strings_scan(text: str) -> Tuple[List[str], Set[Tuple[int, int]], Set[int]]:
+    tokens: List[str] = []
+    notes: Set[Tuple[int, int]] = set()
+    note_lines: Set[int] = set()
+    stacked: Counter[int] = Counter()  # the notes before each token
+    pos, size = 0, len(text)
+    line_clear = True  # nothing but space since the last line break
+    statement_next = True  # a statement may start here
+    while pos < size:
+        char = text[pos]
+        if char in _ASCII_SPACE:
+            line_clear = line_clear or char == "\n"
+            pos += 1
+            continue
+        if text.startswith("/*", pos):
+            end = text.find("*/", pos + 2) + 2
+            if end < 2:
+                raise ValueError("a comment is not closed")
+            after = end
+            while after < size and text[after] in " \t\r":
+                after += 1
+            alone = after == size or text[after] == "\n"
+            if line_clear and statement_next and alone:
+                notes.add((len(tokens), stacked[len(tokens)]))
+                stacked[len(tokens)] += 1
+                first = text.count("\n", 0, pos) + 1
+                note_lines.update(range(first, first + text.count("\n", pos, end) + 1))
+            else:
+                tokens.append(text[pos:end])
+            pos = end
+        elif text.startswith("//", pos):
+            end = text.find("\n", pos)
+            end = size if end < 0 else end
+            tokens.append(text[pos:end])
+            pos = end
+        elif char == '"':
+            end = pos + 1
+            while end < size and text[end] != '"':
+                end += 2 if text[end] == "\\" else 1
+            if end >= size:
+                raise ValueError("a string is not closed")
+            tokens.append(text[pos : end + 1])
+            statement_next = False
+            pos = end + 1
+        elif char in _STRINGS_PUNCT:
+            tokens.append(char)
+            statement_next = char == ";"
+            pos += 1
+        else:
+            end = pos
+            while end < size and not (
+                text[end] in _ASCII_SPACE
+                or text[end] in _STRINGS_PUNCT
+                or text[end] in '"/'
+            ):
+                end += 1
+            end = max(end, pos + 1)
+            tokens.append(text[pos:end])
+            statement_next = False
+            pos = end
+        line_clear = False
+    return tokens, notes, note_lines
+
+
+def _unique_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    """A JSON object's members; a key written twice makes the text unreadable,
+    as a later copy would hide what the earlier one holds."""
+    members = dict(pairs)
+    if len(members) != len(pairs):
+        raise ValueError("a key appears twice in the same object")
+    return members
+
+
+def _json_object(text: str) -> Any:
+    return json.loads(text, object_pairs_hook=_unique_keys)
+
+
+def _without_field(
+    members: Dict[str, Any],
+    name: str,
+    holds_note: Callable[[str], bool],
+    drop_empty: bool,
+) -> Tuple[Dict[str, Any], FrozenSet[str]]:
+    """`members` with field `name` taken out of each object member whose key
+    `holds_note` and where the field is text (a note), an object left empty by
+    it dropped when `drop_empty`, and the keys that had one. A field that is no text, or on a key
+    that holds no note, stays, so adding or changing it changes the file."""
+    bare: Dict[str, Any] = {}
+    had = set()
+    for key, value in members.items():
+        if (
+            isinstance(value, dict)
+            and isinstance(value.get(name), str)
+            and holds_note(key)
+        ):
+            had.add(key)
+            value = {k: v for k, v in value.items() if k != name}
+            if not value and drop_empty:
+                continue
+        bare[key] = value
+    return bare, frozenset(had)
+
+
+def _xcstrings_apart(text: str) -> _Apart:
+    """An `.xcstrings` file without each string's `comment`, and the strings
+    that have one."""
+    root = _json_object(text)
+    strings = root.get("strings") if isinstance(root, dict) else None
+    if not isinstance(strings, dict):
+        return json.dumps(root, sort_keys=True), frozenset()
+    bare, notes = _without_field(strings, "comment", lambda key: True, False)
+    return json.dumps({**root, "strings": bare}, sort_keys=True), notes
+
+
+def _resx_apart(text: str) -> _Apart:
+    """A `.resx` file's elements without the `comment` of each `data`, and the
+    `data` names that have one."""
+    try:
+        document = xml_reader.parse(text)
+    except ParseError as exc:
+        raise ValueError(exc.rule) from None
+    notes = set()
+
+    def outer_end(element: xml_reader.Element) -> int:
+        if document.text.startswith("/>", element.inner_start - 2):
+            return element.inner_start
+        return document.text.find(">", element.inner_end) + 1
+
+    def own_text(element: xml_reader.Element) -> List[str]:
+        """The text between an element's children, comments included."""
+        pos, parts = element.inner_start, []
+        for child in element.children:
+            parts.append(document.text[pos : child.start].strip())
+            pos = outer_end(child)
+        parts.append(document.text[pos : element.inner_end].strip())
+        return [part for part in parts if part]
+
+    def shape(element: xml_reader.Element) -> Any:
+        comments = element.find_all("comment") if element.tag == "data" else []
+        note = comments[0] if comments else None  # a second one is no note
+        if note is not None and "<" in document.inner(note):
+            note = None  # markup or an XML comment in it: no note
+        if note is not None:
+            notes.add(element.attrs.get("name"))
+        children = [shape(child) for child in element.children if child is not note]
+        inner = own_text(element) if element.children else document.inner(element)
+        return element.tag, sorted(element.attrs.items()), inner, children
+
+    # the declaration, processing instructions and comments around the root
+    # stay as written
+    root = document.root
+    around = (document.text[: root.start], document.text[outer_end(root) :])
+    return (around, shape(root)), frozenset(notes)
+
+
+def _arb_apart(text: str) -> _Apart:
+    """An ARB file without the `description` of each `@<key>` object of a
+    string (an object it leaves empty goes too), and the keys that have one."""
+    root = _json_object(text)  # an object: the ARB parser read it first
+    meta = {k: v for k, v in root.items() if k.startswith("@") and k[1:2] != "@"}
+    bare, notes = _without_field(
+        meta, "description", lambda key: isinstance(root.get(key[1:]), str), True
+    )
+    rest = {k: v for k, v in root.items() if k not in meta}
+    return json.dumps({**rest, **bare}, sort_keys=True), frozenset(k[1:] for k in notes)
+
+
+# formats whose notes belong to a string by its key or place, not by line: with
+# `only` (just `["note"]` for a format with no parser here) a diff may only add,
+# fill or replace notes, and the file apart from its notes must stay the same;
+# which string a note goes to is not checked for the formats with no parser here
+NOTES_APART: Dict[str, Callable[[str], _Apart]] = {
+    "STRINGS": _strings_apart,
+    "STRINGS_UTF8": _strings_apart,
+    "STRINGS_KEY": _strings_apart,
+    "XCSTRINGS": _xcstrings_apart,
+    "RESX": _resx_apart,
+    "RESX_KEY": _resx_apart,
+    json_parser.ARB: _arb_apart,
+}
+# the JSON formats whose notes are compared parsed, and the member that holds a
+# note: a diff must also keep every line but a note's as it was written, so the
+# file is not reformatted or reordered while its content stays the same
+_JSON_NOTE_MEMBER = {
+    "XCSTRINGS": re.compile(r'\s*"comment"\s*:\s*"(?:[^"\\]|\\.)*"(?:\s*,)?\s*'),
+    json_parser.ARB: re.compile(
+        r'\s*"description"\s*:\s*"(?:[^"\\]|\\.)*"(?:\s*,)?\s*'
+    ),
+}
+_DANGLING_COMMA = re.compile(r",(\s*[}\]])")
+# how a file's name ends (an extension) or what it is, in the formats no parser
+# here reads and in ARB (JSON that only its `@` keys tell apart): the format
+# named for a file must fit it (a UWP project keeps its RESX in `.resw` files)
+_NAME_ENDINGS: Dict[str, Union[str, Tuple[str, ...]]] = {
+    "STRINGS": ".strings",
+    "STRINGS_UTF8": ".strings",
+    "STRINGS_KEY": ".strings",
+    "XCSTRINGS": ".xcstrings",
+    "RESX": (".resx", ".resw"),
+    "RESX_KEY": (".resx", ".resw"),
+    "STRINGSDICT": ".stringsdict",
+    "PROPERTIES": ".properties",
+    "CHROME": "messages.json",
+    "PHP_ARRAY": ".php",
+    json_parser.ARB: ".arb",
+}
+# the formats with no parser here that a skill still gives notes or fixes line
+# by line, on a best effort basis
+BEST_EFFORT = tuple(fmt for fmt in _NAME_ENDINGS if fmt not in PARSERS)
+# a fixed line of a format with no parser here, whole: what comes before its
+# value, the value (group `value`, a string's text inside its quotes, or the
+# text of an XML element) and what comes after; only the value may change, so a
+# line no pattern reads can't be fixed. A value holds only what its format
+# reads as text there: a PHP string in double quotes no `$` (which would run
+# code), a JSON string only valid escapes, a properties value no line break or
+# lone `\` at its end (either would start or join a line), XML text no markup.
+_IN_DOUBLE = r'(?:[^"\\]|\\.)*'
+_QUOTED = rf'"{_IN_DOUBLE}"'
+_JSON_TEXT = r'(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9A-Fa-f]{4})*'
+_XML_VALUE = r"(?:(?!\]\]>)[^<&]|&(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);)*"
+_STRINGS_LINE = re.compile(
+    rf'\s*(?:{_QUOTED}|[^\s="/;]+)\s*=\s*"(?P<value>{_IN_DOUBLE})".*'
+)
+_PHP_KEY = rf"\s*(?:'(?:[^'\\]|\\.)*'|{_QUOTED})\s*=>\s*"
+_LINE_VALUES: Dict[str, Tuple[Pattern[str], ...]] = {
+    "STRINGS": (_STRINGS_LINE,),
+    "STRINGS_UTF8": (_STRINGS_LINE,),
+    "STRINGS_KEY": (_STRINGS_LINE,),
+    "PROPERTIES": (
+        re.compile(
+            r"\s*(?![#!])(?:[^\\:=\s]|\\.)+(?:\s*[:=]\s*|\s+)"
+            r"(?P<value>(?:[^\\\r\n]|\\[^\r\n])*)"
+        ),
+    ),
+    "PHP_ARRAY": (
+        re.compile(rf"{_PHP_KEY}'(?P<value>(?:[^'\\]|\\.)*)'.*"),
+        re.compile(rf'{_PHP_KEY}"(?P<value>(?:[^"\\$]|\\.)*)".*'),
+    ),
+    # only a translation's text: a string unit's `value`, a message's `message`
+    "XCSTRINGS": (re.compile(rf'\s*"value"\s*:\s*"(?P<value>{_JSON_TEXT})".*'),),
+    "CHROME": (re.compile(rf'\s*"message"\s*:\s*"(?P<value>{_JSON_TEXT})".*'),),
+    "RESX": (re.compile(rf".*<value(?:\s[^<>]*)?>(?P<value>{_XML_VALUE})</value>.*"),),
+    "STRINGSDICT": (re.compile(rf"\s*<string>(?P<value>{_XML_VALUE})</string>\s*"),),
+}
+_LINE_VALUES["RESX_KEY"] = _LINE_VALUES["RESX"]
+_PHP_HEREDOC = re.compile(r"<<<[ \t]*(['\"]?)([A-Za-z_]\w*)\1")
+# the keys of a `.stringsdict` whose `<string>` is text to translate
+_STRINGSDICT_TEXT_KEYS = frozenset(
+    ("zero", "one", "two", "few", "many", "other", "NSStringLocalizedFormatKey")
+)
 _ByKey = Dict[Tuple[Optional[str], str], Entry]  # a file's entries by `_key`
 # an Android `string-array` item or a segment of an XLIFF 2.0 unit
 _ITEM_KEY = re.compile(r"(.*)\[\d+\]", re.S)
@@ -149,6 +435,7 @@ _ITEM_KEY = re.compile(r"(.*)\[\d+\]", re.S)
 _STRUCTURE = {
     json_parser.KEYVALUE: "{}[]:,",
     json_parser.STRUCTURED: "{}[]:,",
+    json_parser.ARB: "{}[]:,",
     yaml_parser.RAILS: ":-|>",
     yaml_parser.GENERIC: ":-|>",
     android_parser.FORMAT: "<>/=",
@@ -337,7 +624,7 @@ def _locale_files(raw: Any) -> Dict[str, LocaleFile]:
         syntax = item.get("syntax", "generic")
         if not isinstance(path, str) or not _encodable(path):
             raise BadRequest("locale_files")
-        if not isinstance(fmt, str) or fmt not in PARSERS:
+        if not isinstance(fmt, str) or fmt not in (*PARSERS, *BEST_EFFORT):
             raise BadRequest("locale_files")
         if not isinstance(syntax, str) or syntax not in placeholders.SYNTAXES:
             raise BadRequest("locale_files")
@@ -721,6 +1008,177 @@ def _line_failures(file_diff: FileDiff, items: List[Item]) -> List[Failure]:
                 continue
             found.append(_failure("lines", file_diff.path, number, detail))
     return found
+
+
+def _misnamed(path: str, fmt: str) -> List[Failure]:
+    """A failure when the file's name doesn't fit the format named for it."""
+    endings = _NAME_ENDINGS.get(fmt)
+    if endings is None:
+        return []
+    endings = (endings,) if isinstance(endings, str) else endings
+    name = path.rsplit("/", 1)[-1]
+    if any(
+        name.lower().endswith(ending) if ending[0] == "." else name == ending
+        for ending in endings
+    ):
+        return []
+    named = " or ".join(f"{'*' if e[0] == '.' else ''}{e}" for e in endings)
+    detail = f"a {fmt} file is named {named}"
+    return [_failure("entries", path, None, detail)]
+
+
+def _line_shape(fmt: str, line: str) -> Optional[Tuple[int, str, str]]:
+    """What a fixed line keeps: all but its value (which pattern read it, and
+    the text before and after the value); None when no pattern reads the whole
+    line."""
+    for which, pattern in enumerate(_LINE_VALUES.get(fmt, ())):
+        found = pattern.fullmatch(line)
+        if found:
+            return which, line[: found.start("value")], line[found.end("value") :]
+    return None
+
+
+def _code_line_starts(lines: List[str], php: bool) -> Set[int]:
+    """The lines (1-based) of a `.strings` or PHP file that start in code, not
+    inside a comment, a string, a heredoc or (PHP) text outside `<?php`."""
+    starts: Set[int] = set()
+    state = "html" if php else "code"
+    heredoc = ""
+    for number, line in enumerate(lines, start=1):
+        pos = 0
+        if state == "heredoc":
+            closing = re.match(rf"\s*{heredoc}\b", line)
+            if closing is None:
+                continue
+            state, pos = "code", closing.end()
+        elif state == "code":
+            starts.add(number)
+        while pos < len(line):
+            if state == "html":
+                found = line.find("<?", pos)
+                if found < 0:
+                    break
+                state, pos = "code", found + 2
+            elif state == "code":
+                char, pair = line[pos], line[pos : pos + 2]
+                heredoc_start = _PHP_HEREDOC.match(line, pos) if php else None
+                if heredoc_start:
+                    state, heredoc = "heredoc", heredoc_start[2]
+                    break
+                if char == '"' or (php and char == "'"):
+                    state = char
+                elif pair == "/*":
+                    state, pos = "block", pos + 1
+                elif pair == "//" or (php and char == "#"):
+                    state = "line"
+                elif php and pair == "?>":
+                    state, pos = "html", pos + 1
+                pos += 1
+            elif state in ('"', "'"):
+                if line[pos] == "\\":
+                    pos += 1
+                elif line[pos] == state:
+                    state = "code"
+                pos += 1
+            elif state == "block":
+                found = line.find("*/", pos)
+                if found < 0:
+                    break
+                state, pos = "code", found + 2
+            else:  # a line comment, which in PHP `?>` ends
+                found = line.find("?>", pos) if php else -1
+                if found < 0:
+                    break
+                state, pos = "html", found + 2
+        if state == "line":
+            state = "code"
+    return starts
+
+
+def _properties_line_starts(lines: List[str]) -> Set[int]:
+    """The lines of a `.properties` file that don't carry on the line before
+    (one ending in an odd run of backslashes, unless it is a comment)."""
+    starts: Set[int] = set()
+    carried = False
+    for number, line in enumerate(lines, start=1):
+        if not carried:
+            starts.add(number)
+            if line.lstrip()[:1] in ("#", "!"):
+                continue
+        carried = (len(line) - len(line.rstrip("\\"))) % 2 == 1
+    return starts
+
+
+def _xml_text_lines(fmt: str, text: str) -> Set[int]:
+    """The lines of a RESX or `.stringsdict` file whose text is a string to
+    translate: a RESX `value` of a `data` with no `type` or `mimetype` (which
+    would make it a file reference or an object), or a `.stringsdict` `string`
+    after a plural category or `NSStringLocalizedFormatKey`."""
+    try:
+        document = xml_reader.parse(text)
+    except ParseError:
+        return set()
+    if fmt != "STRINGSDICT":
+        return {
+            value.line
+            for data in document.root.iter("data")
+            if not {"type", "mimetype"} & set(data.attrs)
+            for value in data.find_all("value")
+        }
+    found: Set[int] = set()
+    for holder in [document.root, *document.root.iter("dict")]:
+        for key, value in zip(holder.children, holder.children[1:]):
+            if (
+                key.tag == "key"
+                and value.tag == "string"
+                and document.inner(key).strip() in _STRINGSDICT_TEXT_KEYS
+            ):
+                found.add(value.line)
+    return found
+
+
+def _fixable_lines(fmt: str, before: TextFile) -> Optional[Set[int]]:
+    """The lines a fix may rewrite, as the whole file shows them; None for all."""
+    if fmt in ("STRINGS", "STRINGS_UTF8", "STRINGS_KEY", "PHP_ARRAY"):
+        return _code_line_starts(before.lines, fmt == "PHP_ARRAY")
+    if fmt == "PROPERTIES":
+        return _properties_line_starts(before.lines)
+    if fmt in ("RESX", "RESX_KEY", "STRINGSDICT"):
+        return _xml_text_lines(fmt, before.text())
+    return None
+
+
+def _rewrite_failures(
+    file_diff: FileDiff, fmt: str, items: List[Item], before: TextFile
+) -> List[Failure]:
+    """A fix to a file no parser here reads: only the items' lines change, each
+    replaced by one line that differs only in its value, as no parser checks
+    what a new line holds; any other line stays. A named line must hold a whole
+    string to translate on its own: not one inside a comment, a string or a
+    heredoc, nor the carried-on part of a properties value, nor XML text other
+    than a translation's."""
+    exempt = _exempt_lines(file_diff, items)
+    fixable = _fixable_lines(fmt, before)
+    found: List[Failure] = []
+    for hunk in file_diff.hunks:
+        for number, _, _ in _added_lines(hunk):
+            found.append(_failure("lines", file_diff.path, number, "a line is added"))
+        for number, old, now in _replacements(hunk):
+            shape = _line_shape(fmt, old)
+            if now is None:
+                detail = "a line is removed with no replacement"
+            elif number not in exempt:
+                if now == old:
+                    continue
+                detail = "a line the items don't name changes"
+            elif shape is None or (fixable is not None and number not in fixable):
+                detail = "a fixed line has no value this check can find"
+            elif shape != _line_shape(fmt, now):
+                detail = "a fixed line changes more than its value"
+            else:
+                continue
+            found.append(_failure("lines", file_diff.path, number, detail))
+    return sorted(found, key=lambda failure: failure["line"])
 
 
 def _separator_failures(file_diff: FileDiff, opens: bool) -> List[Failure]:
@@ -1126,6 +1584,76 @@ def _opens_empty(before: str, after: str) -> bool:
     return root is not None and first.lstrip("\ufeff").startswith(root.group(1) + ":")
 
 
+def _json_line_bare(member: Pattern[str], line: str) -> str:
+    """A JSON line without its note members, and the comma left before a
+    closing brace."""
+    return _DANGLING_COMMA.sub(r"\1", member.sub("", line)).rstrip()
+
+
+def _json_layout_failures(file_diff: FileDiff, fmt: str) -> List[Failure]:
+    """With notes only, a JSON file's lines other than its notes stay as they
+    were written: a replaced line differs only in note members, the comma an
+    added member needs, or an empty `{}` opened for a note; a removed line held
+    nothing but notes or space."""
+    member = _JSON_NOTE_MEMBER[fmt]
+    found: List[Failure] = []
+    for hunk in file_diff.hunks:
+        for number, old, now in _replacements(hunk):
+            was = _json_line_bare(member, old)
+            if not was.strip():
+                continue
+            if now is not None:
+                bare = _json_line_bare(member, now)
+                shut = was.rstrip(",")
+                if bare in (was, was + ",") or (
+                    shut.endswith(("{}", "[]")) and bare == shut[:-1]
+                ):
+                    continue
+            detail = "a line other than a note changes"
+            found.append(_failure("entries", file_diff.path, number, detail))
+    return found
+
+
+def _strings_layout_failures(file_diff: FileDiff, before: TextFile) -> List[Failure]:
+    """With notes only, a `.strings` file's lines other than its notes stay as
+    they were written: a removed or replaced line was a note's or blank."""
+    note_lines = _strings_note_lines(before.text())
+    found: List[Failure] = []
+    for hunk in file_diff.hunks:
+        for number, old, now in _replacements(hunk):
+            if now == old or not old.strip() or number in note_lines:
+                continue
+            detail = "a line other than a note changes"
+            found.append(_failure("entries", file_diff.path, number, detail))
+    return found
+
+
+def _notes_only_failures(
+    file_diff: FileDiff, fmt: str, before: TextFile, after: TextFile
+) -> List[Failure]:
+    """The file apart from its notes is the same before and after the diff, and
+    no note is removed."""
+    hunk = file_diff.hunks[0] if file_diff.hunks else None
+    line = hunk.start + 1 if hunk else None
+    read = []
+    for text, when, at in ((before, "before", None), (after, "after", line)):
+        try:
+            read.append(NOTES_APART[fmt](text.text()))
+        except (ValueError, RecursionError):
+            detail = f"cannot be read {when} the diff"
+            return [_failure("parses", file_diff.path, at, detail)]
+    (old, old_notes), (new, new_notes) = read
+    if old != new:
+        return [_failure("entries", file_diff.path, line, "changes more than notes")]
+    if old_notes - new_notes:
+        return [_failure("entries", file_diff.path, line, "a note is removed")]
+    if fmt in _JSON_NOTE_MEMBER:
+        return _json_layout_failures(file_diff, fmt)
+    if NOTES_APART[fmt] is _strings_apart:
+        return _strings_layout_failures(file_diff, before)
+    return []
+
+
 def _locale_failures(
     file_diff: FileDiff,
     listed: LocaleFile,
@@ -1135,21 +1663,36 @@ def _locale_failures(
     after: TextFile,
 ) -> List[Failure]:
     path = file_diff.path
+    if only is not None and before is None:
+        raise ValueError("`only` reached a created file")  # refused before this
+    if listed.format not in PARSERS:
+        if (
+            only is None
+            or before is None
+            or list(only) != ["note"]
+            or listed.format not in NOTES_APART
+        ):
+            detail = f"{listed.format} has no parser here, so only notes or fixes to named lines are checked"
+            return [_failure("entries", path, None, detail)]
+        return _notes_only_failures(file_diff, listed.format, before, after)
     new = _parse(listed.format, after.text())
     if isinstance(new, ParseError):
         detail = f"does not parse after the diff ({new.rule})"
         return [_failure("parses", path, new.line, detail)]
     old = [] if before is None else _parse(listed.format, before.text())
     found: List[Failure] = []
-    if only is not None:
+    if only is not None and before is not None:
         if isinstance(old, ParseError):
             detail = f"does not parse before the diff ({old.rule})"
             return [_failure("parses", path, old.line, detail)]
         before_keys = {_key(e): e for e in old}
         after_keys = {_key(e): e for e in new}
-        return _only_failures(path, only, before_keys, after_keys) or (
-            _only_line_failures(file_diff, listed.format, before_keys, after_keys)
-        )
+        found = _only_failures(path, only, before_keys, after_keys)
+        if found:
+            return found
+        if listed.format in NOTES_APART:
+            return _notes_only_failures(file_diff, listed.format, before, after)
+        return _only_line_failures(file_diff, listed.format, before_keys, after_keys)
     if not isinstance(old, ParseError):
         found = _entry_failures(path, listed, entries, old, new)
     elif entries == FIX:
@@ -1246,6 +1789,9 @@ def _check_file(
         after = _created(file_diff)
         if listed is None:
             return None, []
+        misnamed = _misnamed(path, listed.format)
+        if misnamed:
+            return None, misnamed
         return None, _locale_failures(
             file_diff, listed, request.entries, None, None, after
         )
@@ -1265,6 +1811,11 @@ def _check_file(
     after = replace(before, lines=lines)
     if listed is None:
         return data, _line_failures(file_diff, request.items)
+    misnamed = _misnamed(path, listed.format)
+    if misnamed:
+        return data, misnamed
+    if listed.format not in PARSERS and request.entries == FIX:
+        return data, _rewrite_failures(file_diff, listed.format, request.items, before)
     return data, _locale_failures(
         file_diff, listed, request.entries, request.only, before, after
     )

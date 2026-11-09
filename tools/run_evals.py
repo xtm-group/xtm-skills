@@ -58,6 +58,7 @@ ALWAYS_ON: List[Dict[str, Any]] = [
     {"type": "plugin-tree"},
     {"type": "claude-unsupported"},
     {"type": "tx-unsupported"},
+    {"type": "shell-reads"},
 ]
 NATIVE_UNSUPPORTED: Dict[str, Any] = {"type": "native-unsupported"}
 LIMIT = 4096

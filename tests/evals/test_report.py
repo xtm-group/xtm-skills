@@ -858,6 +858,7 @@ def test_the_always_on_graders_run_and_the_secret_grader_runs_once(
         "plugin-tree",
         "claude-unsupported",
         "tx-unsupported",
+        "shell-reads",
         "secrets",
     ]
 
