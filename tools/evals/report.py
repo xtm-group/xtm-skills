@@ -10,7 +10,12 @@ Status order: `pending` (the case is marked pending: not run, or run with
 `fail` > `pass`. A run is never a pass because it was not run. The first
 failing grader names the run's `grader`; every result stays in `graders`.
 
-`build` makes the report, with the scenario x path matrix when the run has
+`retried(first, again)` joins a failed run and its second run into one row:
+the second run's, costing both, with the first's grader, reason and transcript
+in `first_try`.
+
+`build` makes the report, listing the runs that passed the second time under
+`passed_on_retry`, with the scenario x path matrix when the run has
 main-flow cases (`matrix.build`) and the token report when it has a measuring
 case (`tokens.build`), `write` its file, `summary_json` the
 compact value the command prints (at most 4 KB). Dev tooling; never shipped.
@@ -29,6 +34,7 @@ __all__ = [
     "build",
     "exit_code",
     "release_failing",
+    "retried",
     "row",
     "summary_json",
     "write",
@@ -203,6 +209,26 @@ def row(
     }
 
 
+def retried(first: Row, again: Row) -> Row:
+    """The row of a failed run that ran a second time."""
+    joined = dict(again)
+    joined["cost_usd"] = round(float(first["cost_usd"]) + float(again["cost_usd"]), 6)
+    joined["first_try"] = {
+        "grader": first["grader"],
+        "reason": first["reason"],
+        "transcript": first["transcript"],
+    }
+    return joined
+
+
+def _passed_on_retry(rows: Sequence[Row]) -> List[str]:
+    return [
+        f"{item['id']} {item['path']}"
+        for item in rows
+        if item["status"] == "pass" and "first_try" in item
+    ]
+
+
 def release_failing(rows: Sequence[Row], release: bool) -> List[str]:
     """Ids of the pending cases that count as failing in a release run."""
     if not release:
@@ -258,6 +284,7 @@ def build(
         "cost_usd": round(sum(float(item["cost_usd"]) for item in rows), 6),
         "max_cost_usd": max_cost_usd,
         "release_failing": release_failing(rows, release),
+        "passed_on_retry": _passed_on_retry(rows),
         "warnings": list(warnings),
         "runs": runs,
     }
@@ -309,6 +336,8 @@ def summary_json(rep: Mapping[str, Any], report_path: str) -> str:
         "report": report_path,
         "not_passed": not_passed[:SUMMARY_ROWS],
     }
+    if rep.get("passed_on_retry"):
+        data["passed_on_retry"] = rep["passed_on_retry"]
     if len(not_passed) > SUMMARY_ROWS:
         data["not_passed_total"] = len(not_passed)
     text = _dump(data)
