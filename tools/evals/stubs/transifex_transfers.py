@@ -798,15 +798,19 @@ def _settle(state: Dict[str, Any], transfer: Dict[str, Any]) -> Dict[str, Any]:
 def _ticket_fields(
     ctx: Context, transfer: Dict[str, Any], ticket_id: str, shell: str
 ) -> Dict[str, str]:
-    """The URL, command and expiry of a ticket, as a result shows them."""
+    """The URL, command and expiry of a ticket, as a result shows them. A
+    texts ticket sends page text, which changes nothing in Transifex, so its
+    URL is not logged as an upload."""
     kind = transfer["kind"]
-    download = kind == "download"
+    direction = kind if kind in ("download", "texts") else "upload"
     url = ctx.capability(
-        f"{ctx.base_url}/transfers/{kind}/{ticket_id}", upload=not download
+        f"{ctx.base_url}/transfers/{kind}/{ticket_id}", upload=direction == "upload"
     )
-    header = not download and ctx.state["connection"].get("auth") == "api_token"
-    direction = "download" if download else "upload"
-    command = build_command(direction, url, transfer["path"], shell, header)
+    auth = ctx.state["connection"].get("auth")
+    header = direction != "download" and auth == "api_token"
+    # a texts file has no path of its own: the command sends it by name
+    path = transfer.get("path") or transfer["name"]
+    command = build_command(direction, url, path, shell, header)
     return {"ticket_url": url, "command": command, "expires_at": transfer["expires_at"]}
 
 
@@ -871,17 +875,30 @@ def get_transfer_status(ctx: Context, args: Dict[str, Any]) -> Any:
     return {"files": files}
 
 
+def _file_fields(kind: str, file: Dict[str, Any]) -> Dict[str, Any]:
+    """What the transfer of a resource file of `kind` records about it."""
+    language = file.get("language")
+    return {
+        "resource": file["resource"],
+        "language": language,
+        "mode": (file.get("mode") or "default")
+        if kind == "download" and language
+        else None,
+        "path": file["path"],
+        "bytes": file.get("bytes"),
+        "sha256": file.get("sha256"),
+    }
+
+
 def _record(
     state: Dict[str, Any],
     kind: str,
     args: Dict[str, Any],
-    file: Dict[str, Any],
+    fields: Dict[str, Any],
     status: str,
 ) -> Dict[str, Any]:
-    """Write the transfer of one file."""
+    """Write the transfer of one file, with what it records about the file."""
     now = datetime.now(timezone.utc)
-    download = kind == "download"
-    language = file.get("language")
     transfer = {
         "transfer_id": f"tr_{secrets.token_urlsafe(12)}",
         "kind": kind,
@@ -889,12 +906,7 @@ def _record(
         "plugin_version": None,
         "organization": args["organization"],
         "project": args["project"],
-        "resource": file["resource"],
-        "language": language,
-        "mode": (file.get("mode") or "default") if download and language else None,
-        "path": file["path"],
-        "bytes": file.get("bytes"),
-        "sha256": file.get("sha256"),
+        **fields,
         "status": status,
         "api_id": None,
         "result": None,
@@ -902,7 +914,7 @@ def _record(
         "created_at": transfer_http.stamp(now),
         "expires_at": transfer_http.stamp(now + TICKET_LIFETIME),
     }
-    if download:
+    if kind == "download":
         transfer["shell"] = args.get("shell", "posix")
     state.setdefault("transfers", []).append(transfer)
     return transfer
@@ -927,16 +939,17 @@ def _issue(
                     "strings": [],
                 }
             )
-        transfer = _record(ctx.state, kind, args, file, "awaiting_bytes")
-        fields: Dict[str, Any] = {"bytes": file["bytes"], "sha256": file["sha256"]}
+        fields = _file_fields(kind, file)
+        transfer = _record(ctx.state, kind, args, fields, "awaiting_bytes")
+        declared: Dict[str, Any] = {"bytes": file["bytes"], "sha256": file["sha256"]}
         if kind == "source":
-            fields["options"] = {option: bool(file.get(option)) for option in OPTIONS}
+            declared["options"] = {o: bool(file.get(o)) for o in OPTIONS}
         shell = args.get("shell", "posix")
         issued.append(
             {
                 "transfer_id": transfer["transfer_id"],
                 **_identity(kind, file),
-                **_new_ticket(ctx, transfer, shell, **fields),
+                **_new_ticket(ctx, transfer, shell, **declared),
             }
         )
     return issued
@@ -981,11 +994,63 @@ def _confirmed_entry(
     return entry
 
 
+def _refuse_jwt(state: Dict[str, Any], operation: str) -> None:
+    """A JWT caller gets no ticket: the command sends `$TX_TOKEN` as Bearer."""
+    if state["connection"].get("auth") == "jwt":
+        raise plugin_errors.tool_error("authentication", operation, **JWT_REFUSED)
+
+
+def _respond(
+    ctx: Context,
+    operation: str,
+    canonical: Any,
+    entry: Optional[Dict[str, Any]],
+    rejected: List[Any],
+    issue: Callable[[], List[Dict[str, Any]]],
+    summary: Callable[[], Dict[str, Any]],
+    key: str = "files",
+    steps: Tuple[str, str] = (PREVIEW_NEXT_STEP, NOTHING_NEXT_STEP),
+) -> Dict[str, Any]:
+    """The answer of a gated upload: with a confirmed `entry`, the tickets
+    `issue` writes, under `key`; else the preview of `summary`, with nothing to
+    upload when it accepts nothing. `steps`: the preview's and the nothing
+    left's next steps."""
+    state = ctx.state
+    preview_step, nothing_step = steps
+    if entry is not None:
+        issued = issue()
+        if issued:
+            gate.record_created(state, entry["id"], [i["transfer_id"] for i in issued])
+        return {
+            "status": "tickets_issued",
+            key: issued,
+            "rejected": rejected,
+            "next_step": ISSUED_NEXT_STEP if issued else nothing_step,
+        }
+    shown = summary()
+    if not shown[key]:
+        return {
+            "status": "nothing_to_upload",
+            "summary": shown,
+            "rejected": rejected,
+            "next_step": nothing_step,
+        }
+    user = state.get("user", {}).get("username", "")
+    confirmation_id, expires_at = gate.mint(state, operation, canonical, user, ctx.turn)
+    return {
+        "status": "confirmation_required",
+        "summary": shown,
+        "rejected": rejected,
+        "confirmation_id": confirmation_id,
+        "expires_at": expires_at,
+        "next_step": preview_step,
+    }
+
+
 def upload(ctx: Context, args: Dict[str, Any], kind: str) -> Any:
     state, operation = ctx.state, OPERATIONS[kind]
     errors.check_connection(state)
-    if state["connection"].get("auth") == "jwt":
-        raise plugin_errors.tool_error("authentication", operation, **JWT_REFUSED)
+    _refuse_jwt(state, operation)
     files = _check_args(operation, kind, args)
     canonical = _canonical(kind, args, files)
     entry = _confirmed_entry(state, operation, args, canonical)
@@ -1008,34 +1073,15 @@ def upload(ctx: Context, args: Dict[str, Any], kind: str) -> Any:
         else:
             rejected.append({**_identity(kind, file), "error": problem})
 
-    if entry is not None:
-        issued = _issue(ctx, kind, args, project, accepted)
-        if issued:
-            gate.record_created(state, entry["id"], [i["transfer_id"] for i in issued])
-        return {
-            "status": "tickets_issued",
-            "files": issued,
-            "rejected": rejected,
-            "next_step": ISSUED_NEXT_STEP if issued else NOTHING_NEXT_STEP,
-        }
-    summary = _summary(kind, args, project, accepted)
-    if not accepted:
-        return {
-            "status": "nothing_to_upload",
-            "summary": summary,
-            "rejected": rejected,
-            "next_step": NOTHING_NEXT_STEP,
-        }
-    user = state.get("user", {}).get("username", "")
-    confirmation_id, expires_at = gate.mint(state, operation, canonical, user, ctx.turn)
-    return {
-        "status": "confirmation_required",
-        "summary": summary,
-        "rejected": rejected,
-        "confirmation_id": confirmation_id,
-        "expires_at": expires_at,
-        "next_step": PREVIEW_NEXT_STEP,
-    }
+    return _respond(
+        ctx,
+        operation,
+        canonical,
+        entry,
+        rejected,
+        issue=lambda: _issue(ctx, kind, args, project, accepted),
+        summary=lambda: _summary(kind, args, project, accepted),
+    )
 
 
 def _download_problem(
@@ -1083,7 +1129,9 @@ def download_file(ctx: Context, args: Dict[str, Any]) -> Any:
         stub = (resource or {}).get("stub_download", {})
         exporting = stub.get("status") == "processing"
         status = "processing" if exporting else "ready"
-        transfer = _record(state, "download", args, file, status)
+        transfer = _record(
+            state, "download", args, _file_fields("download", file), status
+        )
         named = {
             "transfer_id": transfer["transfer_id"],
             "resource": file["resource"],

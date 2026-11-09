@@ -382,7 +382,7 @@ STDLIB_NAMES: FrozenSet[str] = frozenset(
 _STDLIB_LOWER: FrozenSet[str] = frozenset(n.lower() for n in STDLIB_NAMES)
 
 # Shipped scripts that may open network connections, by file name.
-NETWORK_ALLOWED: FrozenSet[str] = frozenset({"capture_page.py"})
+NETWORK_ALLOWED: FrozenSet[str] = frozenset()
 _NETWORK_MODULES = frozenset(
     {
         "urllib",
@@ -397,6 +397,8 @@ _NETWORK_MODULES = frozenset(
         "xmlrpc",
     }
 )
+# Modules of those packages that only parse, by full dotted name.
+_NETWORK_FREE = frozenset({"urllib.parse"})
 
 
 def _network_imports(path: Path) -> Set[str]:
@@ -408,9 +410,14 @@ def _network_imports(path: Path) -> Set[str]:
     names: Set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            names.update(alias.name.split(".")[0] for alias in node.names)
+            names.update(
+                alias.name.split(".")[0]
+                for alias in node.names
+                if alias.name not in _NETWORK_FREE
+            )
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
-            names.add(node.module.split(".")[0])
+            if node.module not in _NETWORK_FREE:
+                names.add(node.module.split(".")[0])
     return names & _NETWORK_MODULES
 
 

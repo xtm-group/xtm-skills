@@ -1,0 +1,47 @@
+name: Page reader
+
+# The screenshot page reader's tests in a real Chromium. The main checks skip
+# them (no browser there), so this runs, on one OS and one Python, only when
+# the reader, its tests or their pages change: the browser is a large download.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - plugin/skills/localization-context/scripts/capture_page.py
+      - tests/skills/localization-context/test_capture_page.py
+      - tests/fixtures/capture/**
+      - .github/workflows/page-reader.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-reader-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    name: page reader (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.13.3"
+      - name: Install dev dependencies
+        run: uv sync --locked
+      - name: Install the local browser
+        run: uv run python plugin/skills/localization-context/scripts/capture_page.py install
+      - name: Install Chromium's system libraries
+        run: sudo "$HOME/.cache/transifex-skills/browser/venv/bin/python" -m playwright install-deps chromium
+      - name: Tests
+        # a skip for want of the browser would hide the reader: it fails here
+        run: |
+          uv run pytest tests/skills/localization-context/test_capture_page.py -rs | tee pytest.out
+          ! grep -q "no local browser" pytest.out
