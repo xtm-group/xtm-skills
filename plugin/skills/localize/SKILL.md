@@ -27,7 +27,7 @@ description: >-
 3. **Asking questions.** Use the host's question tool when it has one. Otherwise ask with a numbered list of options, and accept either the number or the option's text.
 4. **Host features are optional.** Every step, preview and approval runs from this skill's text. Hooks, subagents, slash commands and the question tool are extras with a fallback, never a dependency.
 5. **Running scripts.** Before the first script of the session, read [references/scripts.md](references/scripts.md) once.
-6. **Credentials.** Never ask for, read, print, log or write an API token or the Native secret, and never pass one to a tool or a command. Check that one is set only with the shared presence check (`../../scripts/presence.py`), which answers set or not set and never prints the value. If the developer pastes one in chat, don't repeat or use it: advise rotating it in Transifex and placing the new value in the `TX_TOKEN` environment variable for MCP and the `tx` CLI, or, for the Native secret, in a git-ignored env file or a CI secret store.
+6. **Credentials.** Never ask for, read, print, log or write an API token or the Native secret, and never pass one to a tool or a command. Check that one is set only with the shared presence check (`../../scripts/presence.py`), which answers set or not set and never prints the value. If the developer pastes one in chat, don't repeat or use it: advise rotating it in Transifex and placing the new value in the `TX_TOKEN` environment variable for MCP and the `tx` CLI, or, for the Native secret, exported in the developer's environment or a CI secret store, or, with Django, loaded by the app's settings.
 
 ## Steps
 

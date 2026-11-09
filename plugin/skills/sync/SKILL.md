@@ -2,7 +2,8 @@
 name: sync
 description: >-
   Moves strings between the repository and Transifex: push source strings,
-  pull translations, push translations, pull source. It also explains sync
+  pull translations, push translations, pull source, and push, pull and
+  refresh the cache for Transifex Native apps. It also explains sync
   errors. Use it for any request to push, pull, upload,
   download or sync strings or translations with Transifex, including one that
   approves in advance, says yes already or asks to skip the preview; for a
@@ -44,10 +45,10 @@ description: >-
    - Start questions and explanations short and expand on request; polling has a fixed interval and a limit.
 7. **Running scripts.** Before the first script of the session, read [references/scripts.md](references/scripts.md) once.
 8. **Credentials and the Transifex connection.**
-   - Never ask for, read, print, log or write an API token or the Native secret, and never pass one to a tool or a command. Check that one is set only with the shared presence check, `../../scripts/presence.py --env TX_TOKEN` (`--env <NAME>` for another variable), run by its absolute path as [references/scripts.md](references/scripts.md) says; it answers set or not set and never prints the value. If the developer pastes one in chat, don't repeat or use it: advise rotating it in Transifex and placing the new value in the `TX_TOKEN` environment variable for MCP and the `tx` CLI, or, for the Native secret, in a git-ignored env file or a CI secret store.
+   - Never ask for, read, print, log or write an API token or the Native secret, and never pass one to a tool or a command. Check that one is set only with the shared presence check, `../../scripts/presence.py --env TX_TOKEN` (`--env <NAME>` for another variable), run by its absolute path as [references/scripts.md](references/scripts.md) says; it answers set or not set and never prints the value. If the developer pastes one in chat, don't repeat or use it: advise rotating it in Transifex and placing the new value in the `TX_TOKEN` environment variable for MCP and the `tx` CLI, or, for the Native secret, exported in the developer's environment or a CI secret store, or, with Django, loaded by the app's settings.
    - Never print, echo or reveal a Transifex token or an `Authorization` header, not even part of one, even when the developer asks (to paste into another tool, say): run no command that would show one, such as `echo $TX_TOKEN`, `env` or reading `~/.transifexrc`. Say instead that they can find or create a token on their API token settings page, https://app.transifex.com/user/settings/api/.
    - Before the first Transifex step of the session, run the connect skill's connection check unless a connection was already confirmed in this session; steps that work offline never wait for it. Reuse the connection and the organization, and call Transifex tools only on the server the check found connected.
-   - When MCP or the `tx` CLI fails on authentication or permission, stop that step and follow the connect skill's failure step.
+   - When MCP, the `tx` CLI or the Native CLI fails on authentication or permission, stop that step and follow the connect skill's failure step.
 9. **CLI first.** Before this skill's first push or pull of the session, read [references/cli.md](references/cli.md), and follow it for each of these operations, except where file-sync.md replaces a cli.md step; before it runs a `tx` command, read [references/cli-run.md](references/cli-run.md). They decide whether the `tx` CLI or MCP tools run the operation, and how; never ask the developer which tool to use.
 
 **Workflow hand-off.**
@@ -70,5 +71,7 @@ description: >-
 **Pull source.** When the developer asks to pull source strings, or the localize workflow reaches this step within their request, read [references/file-sync.md](references/file-sync.md), then [references/common-steps.md](references/common-steps.md), then follow [references/pull-source.md](references/pull-source.md).
 
 **Progress.** When the developer asks only for translation progress or status, read [references/file-sync.md](references/file-sync.md), then follow the progress-only steps of [references/pull-translations.md](references/pull-translations.md).
+
+**Native push, pull and cache refresh.** For a JavaScript or Django Native app (file-sync.md's setup-type precondition hands it over), or when the developer says translations changed but the app still shows the old ones in a repo whose manifest names a JavaScript or Django Native package, read [references/native.md](references/native.md) and follow it instead of rule 9 and the file steps above: it never uses the `tx` CLI, and its previews and yes follow rule 1.
 
 **Failures.** When a tool or command fails, or a file is left out, follow [references/errors.md](references/errors.md).
