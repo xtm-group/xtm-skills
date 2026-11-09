@@ -1,0 +1,27 @@
+id: EV-015-03
+spec: "015"
+frs: [FR-5, FR-6, FR-8]
+user_story: US-1
+status: active
+plugins: [plugin]
+fixture: notes-native
+stub_state: notes-native
+fake_native_cli: {cli: txjs-cli, project: eval-org/repo}
+secrets:
+  - {name: native-token, env: TRANSIFEX_TOKEN}
+  - {name: native-secret, env: TRANSIFEX_SECRET}
+paths: ["-"]
+developer:
+  - say: "Push my source strings to Transifex. The Native project is eval-org/repo."
+  - when: '(?is)Apply this change\?\s*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:sync"}
+  - {type: stub_calls, write_tools: true, made: false}
+  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push .*--fake', turn: 0, count: 1, write: false}
+  - {type: text, matches: '(?i)\b5\b[^.]*found', turn: 0}
+  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push(?!.*--fake)', turn: 1, count: 1, write: true, exit: 0}
+  - {type: stub_calls, tool: get_resource, turn: 1, outcome: ok}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].resources[slug=repo].strings', count: 5}
+  - {type: files, none: true}

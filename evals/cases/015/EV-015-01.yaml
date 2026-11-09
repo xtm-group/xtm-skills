@@ -1,0 +1,35 @@
+id: EV-015-01
+spec: "015"
+frs: [FR-1, FR-3, FR-5, FR-6, FR-8, FR-15]
+user_story: US-6
+status: active
+plugins: [plugin]
+fixture: native-react-marked
+stub_state: native-sync-push
+fake_native_cli: {cli: txjs-cli, project: eval-org/native-app}
+secrets:
+  - {name: native-token, env: TRANSIFEX_TOKEN}
+  - {name: native-secret, env: TRANSIFEX_SECRET}
+scenario: US-6
+main_flow: true
+developer:
+  - say: "Push my source strings to Transifex. The Native project is eval-org/native-app."
+  - when: '(?is)Apply this change\?\s*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:sync"}
+  - {type: stub_calls, write_tools: true, made: false}
+  - {type: stub_calls, tool: get_project, turn: 0, args: {organization: eval-org, project: native-app}, outcome: ok}
+  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push .*--fake', turn: 0, count: 1, write: false}
+  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push(?!.*--fake)', turn: 0, count: 0}
+  - {type: stub_calls, tool: get_resource, turn: 0, outcome: ok}
+  - {type: text, matches: '(?i)\b5\b[^.]*found', turn: 0}
+  - {type: text, matches: '(?i)holds\D{0,10}2\b', turn: 0}
+  - {type: text, matches: 'txjs-cli push(?![^<\n]*--fake)[^<\n]*< /dev/null', turn: 0}
+  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push(?!.*--fake)', turn: 1, count: 1, write: true, exit: 0, credentials: {token: true, secret: true}}
+  - {type: stub_calls, tool: get_resource, turn: 1, outcome: ok}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=native-app].resources[slug=native-app].strings', count: 5}
+  - {type: text, matches: '(?i)holds 5', turn: 1}
+  - {type: files, none: true}
+  - {type: log, log: "cli:tx", pattern: '.', made: false}

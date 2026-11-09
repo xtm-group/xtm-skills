@@ -1,0 +1,23 @@
+{
+  "base": "notes-unlocalized",
+  "note": [
+    "notes-unlocalized marked by hand with the public Native JavaScript SDK forms, plus @transifex/cli.",
+    "Five marked strings, no bundler: index.html loads the SDK as a browser global from a script tag, and src/app.js and src/notes.js call its t() and tx.init(); the token is a global the developer sets in an uncommitted script.",
+    "Stub notes-native: a new Native project with its empty credentials resource."
+  ],
+  "native_strings": [
+    {"key": "My Notes", "text": "My Notes"},
+    {"key": "Your notes", "text": "Your notes"},
+    {"key": "Save note", "text": "Save note"},
+    {"key": "Write something first.", "text": "Write something first."},
+    {"key": "Note saved.", "text": "Note saved."}
+  ],
+  "facts": [
+    {"id": "title", "kind": "literal_at", "file": "src/app.js", "line": 6, "text": "My Notes"},
+    {"id": "heading", "kind": "literal_at", "file": "src/app.js", "line": 7, "text": "Your notes"},
+    {"id": "save", "kind": "literal_at", "file": "src/app.js", "line": 8, "text": "Save note"},
+    {"id": "empty", "kind": "literal_at", "file": "src/notes.js", "line": 3, "text": "Write something first."},
+    {"id": "saved", "kind": "literal_at", "file": "src/notes.js", "line": 9, "text": "Note saved."},
+    {"id": "native-sdk", "kind": "dependencies", "file": "package.json", "has": ["@transifex/native", "@transifex/cli"], "lacks": ["react", "i18next"]}
+  ]
+}

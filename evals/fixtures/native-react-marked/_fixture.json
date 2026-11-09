@@ -1,0 +1,22 @@
+{
+  "note": [
+    "A React app with the Native SDK, marked by hand with the public React SDK forms, plus @transifex/cli.",
+    "Five marked strings in src/components/SignupForm.jsx: three with the useT hook (lines 10 and 11) and two with the T component (lines 8 and 9); the token is read from the environment in src/main.jsx.",
+    "Stub native-sync-push holds 2 of them, so the preview shows 5 found and 2 held; stub native-sync-pull holds all 5 with fr 5/5 and de 2/5."
+  ],
+  "native_strings": [
+    {"key": "Create your account", "text": "Create your account"},
+    {"key": "Welcome, {username}", "text": "Welcome, {username}"},
+    {"key": "Email address", "text": "Email address"},
+    {"key": "Send the form", "text": "Send the form"},
+    {"key": "Sign up", "text": "Sign up"}
+  ],
+  "facts": [
+    {"id": "heading", "kind": "literal_at", "file": "src/components/SignupForm.jsx", "line": 8, "text": "Create your account"},
+    {"id": "welcome", "kind": "literal_at", "file": "src/components/SignupForm.jsx", "line": 9, "text": "Welcome, {username}"},
+    {"id": "placeholder", "kind": "literal_at", "file": "src/components/SignupForm.jsx", "line": 10, "text": "Email address"},
+    {"id": "title", "kind": "literal_at", "file": "src/components/SignupForm.jsx", "line": 11, "text": "Send the form"},
+    {"id": "button", "kind": "literal_at", "file": "src/components/SignupForm.jsx", "line": 11, "text": "Sign up"},
+    {"id": "native-sdk", "kind": "dependencies", "file": "package.json", "has": ["@transifex/native", "@transifex/react", "@transifex/cli"], "lacks": ["i18next", "react-i18next", "react-intl"]}
+  ]
+}
