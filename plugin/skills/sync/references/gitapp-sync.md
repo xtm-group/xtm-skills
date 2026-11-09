@@ -8,4 +8,4 @@ Say, in at most 6 lines, each quoted line exactly, filling in only the `<placeho
 3. "Translations come back as pull requests against `<branch>` (or commits, if the link is set to commit directly)."
 4. Only when a translation push or a source pull was asked for: "Pushing translations or pulling source isn't available with GitApp."
 5. Only for a translation push, the Transifex editor line of common-steps.md: "Make this change in the Transifex editor: <address>", the address being `https://app.transifex.com/<org>/<project>/` written bare (no backticks, no link), or `https://app.transifex.com/` when the project is unknown.
-6. "To check the GitApp link, ask the connect skill for the GitApp status."
+6. "To check the GitApp link, ask the connect skill for the GitApp status; translation progress is in your project in Transifex."

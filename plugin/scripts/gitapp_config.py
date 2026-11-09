@@ -42,7 +42,7 @@ from textfile import (  # noqa: E402
     real,
     walk,
 )
-from yaml_reader import Map, Scalar, Seq  # noqa: E402
+from yaml_reader import Entry, Map, Scalar, Seq  # noqa: E402
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -120,24 +120,31 @@ def _text(node: Any) -> Optional[str]:
     return node.text if isinstance(node, Scalar) else None
 
 
+def _settings_fields(node: Any) -> List[Entry]:
+    """The entries under `settings` of the node GitApp reads."""
+    if not isinstance(node, Map):
+        return []
+    return [
+        field
+        for entry in node.entries
+        if entry.key == "settings" and isinstance(entry.value, Map)
+        for field in entry.value.entries
+    ]
+
+
 def _settings(node: Any) -> Tuple[Optional[str], Dict[str, str]]:
     """`settings.pr_branch_name` and `settings.language_mapping` (Transifex code to
     repo code) of the node GitApp reads."""
     branch: Optional[str] = None
     mapping: Dict[str, str] = {}
-    if not isinstance(node, Map):
-        return branch, mapping
-    for entry in node.entries:
-        if entry.key != "settings" or not isinstance(entry.value, Map):
-            continue
-        for field in entry.value.entries:
-            if field.key == "pr_branch_name":
-                branch = _text(field.value) or None
-            elif field.key == "language_mapping" and isinstance(field.value, Map):
-                for item in field.value.entries:
-                    local = _text(item.value)
-                    if local:
-                        mapping[item.key] = local
+    for field in _settings_fields(node):
+        if field.key == "pr_branch_name":
+            branch = _text(field.value) or None
+        elif field.key == "language_mapping" and isinstance(field.value, Map):
+            for item in field.value.entries:
+                local = _text(item.value)
+                if local:
+                    mapping[item.key] = local
     return branch, mapping
 
 
@@ -303,11 +310,8 @@ def _prepare(item: Filter) -> Union[str, Dict[str, Any]]:
         if name in _DECLARED_FIELDS and not empty and not isinstance(value, wanted):
             return "invalid-field"
     cleaned = {name: _clean(item.get(name)) for name in _PATH_FIELDS}
-    needed = {
-        "file": ("source_file",),
-        "dir": ("source_file_dir",),
-        "dynamic": ("source_files_expression",),
-    }[kind] + ("translation_files_expression",)
+    # the matcher needs the path field only; `check` also asks for the extension
+    needed = _TYPE_REQUIRED[kind][:1] + ("translation_files_expression",)
     for name in needed:
         if item.get(name) is not None and cleaned[name] is None:
             return "unsafe-path"
@@ -474,8 +478,9 @@ CHECK_RULES: Dict[str, bool] = {
     "translation-mismatch": False,
     # one mapping applies to the whole config, so these block wherever they are
     "language-mapping-missing": True,
-    "language-mapping-unneeded": True,
     "language-conflict": True,
+    # the recipe never writes one, so it is in the file already and does no harm
+    "language-mapping-unneeded": False,
 }
 CHECK_LIMIT = 20
 ENTRY_SOURCES = 5
@@ -521,8 +526,8 @@ class _Findings:
 def _missing(item: Map) -> List[Tuple[str, int]]:
     """Each required field of the filter that is absent or empty, with its line."""
     fields = {f.key: f for f in item.entries}
-    kind = (_text(fields["filter_type"].value) or "") if "filter_type" in fields else ""
-    kind = kind.strip()
+    # `_filters` keeps only items that have a `filter_type`
+    kind = (_text(fields["filter_type"].value) or "").strip()
     missing = []
     for name in (
         _REQUIRED + _TYPE_REQUIRED.get(kind, ()) + ("translation_files_expression",)
@@ -582,31 +587,28 @@ def _check_filter(found: _Findings, n: int, item: Map) -> None:
 
 
 def _check_settings(found: _Findings, node: Map) -> None:
-    for entry in node.entries:
-        if entry.key != "settings" or not isinstance(entry.value, Map):
-            continue
-        for field in entry.value.entries:
-            if field.key not in _SETTINGS_KEYS:
+    for field in _settings_fields(node):
+        if field.key not in _SETTINGS_KEYS:
+            found.add(
+                "unknown-key",
+                "settings",
+                field.key_line,
+                f"unknown key {field.key} under settings",
+                warn=True,
+            )
+        elif field.key == "language_mapping":
+            value = field.value
+            empty = isinstance(value, Scalar) and not value.text
+            good = isinstance(value, Map) and all(
+                isinstance(i.value, Scalar) and i.value.text for i in value.entries
+            )
+            if not (empty or good):
                 found.add(
-                    "unknown-key",
+                    "language-mapping-invalid",
                     "settings",
                     field.key_line,
-                    f"unknown key {field.key} under settings",
-                    warn=True,
+                    "language_mapping must map each language code to a code",
                 )
-            elif field.key == "language_mapping":
-                value = field.value
-                empty = isinstance(value, Scalar) and not value.text
-                good = isinstance(value, Map) and all(
-                    isinstance(i.value, Scalar) and i.value.text for i in value.entries
-                )
-                if not (empty or good):
-                    found.add(
-                        "language-mapping-invalid",
-                        "settings",
-                        field.key_line,
-                        "language_mapping must map each language code to a code",
-                    )
 
 
 def _joined(numbers: List[Any]) -> str:
@@ -626,7 +628,7 @@ def _check_matches(
     owners: Dict[str, List[int]] = {}
     for item in filters:
         n = item["index"] + 1
-        hits = [hit for hit in item["files"] if hit["source"] in given]
+        hits = item["hits"]
         if "error" not in item and not item["files"]:
             what = (
                 f"source_file {item['source_file']} is not in the repo"
@@ -687,20 +689,17 @@ def _check_languages(
     spellings: Dict[str, Set[str]] = {}
     for source in given.values():
         for each in source["translations"]:
-            code = each["language"]
-            spellings.setdefault(languages.key(code), set()).add(code)
+            code = each.get("transifex_code") or each["language"]
+            spellings.setdefault(languages.key(code), set()).add(each["language"])
     mapping: Dict[str, Optional[str]] = {}
     lines: Dict[str, int] = {}
     line = first_line
-    for entry in node.entries:
-        if entry.key != "settings" or not isinstance(entry.value, Map):
-            continue
-        for field in entry.value.entries:
-            if field.key == "language_mapping" and isinstance(field.value, Map):
-                line = field.key_line
-                for item in field.value.entries:
-                    mapping[item.key] = _text(item.value)
-                    lines[item.key] = item.key_line
+    for field in _settings_fields(node):
+        if field.key == "language_mapping" and isinstance(field.value, Map):
+            line = field.key_line
+            for item in field.value.entries:
+                mapping[item.key] = _text(item.value)
+                lines[item.key] = item.key_line
     for tx, local in mapping.items():
         if tx == local:
             found.add(
@@ -708,6 +707,7 @@ def _check_languages(
                 "settings",
                 lines[tx],
                 f"language_mapping maps {tx} to the same code",
+                warn=True,
             )
     codes = set(project["languages"]) | {project["source_language"]}
     for group in sorted(spellings.values(), key=sorted):
@@ -758,7 +758,8 @@ def check(
     entries: List[Dict[str, Any]] = []
     matched: Set[str] = set()
     try:
-        root = yaml_reader.read(text)
+        # a byte-order mark is dropped, as reading the file with --file does
+        root = yaml_reader.read(text[1:] if text.startswith("\ufeff") else text)
     except ParseError as exc:
         found.add("yaml-invalid", None, exc.line, "the file is not valid YAML")
         root = None
@@ -782,6 +783,8 @@ def check(
                 filters = [_declared(i, item) for i, item in enumerate(maps)]
                 mapping = _settings(node)[1]
                 _match(repo, filters, mapping, shared=True)
+                for f in filters:
+                    f["hits"] = [h for h in f["files"] if h["source"] in given]
                 # only a well-formed entry that matches no given source is kept;
                 # one the matcher refuses, or that lacks a required field,
                 # blocks like any other
@@ -790,7 +793,7 @@ def check(
                     for f in filters
                     if "error" not in f
                     and not _missing(maps[f["index"]])
-                    and not any(hit["source"] in given for hit in f["files"])
+                    and not f["hits"]
                 }
             for entry in node.entries:
                 if entry.key not in _TOP_KEYS:
@@ -806,9 +809,7 @@ def check(
                 if project is not None:
                     _check_languages(found, node, given, project, seq.line)
                 for each in filters:
-                    shown = sorted(
-                        h["source"] for h in each["files"] if h["source"] in given
-                    )
+                    shown = sorted(h["source"] for h in each["hits"])
                     matched.update(shown)
                     entries.append(
                         {
@@ -902,6 +903,25 @@ def _authority_host(authority: str) -> Optional[str]:
     return _clean_host(host)
 
 
+def _split_remote(url: str) -> Tuple[Optional[str], str]:
+    """The host a remote URL names (or `None`) and the raw path after it."""
+    text = url.strip()
+    scheme = _SCHEME_URL.match(text)
+    if scheme:
+        if scheme.group(1).lower() == "file":
+            return None, ""
+        rest = scheme.group(2)
+        authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+        if not authority:
+            return None, ""
+        path = re.split(r"[?#]", rest[len(authority) :], maxsplit=1)[0]
+        return _authority_host(authority), path
+    scp = _SCP_URL.match(text)
+    if scp and len(scp.group(1)) > 1:
+        return _clean_host(scp.group(1)), text[scp.end() :]
+    return None, ""
+
+
 def parse_host(url: str) -> Optional[str]:
     """The host named by a remote URL, or `None` when it names none.
 
@@ -909,19 +929,7 @@ def parse_host(url: str) -> Optional[str]:
     `[user@]host:path` form. A `file://` URL, a local path and a Windows drive
     path have no host. User names, passwords and tokens are never returned.
     """
-    text = url.strip()
-    if not text:
-        return None
-    scheme = _SCHEME_URL.match(text)
-    if scheme:
-        if scheme.group(1).lower() == "file":
-            return None
-        authority = re.split(r"[/?#]", scheme.group(2), maxsplit=1)[0]
-        return _authority_host(authority) if authority else None
-    scp = _SCP_URL.match(text)
-    if scp and len(scp.group(1)) > 1:
-        return _clean_host(scp.group(1))
-    return None
+    return _split_remote(url)[0]
 
 
 def parse_repository(url: str) -> Optional[str]:
@@ -929,21 +937,15 @@ def parse_repository(url: str) -> Optional[str]:
     `None` when it names no host or no path. The scheme, user, password, token,
     port, query, fragment, slashes at either end and a `.git` suffix are left out.
     """
-    if parse_host(url) is None:
-        return None
-    text = url.strip()
-    scheme = _SCHEME_URL.match(text)
-    if scheme:
-        rest = scheme.group(2)
-        authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
-        path = re.split(r"[?#]", rest[len(authority) :], maxsplit=1)[0]
-    else:
-        scp = _SCP_URL.match(text)
-        path = text[scp.end() :] if scp else ""
+    host, path = _split_remote(url)
     path = path.strip("/")
     if path.endswith(".git"):
         path = path[: -len(".git")].strip("/")
-    return path or None
+    # an "@" in the path means a raw "/" cut the user part short: what follows
+    # may be part of a token
+    if host is None or not path or "@" in path:
+        return None
+    return path
 
 
 def _git_env() -> Dict[str, str]:

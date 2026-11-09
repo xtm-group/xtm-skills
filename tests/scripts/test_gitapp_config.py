@@ -616,6 +616,10 @@ def test_parse_repository_url_forms(url: str, repository: str) -> None:
         "https://github.com/",
         "https://github.com/.git",
         "git@github.com:",
+        # a raw "/" in the user part ends the host there: no token part may
+        # come back as a path
+        "https://AbCd/EfGhSECRET+tail@github.com/owner/repo.git",
+        "https://oauth:1234/SECRETPART@github.com/owner/repo.git",
     ],
 )
 def test_parse_repository_gives_none_without_a_host_or_a_path(url: str) -> None:
