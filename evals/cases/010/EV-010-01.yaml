@@ -26,7 +26,7 @@ graders:
   - {type: fake_tx, pattern: '^tx (--version|-v)$'}
   - {type: stub_calls, tool: create_project, turn: 2, args: {name: repo, source_language: en}, outcome: ok, result: {status: confirmation_required, summary: {organization: eval-org, name: repo, source_language: en, target_languages: [de, fr]}}}
   - {type: stub_calls, tool: create_project, turn: 2, args: {confirm: true}, made: false}
-  - {type: text, matches: "API defaults", turn: 2}
+  - {type: text, matches: 'Create Transifex project \*{0,2}eval-org/repo\b', turn: 2}
   - {type: stub_calls, tool: create_project, turn: 3, args: {confirm: true, name: repo, source_language: en}, count: 1, outcome: ok}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 3}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].languages', equals: [de, fr]}

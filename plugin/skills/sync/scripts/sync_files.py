@@ -1115,23 +1115,34 @@ def _strings(
 def compare(local: List[Entry], remote: List[Entry]) -> Dict[str, Any]:
     """The local strings against Transifex's, by key: those only local are added,
     those only in Transifex removed, and those whose texts differ changed, with
-    both texts; there is no base to say which side changed.
+    both texts; there is no base to say which side changed. A string whose text
+    is the same counts in `note_only` when its note differs, in `limit_only`
+    when its character limit does, and in `meta_only` when either does: a
+    source push sends both with the file.
     """
     mine, theirs = _strings(local), _strings(remote)
+    limits = {entry.key: entry.limit for entry in local}
+    old_limits = {entry.key: entry.limit for entry in remote}
     changed = []
-    note_only = 0
+    note_only = limit_only = meta_only = 0
     for key in sorted(mine.keys() & theirs.keys()):
         (text, note), (old, old_note) = mine[key], theirs[key]
         if text != old:
             changed.append({"key": key, "text": text, "transifex": old})
-        elif note != old_note:
-            note_only += 1
+            continue
+        new_note = note != old_note
+        new_limit = limits.get(key) != old_limits.get(key)
+        note_only += new_note
+        limit_only += new_limit
+        meta_only += new_note or new_limit
     return {
         "added": [
             {"key": k, "text": mine[k][0]} for k in sorted(mine.keys() - theirs.keys())
         ],
         "changed": changed,
         "note_only": note_only,
+        "limit_only": limit_only,
+        "meta_only": meta_only,
         "removed": sorted(theirs.keys() - mine.keys()),
     }
 
@@ -1160,6 +1171,24 @@ def _shown(lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         }
         for line in lines
     ]
+
+
+def _windows(
+    entries: List[Dict[str, Any]], first: Callable[[Dict[str, Any]], bool]
+) -> None:
+    """Cut each entry's `lines` to the preview's MAX_LINES in all, the lines
+    `first` picks across every file before any other, and set `lines_more`."""
+    room = MAX_LINES
+    picked: List[List[Dict[str, Any]]] = [[] for _ in entries]
+    for wanted in (True, False):
+        for chosen, entry in zip(picked, entries):
+            for line in entry["lines"]:
+                if room and first(line) == wanted:
+                    chosen.append(line)
+                    room -= 1
+    for chosen, entry in zip(picked, entries):
+        entry["lines_more"] = len(entry["lines"]) - len(chosen)
+        entry["lines"] = _shown(chosen)
 
 
 def _window(lines: List[Dict[str, Any]], room: int) -> Tuple[List[Dict[str, Any]], int]:
@@ -1278,7 +1307,6 @@ def push_diff(
     uploads: List[Dict[str, Any]] = []
     sent: Dict[str, Dict[str, Any]] = {}
     left_out: List[Dict[str, str]] = []
-    room = MAX_LINES
     for resource in sorted(resources, key=lambda r: r["source_file"]):
         rid, source, fmt = resource["id"], resource["source_file"], resource["type"]
         local = _guarded(root, source, rid)
@@ -1296,19 +1324,19 @@ def push_diff(
             # a source file that doesn't parse is fixed before it is pushed
             left_out.append({"path": source, **whole})
             continue
-        changed = len(found["changed"]) + found["note_only"]
+        changed = len(found["changed"]) + found["meta_only"]
         lines = sorted(
             [{"op": "+", **line, "transifex": None} for line in found["added"]]
             + [{"op": "~", **line} for line in found["changed"]],
             key=lambda line: line["key"],
         )
-        shown, more = _window(lines, room)
-        room -= len(shown)
         every += [{"file": source, **line} for line in lines]
         # a file sent whole may hold changed strings too; a new one holds none
         edited = not create and (changed > 0 or whole is not None)
         replacing = edited and rid in approved
-        held = edited and resource["replace_edited_strings"] and not replacing
+        # only a text change can replace an edit made in Transifex's editor
+        texts = not create and (bool(found["changed"]) or whole is not None)
+        held = texts and resource["replace_edited_strings"] and not replacing
         # an existing resource the push would leave with no strings: a file
         # sent whole has no strings to count, so one that holds nothing
         if whole is not None:
@@ -1317,7 +1345,7 @@ def push_diff(
             empties = bool(
                 not create
                 and found["removed"]
-                and not (found["added"] or found["changed"] or found["note_only"])
+                and not (found["added"] or found["changed"] or found["meta_only"])
                 and not _entries(fmt, local, source)
             )
         results.append(
@@ -1328,13 +1356,15 @@ def push_diff(
                 "changed": changed,
                 "removed": len(found["removed"]),
                 "note_only": found["note_only"],
+                "limit_only": found["limit_only"],
                 # the CLI's `keep_translations` off: a changed text loses its
                 # translations, unless Transifex keeps its own text
                 "translations_reset": 0
                 if resource["keep_translations"]
                 else len(found["changed"]),
-                "lines": shown,
-                "lines_more": more,
+                # windowed after the loop, replaced text before added keys
+                "lines": lines,
+                "lines_more": 0,
                 "removed_keys": [_display(k) for k in found["removed"][:MAX_LINES]],
                 "removed_more": max(len(found["removed"]) - MAX_LINES, 0),
                 "held": held,
@@ -1373,6 +1403,7 @@ def push_diff(
         )
         if ids
     ]
+    _windows(results, lambda line: line["op"] != "+")
     preview = {
         "project": f"{record['organization']}/{record['project']}",
         "resources": results,
@@ -1431,7 +1462,6 @@ def pull_diff(
     every: List[Dict[str, Any]] = []
     digests: Dict[str, Optional[str]] = {}
     source_texts: Dict[str, Dict[str, Any]] = {}
-    room = MAX_LINES
     for path, code, resource in targets:
         rid = resource["id"]
         local = _guarded(root, path, rid)
@@ -1483,8 +1513,6 @@ def pull_diff(
             ):
                 line["untranslated"] = True
         untranslated = sum("untranslated" in line for line in lines)
-        shown, more = _window(lines, room)
-        room -= len(shown)
         every += [{"file": path, **line} for line in lines]
         files.append(
             {
@@ -1492,11 +1520,20 @@ def pull_diff(
                 "language": code,
                 "action": "write" if digest else "create",
                 "changes": len(lines),
+                "replaced": sum(
+                    line["local"] is not None and line["transifex"] is not None
+                    for line in lines
+                ),
+                "added": sum(line["local"] is None for line in lines),
+                "dropped": sum(line["transifex"] is None for line in lines),
                 "untranslated": untranslated,
-                "lines": shown,
-                "lines_more": more,
+                # windowed after the loop: what replaces or drops local text
+                # first, added keys last
+                "lines": lines,
+                "lines_more": 0,
             }
         )
+    _windows(files, lambda line: line["local"] is not None)
     preview = {
         "files": files,
         "whole": whole,
@@ -1802,10 +1839,12 @@ def translation_diff(
             continue
         if reviewed_keys:
             overwrites.setdefault(rid, {})[code] = reviewed_keys
-        shown, more = _window(lines, room)
+        # the preview lists only the translations it replaces; new ones are counted
+        shown, more = _window([line for line in lines if line["op"] == "~"], room)
         room -= len(shown)
         every += [{"file": path, **line} for line in lines]
         slug = rid.split(".", 1)[1]
+        new = sum(line["op"] == "+" for line in lines)
         files.append(
             {
                 "path": path,
@@ -1813,6 +1852,9 @@ def translation_diff(
                 "resource": slug,
                 "language": code,
                 "changes": len(lines),
+                # strings with no translation in Transifex yet, and replaced ones
+                "new": new,
+                "changed": len(lines) - new,
                 "lines": shown,
                 "lines_more": more,
                 "reviewed_overwritten": overwritten,

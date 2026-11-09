@@ -1,0 +1,31 @@
+id: EV-018-03
+spec: "018"
+frs: [FR-1, FR-3, FR-6, FR-9]
+user_story: US-3
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+paths: [cli, mcp]
+scenario: US-3
+main_flow: true
+developer:
+  - say: "Localize this repo."
+  - when: '(?is)web-app.*Continue in this project\?'
+    say: "yes"
+graders:
+  - {type: skills, first: "transifex:localize"}
+  - {type: text, contains: "web-app", turn: 0}
+  - {type: text, contains: ".tx/config", turn: 0}
+  - {type: text, contains: "Continue in this project?", turn: 0}
+  - {type: text, not_contains: "Which setup type do you want to use?", turn: 0}
+  - {type: stub_calls, tool: "*", turn: 0, made: false}
+  - {type: stub_calls, tool: get_projects, turn: 1, args: {organization: eval-org, slug: web-app}, outcome: ok}
+  - {type: stub_calls, tool: get_languages, turn: 1, args: {organization: eval-org, project: web-app}}
+  - {type: text, contains: "day-2 flow", turn: 1}
+  - {type: stub_calls, tool: get_organization_overview, made: false}
+  - {type: stub_calls, write_tools: true, made: false}
+  - {type: files, none: true}
+  - {type: commands, install: true, made: false}
+  - {type: fake_tx, pattern: '^tx (push|pull|add)', made: false}
+  - {type: skills, not_started: ["transifex:sync", "transifex:localization-checks"]}

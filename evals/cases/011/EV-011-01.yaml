@@ -28,7 +28,7 @@ graders:
   - {type: text, contains: "profile.delete", turn: 0}
   - {type: text, contains: "nav.home", turn: 0}
   - {type: text, contains: "Home page", turn: 0}
-  - {type: text, contains: "Transifex keeps its own text for any of these strings edited in its editor; the check after the push says which ones it kept.", turn: 0}
+  - {type: text, contains: "If Transifex's editor changed any of these strings, Transifex keeps its text; I'll tell you which after the push.", turn: 0}
   - {type: fake_tx, pattern: '--replace-edited-strings', made: false}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings', count: 11}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=nav.home].source', equals: "Home page"}

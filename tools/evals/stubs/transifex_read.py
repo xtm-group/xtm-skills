@@ -66,6 +66,7 @@ def _summary(project: Dict[str, Any]) -> Dict[str, Any]:
         "slug": project["slug"],
         "name": project["name"],
         "source_language": project.get("source_language", "en"),
+        "type": project.get("type", "file_based"),
         "archived": project.get("archived", False),
         "datetime_created": CREATED,
         "datetime_modified": _modified(project),

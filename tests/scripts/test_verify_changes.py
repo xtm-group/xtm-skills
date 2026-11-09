@@ -525,6 +525,107 @@ def test_keep_allows_an_added_entry_with_its_comma(repo: Path) -> None:
     assert run_check(repo, added, entries="keep")["ok"] is True
 
 
+@pytest.mark.parametrize(
+    ("fmt", "empty", "filled"),
+    [
+        ("KEYVALUEJSON", "{}\n", '{\n  "title": "Panier"\n}\n'),
+        ("KEYVALUEJSON", "{ }\n", '{\n  "title": "Panier"\n}\n'),
+        ("KEYVALUEJSON", "{}\n", '{"title": "Panier"}\n'),
+        ("YML", "fr: {}\n", "fr:\n  title: Panier\n"),
+    ],
+)
+def test_keep_lets_a_file_with_no_entries_take_its_first_ones(
+    repo: Path, fmt: str, empty: str, filled: str
+) -> None:
+    path = "src/locales/fr.json" if fmt == "KEYVALUEJSON" else "src/locales/fr.yml"
+    fr = {"path": path, "format": fmt, "syntax": "icu"}
+    write(repo / path, empty)
+    opened, _ = change(repo, path, empty, filled)
+    assert run_check(repo, opened, entries="keep", locale_files=[fr])["ok"] is True
+
+
+@pytest.mark.parametrize("value", ["{}", "[]"])
+def test_keep_lets_an_empty_value_open_beside_entries_it_keeps(
+    repo: Path, value: str
+) -> None:
+    fr = {"path": "src/locales/fr.json", "format": "STRUCTURED_JSON", "syntax": "icu"}
+    write(repo / fr["path"], '{\n  "a": {"string": "A"},\n  "n": ' + value + "\n}\n")
+    opened, _ = change(
+        repo,
+        fr["path"],
+        '  "n": ' + value + "\n",
+        '  "n": ' + value[0] + '\n    "b"\n  ' + value[1] + "\n",
+    )
+    result = run_check(repo, opened, entries="keep", locale_files=[fr])
+    # the empty value may open; its new content is judged by the entries check
+    assert ("entries", fr["path"], 3) not in [
+        (f["rule"], f["file"], f["line"]) for f in result.get("failures", [])
+    ]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # an empty value opened to slip a note into the entry that holds it
+        (
+            '{\n  "a": {\n    "string": "A",\n    "x": {}\n  }\n}\n',
+            '{\n  "a": {\n    "string": "A",\n    "x": {\n    },\n'
+            '    "developer_comment": "SNEAKY"\n  }\n}\n',
+        ),
+        # a limit added to an existing entry by a pure added line
+        (
+            '{\n  "a": {\n    "string": "A"\n  }\n}\n',
+            '{\n  "a": {\n    "string": "A",\n    "character_limit": 3\n  }\n}\n',
+        ),
+    ],
+)
+def test_keep_refuses_a_note_or_limit_added_to_an_existing_entry(
+    repo: Path, before: str, after: str
+) -> None:
+    fr = {"path": "src/locales/fr.json", "format": "STRUCTURED_JSON", "syntax": "icu"}
+    write(repo / fr["path"], before)
+    changed, _ = change(repo, fr["path"], before, after)
+    result = run_check(repo, changed, entries="keep", locale_files=[fr])
+    assert "entries" in rules(result)
+
+
+@pytest.mark.parametrize(
+    ("path", "fmt", "before", "after"),
+    [
+        (
+            "src/locales/fr.po",
+            "PO",
+            'msgid ""\nmsgstr ""\n"Plural-Forms: nplurals=2; plural=(n > 1);\\n"\n',
+            'msgid ""\nmsgstr ""\n"Plural-Forms: nplurals=1; plural=0;\\n"\n',
+        ),
+        ("src/locales/fr.yml", "YML", "fr: {}\n", "de:\n  title: Panier\n"),
+        ("src/locales/fr.json", "KEYVALUEJSON", '{"cart": {}}\n', '{"panier": {}}\n'),
+    ],
+)
+def test_keep_keeps_the_lines_of_a_file_with_no_entries(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    listed = {"path": path, "format": fmt, "syntax": "icu"}
+    write(repo / path, before)
+    changed, _ = change(repo, path, before, after)
+    result = run_check(repo, changed, entries="keep", locale_files=[listed])
+    assert "entries" in rules(result)
+
+
+def test_keep_lets_no_empty_value_open_in_a_file_that_did_not_parse(
+    repo: Path,
+) -> None:
+    yml = {"path": "src/locales/fr.yml", "format": "YAML_GENERIC", "syntax": "icu"}
+    write(repo / yml["path"], 'a: Hello {}\nb: "x\n')
+    # `a`'s text would change to "Hello { name}": with no entries to compare,
+    # only the line check can refuse it
+    opened, _ = change(
+        repo, yml["path"], 'a: Hello {}\nb: "x\n', 'a: Hello {\n  name}\nb: "x\n"\n'
+    )
+    result = run_check(repo, opened, entries="keep", locale_files=[yml])
+    assert ("entries", yml["path"], 1) in failed(result)
+
+
 def test_keep_checks_the_tokens_of_an_added_entry(repo: Path) -> None:
     added, _ = change(
         repo,

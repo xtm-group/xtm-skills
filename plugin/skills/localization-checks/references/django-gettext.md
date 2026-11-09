@@ -13,7 +13,7 @@ Text in these forms is not a candidate:
 
 ## Forms the repo uses
 
-Count each form per app with the host's search tool, and keep the counts with the findings:
+Count each form per app with the host's file-search tool, one search per form, and keep the counts with the findings:
 
 - `{% trans %}` or `{% translate %}` tag: `\{%\s*(trans|translate)\s`
 - `{% blocktrans %}` or `{% blocktranslate %}` tag: `\{%\s*(blocktrans|blocktranslate)\b`

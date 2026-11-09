@@ -1,13 +1,13 @@
 """Project tools of the stub Transifex server.
 
-`install(registry)` registers `create_project`, modelled on the project tool
-planned for the Transifex server.
+`install(registry)` registers `create_project`, modelled on the Transifex
+server's project tool.
 
 `create_project` is a gated write. Called without `confirm` it checks its
 arguments against the stub state and returns `confirmation_required` with a
 summary and a confirmation id, changing nothing but the one confirmation it
-records. Called with `confirm` and that id it creates a private, file-based
-project and returns where it lives. Every refusal is an error object of
+records. Called with `confirm` and that id it creates a private project of the
+given type (file-based by default) and returns where it lives. Every refusal is an error object of
 `plugin_errors`, returned on the call that finds it.
 """
 
@@ -75,6 +75,8 @@ _NULLABLE_STRING: Dict[str, Any] = {
     "anyOf": [{"type": "string"}, {"type": "null"}],
     "default": None,
 }
+PROJECT_TYPES = ("file_based", "native", "live")
+DEFAULT_TYPE = PROJECT_TYPES[0]
 CREATE_PROJECT_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -99,6 +101,18 @@ CREATE_PROJECT_SCHEMA: Dict[str, Any] = {
             **_NULLABLE_STRING,
             "description": "Project slug; omit to derive it from the name",
         },
+        "type": {
+            "type": "string",
+            "enum": list(PROJECT_TYPES),
+            "default": DEFAULT_TYPE,
+            "description": (
+                "Project type: file_based (strings come from files), native "
+                "(strings come from code through a Transifex Native SDK) or live "
+                "(a website translated through the Transifex Live JavaScript "
+                "snippet, which the user then sets up from the project in the "
+                "Transifex web app)"
+            ),
+        },
         "confirm": {
             "type": "boolean",
             "default": False,
@@ -115,8 +129,8 @@ CREATE_PROJECT_SCHEMA: Dict[str, Any] = {
     "required": ["organization", "name", "source_language", "target_languages"],
 }
 CREATE_PROJECT_DESCRIPTION = (
-    "Create a private, file-based Transifex project. Every other setting keeps "
-    "the API default. The first call never creates anything: it checks the "
+    "Create a private Transifex project, file-based, Native or Live. Every "
+    "other setting keeps the API default. The first call never creates anything: it checks the "
     "arguments and returns confirmation_required with a summary and a "
     "confirmation_id. Show the summary to the user and wait for an explicit "
     "yes, then call again with the same arguments, confirm=true and that "
@@ -191,6 +205,10 @@ def _check_types(args: Dict[str, Any]) -> None:
         value = args.get(field)
         if value is not None and not isinstance(value, str):
             raise _validation(field, value, "It must be a string.")
+    # the real tool's `type` has a default but takes no null
+    if "type" in args and args["type"] not in PROJECT_TYPES:
+        allowed = ", ".join(repr(kind) for kind in PROJECT_TYPES)
+        raise _validation("type", args["type"], f"It must be one of {allowed}.")
     confirm = args.get("confirm")
     if confirm is not None and not isinstance(confirm, bool):
         raise _validation("confirm", confirm, "It must be true or false.")
@@ -320,6 +338,7 @@ def create_project(ctx: Context, args: Dict[str, Any]) -> Any:
     slug_arg = args.get("slug") or None
     _check_inputs(name, slug_arg, source, targets)
     slug = slug_arg or derive_slug(name)
+    kind: str = args.get("type", DEFAULT_TYPE)
     canonical = gate.canonical_args(
         {
             "organization": args["organization"],
@@ -327,6 +346,7 @@ def create_project(ctx: Context, args: Dict[str, Any]) -> Any:
             "slug": slug,
             "source_language": source,
             "target_languages": targets,
+            "type": kind,
         }
     )
     user = state.get("user", {}).get("username", "")
@@ -356,7 +376,7 @@ def create_project(ctx: Context, args: Dict[str, Any]) -> Any:
         "slug": slug,
         "source_language": source,
         "target_languages": canonical["target_languages"],
-        "type": "file_based",
+        "type": kind,
     }
     if entry is None:
         confirmation_id, expires_at = gate.mint(
@@ -380,7 +400,7 @@ def create_project(ctx: Context, args: Dict[str, Any]) -> Any:
             "languages": canonical["target_languages"],
             "access": True,
             "private": True,
-            "type": "file_based",
+            "type": kind,
             "resources": [],
         }
     )

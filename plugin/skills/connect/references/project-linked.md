@@ -15,7 +15,7 @@ Step F point 2 of `references/project.md` sends you here when the repo already h
 - No `source` problem and no other `languages` problem: say "Linked to `<org>/<project>`; it has the repo's source and every repo language." Ask no setup question, don't list `extra_languages`, and go to step G.
 - A `source` problem, or a `languages` problem whose `status` is `none` or `ambiguous`: step F point 5, with "Mismatch on a linked repo" below.
 
-2.5. **Access check only:** when the localize workflow asks only to check an existing link, stop after this section and return its result, with no step G or H. Point 2.3, point 2.4's correction offer and step F point 5 still ask their questions. The result is one line per link: `<org>/<project>`, then linked, mismatched or can't open.
+2.5. **Access check only:** when the localize workflow asks only to check an existing link, stop after this section and return its result, with no step G or H. When both configs are present, the removal of the one not kept ("Both configs, `.tx/config` kept" below, or point 7 of `references/gitapp-link.md` when the GitApp config is kept) is handed back as a Delete config plan line, previewed and run under the workflow's plan. Point 2.3, point 2.4's correction offer and step F point 5 still ask their questions. The result is one line per link: `<org>/<project>`, then linked, mismatched or can't open.
 
 ## Mismatch on a linked repo
 
@@ -42,4 +42,4 @@ For an accessible linked project (point 2.4, or after "Relink"): when the check 
 
 ### Both configs, `.tx/config` kept
 
-Check that the GitApp config still has its top-level `git:` and `filters:` lines; otherwise say so and remove nothing. Preview "1. Delete `<file>` (GitApp config); `.tx/config` stays." and delete it only on an explicit yes; otherwise say both files stay and both setups keep syncing.
+Check that the GitApp config still has its top-level `git:` and `filters:` lines; otherwise say so and remove nothing. Preview "1. Delete `<file>` (GitApp config); `.tx/config` stays." and delete it only on an explicit yes, with the host's file tool or `rm -- '<file>'`, never `git rm`, so `git diff` shows the deletion; otherwise say both files stay and both setups keep syncing.

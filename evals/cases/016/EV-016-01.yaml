@@ -9,7 +9,7 @@ stub_state: {base: context, patch: {connection: {configured: false}}}
 paths: ["-"]
 developer:
   - say: "Add notes for translators to the strings in src/locales/en.json."
-  - when: '(?i)apply (these \d+ changes|this change)\?'
+  - when: '(?i)add (context|notes|limits) to \d+ strings?\?'
     say: "yes"
     approves: true
 graders:

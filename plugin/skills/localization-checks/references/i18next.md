@@ -13,7 +13,7 @@ Text in these forms is not a candidate:
 
 ## Forms the repo uses
 
-Count each form per app with the host's search tool, and keep the counts with the findings:
+Count each form per app with the host's file-search tool, one search per form, and keep the counts with the findings:
 
 - bare `t` call: `(^|[^.$\w])t\(`
 - `i18next.t` or `i18n.t` call: `\bi18n(ext)?\.t\(`

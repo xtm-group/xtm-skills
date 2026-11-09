@@ -13,6 +13,8 @@ from typing import Dict, List, Set
 import pytest
 from affected_specs import affected_specs, glob_match, specs_for
 
+from evals import cases
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "affected_specs.py"
 
@@ -200,6 +202,8 @@ def test_real_map_runs_the_evals_when_what_they_exercise_changes() -> None:
             "001",
             "011",
             "012",
+            "015",
+            "018",
         ], changed
     for changed in (
         "plugin/scripts/textfile.py",
@@ -242,11 +246,21 @@ def test_a_harness_change_runs_every_spec(changed: str) -> None:
     assert result["specs"] == sorted(SPEC_MAP) and result["unmapped"] == 0
 
 
-def test_real_map_gives_spec_012_the_shared_paths_spec_011_lists() -> None:
+@pytest.mark.parametrize("spec", ["012", "018"])
+def test_real_map_gives_the_shared_paths_spec_011_lists(spec: str) -> None:
     spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
     own = ("evals/cases/", "evals/fixtures/", "evals/stub-states/")
     shared = {p for p in spec_map["011"] if not p.startswith(own)}
-    assert shared <= set(spec_map["012"])
+    assert shared <= set(spec_map[spec])
+
+
+def test_real_map_gives_each_spec_the_skill_its_cases_start_with() -> None:
+    spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
+    for case in cases.load({})["cases"]:
+        for grader in case["graders"]:
+            if grader["type"] == "skills" and "first" in grader:
+                skill = grader["first"].split(":")[-1]
+                assert f"plugin/skills/{skill}/**" in spec_map[case["spec"]], case["id"]
 
 
 @pytest.mark.parametrize("bad", ["", "**"])

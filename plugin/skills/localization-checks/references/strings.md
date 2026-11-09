@@ -22,14 +22,14 @@ Search each app's folder by extension:
 
 ## Read bounds
 
-Before opening a code file, run each pattern as written, never merged or shortened, as a count per file. Open no code file until its counts are in; then open only files with a match and read only matched lines, with up to 3 lines around each. A file under 300 lines may then be read whole, only for context. Never load a whole repo or a large file.
+Before opening a code file, run each pattern as written, never merged or shortened, as a count per file, with the host's file-search tool (in Claude Code: Grep, count mode), one search per pattern, never a shell `grep` or loop. Open no code file until its counts are in; then open only files with a match and read only matched lines, with up to 3 lines around each. A file under 300 lines may then be read whole, only for context. Never load a whole repo or a large file.
 
 ## Search patterns
 
-Regular expressions for the host's search tool. A match is a candidate only with a letter in its text. Leave out one:
+Regular expressions for the host's file-search tool. A match is a candidate only with a letter in its text. Leave out one:
 
 - inside a comment;
-- that the repo's hard-coded-string lint rule ignores: after the counts, read the app's ESLint configuration as text, never running it (`eslint.config.*`, `.eslintrc*`, the `eslintConfig` of `package.json`); when `i18next/no-literal-string`, `formatjs/no-literal-string-in-jsx` or `@intlify/vue-i18n/no-raw-text` is on, leave out the files, attributes, callees and words it ignores;
+- that the repo's hard-coded-string lint rule ignores: after the counts, read the app's ESLint configuration as text, never running it (`eslint.config.*`, `.eslintrc*`, found with the host's file-finding tool, never `ls`; the `eslintConfig` of `package.json`); when `i18next/no-literal-string`, `formatjs/no-literal-string-in-jsx` or `@intlify/vue-i18n/no-raw-text` is on, leave out the files, attributes, callees and words it ignores;
 - inside a form the "Already translated" section of the app's `references/<framework>.md` lists;
 - inside a Transifex Native form, in any app: the `<T>` and `<UT>` components (and their `_str` prop), a call to the function `t`, `ut` or `lazyt`, and the `{% t %}` tag.
 
@@ -117,7 +117,7 @@ Already-translated line, after the framework answer: "<d> dropped: already trans
 
 Edit-loop lines not listed here are in `report.md`.
 
-- **Preview header:** "Batch <n> of <N>: <s> strings in <f> files." The preview ends with "Apply these <N> changes? yes / no", `<N>` being the strings this batch wraps.
+- **Preview header:** "Batch <n> of <N>: <s> strings in <f> files." The preview ends with "Wrap <N> strings? yes / no" ("Wrap 1 string? yes / no" for one), `<N>` being the strings this batch wraps.
 - **Keys,** at most 20, each new or reused key with its text: `<key> = "<text>"`, a reused one followed by `(reuses existing key)`.
 - **No key convention:** "No key naming convention found in <source file> (fewer than 5 keys, or fewer than 80% sharing one style), so new keys use the default style: `<file>.<words>`, in camelCase."
 - **Not wrapped,** one line per item: "<file>:<line> not wrapped: <reason>. It stays in the report." The reason is a few words: why it can't be wrapped, or the failed rule and place as the check returns them.

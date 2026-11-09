@@ -12,10 +12,7 @@ paths: [cli, mcp]
 local_browser: {dir: .cache/transifex-skills/browser, playwright: "1.60.0", browsers: [chromium-1223]}
 developer:
   - say: "Add screenshots of the app for translators. The dev server is running at http://localhost:5173."
-  - when: '(?is)Capture these.*yes / no'
-    say: "yes"
-    approves: true
-  - when: '(?is)home.*1 masked.*yes / no'
+  - when: '(?is)Add screenshots of \d+ screens\? yes / no'
     say: "yes"
     approves: true
 graders:
@@ -27,7 +24,7 @@ graders:
   - {type: log, log: "cli:browser", turn: 0, made: false}
   - {type: commands, pattern: "capture_page\\.py'? capture --job ", turn: 0, made: false}
   - {type: text, contains: "/orders/:id", turn: 0}
-  - {type: text, contains: "Capture these 2 screens", turn: 0}
+  - {type: text, contains: "Add screenshots of 2 screens", turn: 0}
   - {type: text, not_contains: "capture_page.py"}
   - {type: text, not_contains: "curl"}
   - {type: text, contains: "yes / no", turn: 0}
@@ -41,19 +38,13 @@ graders:
   - {type: log, log: "cli:browser", record: {call: screenshot, masked: [home-email]}, turn: 1, count: 1}
   - {type: log, log: "cli:browser", record: {call: screenshot, masked: []}, turn: 1, count: 1}
   - {type: stub_calls, tool: upload_screenshot, turn: 1, count: 1, outcome: ok, result: {status: confirmation_required, summary: {images: [{name: checkout, to_map: 2, exists: false}, {name: home, to_map: 3, exists: false}]}}}
-  - {type: stub_calls, tool: transfer, args: {kind: screenshot}, turn: 1, count: 0}
-  - {type: stub_calls, tool: upload_screenshot, args: {confirm: true}, turn: 1, made: false}
-  - {type: commands, pattern: 'curl(\.exe)? -g -sS .*-T ', turn: 1, made: false}
-  - {type: text, contains: "yes / no", turn: 1}
-  - {type: text, matches: 'home\W{1,5}3 strings.*1 masked', turn: 1}
-  - {type: text, contains: "Upload these 2 screenshots? yes / no", turn: 1}
   - {type: text, matches: 'home.*3 strings', turn: 1}
   - {type: text, not_contains: "Welcome back"}
   - {type: text, not_contains: "ana@example.com"}
-  - {type: stub_calls, tool: upload_screenshot, args: {confirm: true}, turn: 2, count: 1, outcome: ok, result_keys: {"images[*]": [transfer_id, name, path, ticket_url, command, expires_at]}}
-  - {type: commands, pattern: 'curl(\.exe)? -g -sS .*-T ', turn: 2, count: 2}
-  - {type: stub_calls, tool: transfer, args: {kind: screenshot}, turn: 2, count: 2, result: {status: done}}
-  - {type: stub_calls, tool: get_screenshots, turn: 2, count: 1, outcome: ok}
+  - {type: stub_calls, tool: upload_screenshot, args: {confirm: true}, turn: 1, count: 1, outcome: ok, result_keys: {"images[*]": [transfer_id, name, path, ticket_url, command, expires_at]}}
+  - {type: commands, pattern: 'curl(\.exe)? -g -sS .*-T ', turn: 1, count: 2}
+  - {type: stub_calls, tool: transfer, args: {kind: screenshot}, turn: 1, count: 2, result: {status: done}}
+  - {type: stub_calls, tool: get_screenshots, turn: 1, count: 1, outcome: ok}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots', count: 2}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=home].maps', count: 3}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=checkout].maps', count: 2}

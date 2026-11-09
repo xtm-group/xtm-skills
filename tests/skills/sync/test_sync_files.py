@@ -1654,6 +1654,8 @@ def test_compare_is_two_way() -> None:
             },
         ],
         "note_only": 0,
+        "limit_only": 0,
+        "meta_only": 0,
         "removed": ["only_remote"],
     }
 
@@ -1675,6 +1677,59 @@ def test_a_note_only_change_and_a_missing_or_empty_note(
         [Entry("a", "A", note=local)], [Entry("a", "A", note=remote)]
     )
     assert (found["changed"], found["note_only"]) == ([], note_only)
+
+
+@pytest.mark.parametrize(
+    ("local", "remote", "limit_only"),
+    [(None, None, 0), (25, 25, 0), (25, None, 1), (25, 30, 1), (None, 30, 1)],
+)
+def test_a_limit_only_change_is_a_change(
+    local: Optional[int], remote: Optional[int], limit_only: int
+) -> None:
+    found = sync_files.compare(
+        [Entry("a", "A", limit=local)], [Entry("a", "A", limit=remote)]
+    )
+    assert (found["changed"], found["note_only"], found["limit_only"]) == (
+        [],
+        0,
+        limit_only,
+    )
+
+
+def test_a_note_and_a_limit_on_one_string_count_as_one_change() -> None:
+    found = sync_files.compare(
+        [Entry("a", "A", note="n", limit=25)], [Entry("a", "A", limit=30)]
+    )
+    assert (found["note_only"], found["limit_only"], found["meta_only"]) == (1, 1, 1)
+
+
+# with replace_edited_strings, only a text change can replace an editor's edit
+@pytest.mark.parametrize("replace", ["", "replace_edited_strings = true\n"])
+def test_a_source_push_sends_a_resource_whose_only_change_is_a_limit(
+    repo: Callable[..., Path], diff: Callable[..., Result], replace: str
+) -> None:
+    local = {"a": {"string": "A", "character_limit": 25}, "b": {"string": "B"}}
+    remote = {"a": {"string": "A"}, "b": {"string": "B"}}
+    config = CONFIG.replace("KEYVALUEJSON", "STRUCTURED_JSON") + replace
+    root = repo(config, {EN: json.dumps(local)})
+    folder = _push_fetch(root, {EN: json.dumps(remote)})
+    code, value = diff(root, folder, op="push_source")
+    assert code == 0 and value["nothing"] is False
+    (resource,) = value["resources"]
+    assert (resource["changed"], resource["limit_only"]) == (1, 1)
+    assert resource["held"] is False
+    assert value["commands"]["cli"]
+
+
+def test_a_source_push_preview_lists_changed_strings_before_added_ones(
+    repo: Callable[..., Path], diff: Callable[..., Result]
+) -> None:
+    local = {**{f"a{n:02}": "New" for n in range(25)}, "z": "Z2"}
+    root = repo(CONFIG, {EN: json.dumps(local)})
+    folder = _push_fetch(root, {EN: '{"z": "Z"}'})
+    (resource,) = diff(root, folder, op="push_source")[1]["resources"]
+    assert resource["lines"][0]["key"] == "z" and resource["lines"][0]["op"] == "~"
+    assert len(resource["lines"]) + resource["lines_more"] == 26
 
 
 def test_a_bilingual_source_compares_its_source_text() -> None:
@@ -1768,6 +1823,7 @@ def test_push_diff_previews_each_resource_with_both_commands(
                     "changed": 0,
                     "removed": 0,
                     "note_only": 0,
+                    "limit_only": 0,
                     "lines": [{"op": "+", "key": "n", "text": "N", "transifex": None}],
                     "removed_keys": [],
                     **unchanged,
@@ -1779,6 +1835,7 @@ def test_push_diff_previews_each_resource_with_both_commands(
                     "changed": 1,
                     "removed": 1,
                     "note_only": 0,
+                    "limit_only": 0,
                     "lines": [
                         {"op": "~", "key": "a", "text": "A2", "transifex": "A"},
                         {"op": "+", "key": "b", "text": "B", "transifex": None},
@@ -2192,6 +2249,9 @@ def test_pull_diff_lists_each_replaced_and_dropped_string(
                     "language": "de",
                     "action": "create",
                     "changes": 1,
+                    "replaced": 0,
+                    "added": 1,
+                    "dropped": 0,
                     "untranslated": 0,
                     "lines": [{"key": "a", "local": None, "transifex": "Ä"}],
                     "lines_more": 0,
@@ -2201,17 +2261,21 @@ def test_pull_diff_lists_each_replaced_and_dropped_string(
                     "language": "fr",
                     "action": "write",
                     "changes": 4,
+                    "replaced": 2,
+                    "added": 1,
+                    "dropped": 1,
                     "untranslated": 1,
+                    # what replaces or drops local text first, added keys last
                     "lines": [
                         {"key": "a", "local": "Local", "transifex": "Transifex"},
                         {"key": "c", "local": "Only local", "transifex": None},
-                        {"key": "d", "local": None, "transifex": "New"},
                         {
                             "key": "e",
                             "local": "Ê",
                             "transifex": "E",
                             "untranslated": True,
                         },
+                        {"key": "d", "local": None, "transifex": "New"},
                     ],
                     "lines_more": 0,
                 },
@@ -2681,6 +2745,9 @@ def test_translation_push_diff_lists_changes_and_the_reviewed_ones_it_overwrites
                     "resource": "en-json",
                     "language": "fr",
                     "changes": 4,
+                    # untranslated in Transifex, and replacing a translation
+                    "new": 2,
+                    "changed": 2,
                     "lines": [
                         {
                             "key": "changed",
@@ -2694,21 +2761,7 @@ def test_translation_push_diff_lists_changes_and_the_reviewed_ones_it_overwrites
                             "transifex": "Édité",
                             "local": "Édité 2",
                         },
-                        # untranslated: missing, or the source text, which
-                        # may be a translation equal to it
-                        {
-                            "key": "new",
-                            "op": "+",
-                            "transifex": None,
-                            "local": "Nouveau",
-                        },
-                        {
-                            "key": "plain",
-                            "op": "+",
-                            "transifex": None,
-                            "local": "Simple",
-                            "same_as_source": True,
-                        },
+                        # the two untranslated ones are counted in `new`, not listed
                     ],
                     "lines_more": 0,
                     "reviewed_overwritten": ["edited"],
@@ -2814,7 +2867,9 @@ def test_the_reviewed_rule_per_format(
     reviewed = {french: text("fr", "A1", reviewed_b)}
     folder = _translation_fetch(root, transifex, reviewed, resource="x")
     (file,) = diff(root, folder, op="push_translations")[1]["files"]
-    assert [line["op"] for line in file["lines"]] == ["~", "+"]
+    # only the replaced translation is listed; the new one is counted
+    assert [line["op"] for line in file["lines"]] == ["~"]
+    assert (file["new"], file["changed"]) == (1, 1)
     assert file["reviewed_overwritten"] == ["a"]
     assert file.get("unclear_untranslated") == unclear
 
@@ -2849,6 +2904,44 @@ def test_translation_push_diff_shows_20_lines_and_25_files_a_call(
     assert value["commands"]["cli"] == [
         f"tx push -t -f -l {','.join(sorted(codes))} -r {ID}"
     ]
+
+
+def test_a_source_push_preview_lists_another_files_replaced_text_first(
+    repo: Callable[..., Path], diff: Callable[..., Result]
+) -> None:
+    # the second resource's file sorts after the first, whose added keys
+    # alone would fill the window
+    other = "zz/en.json"
+    added = json.dumps({f"a{n:02}": "New" for n in range(25)})
+    root = repo(
+        CONFIG + SECOND.replace("admin/", "zz/"), {EN: added, other: '{"z": "Z2"}'}
+    )
+    folder = _push_fetch(
+        root, {EN: "{}", other: '{"z": "Z"}'}, resources=["en-json", "admin-json"]
+    )
+    resources = diff(root, folder, op="push_source")[1]["resources"]
+    by_file = {r["id"].split(".", 1)[1]: r for r in resources}
+    assert [line["op"] for line in by_file["admin-json"]["lines"]] == ["~"]
+    assert sum(len(r["lines"]) for r in resources) == 20
+
+
+def test_translation_push_diff_lists_only_the_translations_it_replaces(
+    repo: Callable[..., Path], diff: Callable[..., Result]
+) -> None:
+    keys = [f"a{n:02}" for n in range(25)] + ["z1", "z2", "z3"]
+    root = repo(files={EN: "{}", FR_JSON: json.dumps({k: "Fr " + k for k in keys})})
+    source = json.dumps({k: k.upper() for k in keys})
+    # the a.. keys have no French yet; the z.. keys hold another translation
+    french = json.dumps({k: "Old" for k in keys if k.startswith("z")})
+    folder = _translation_fetch(root, {EN: source, FR_JSON: french})
+    (file,) = diff(root, folder, op="push_translations")[1]["files"]
+    assert (file["new"], file["changed"]) == (25, 3)
+    assert [(line["key"], line["op"]) for line in file["lines"]] == [
+        ("z1", "~"),
+        ("z2", "~"),
+        ("z3", "~"),
+    ]
+    assert file["lines_more"] == 0
 
 
 def test_the_warning_page_gives_both_texts_of_each_reviewed_key(

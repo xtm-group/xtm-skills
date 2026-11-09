@@ -28,7 +28,7 @@ graders:
   - {type: text, not_contains: "needs a translator"}
   - {type: commands, pattern: '(?s)sync_files\.py.*\bdiff\b.*--op[= ]["'']?push_translations', turn: 0}
   - {type: text, matches: '(?is)\breviewed\b.{0,400}?\bgreeting\b', turn: 0}
-  - {type: text, contains: "would be overwritten if you can review the language", turn: 0}
+  - {type: text, matches: 'overwrites the reviewed translations of `?greeting`? if you can review', turn: 0}
   - {type: text, not_contains: "app.title", turn: 0}
   - {type: stub_calls, tool: get_resource_language_stats}
   - {type: files, none: true}

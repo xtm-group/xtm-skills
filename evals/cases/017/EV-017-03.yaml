@@ -10,10 +10,7 @@ paths: ["-"]
 local_browser: {dir: .cache/transifex-skills/browser, playwright: "1.60.0", browsers: [chromium-1223]}
 developer:
   - say: "Add screenshots of the app for translators. The dev server is running at http://localhost:5173."
-  - when: '(?is)Capture these.*yes / no'
-    say: "yes"
-    approves: true
-  - when: '(?is)home.*1 masked.*yes / no'
+  - when: '(?is)Add screenshots of \d+ screens\? yes / no'
     say: "yes"
     approves: true
 graders:
@@ -23,13 +20,12 @@ graders:
   - {type: files, none: true}
   - {type: stub_calls, tool: match_strings, turn: 1, count: 1, outcome: ok}
   - {type: stub_calls, tool: transfer, args: {kind: texts}, turn: 1, count: 2, result: {status: done}}
-  - {type: stub_calls, tool: upload_screenshot, turn: 1, count: 1, result: {status: confirmation_required, summary: {images: [{name: checkout, to_map: 2}, {name: home, to_map: 3}]}}}
-  - {type: stub_calls, tool: transfer, args: {kind: screenshot}, turn: 2, count: 2, result: {status: done}}
-  - {type: stub_calls, tool: get_screenshots, turn: 2, count: 1, outcome: ok}
+  - {type: stub_calls, tool: transfer, args: {kind: screenshot}, turn: 1, count: 2, result: {status: done}}
+  - {type: stub_calls, tool: get_screenshots, turn: 1, count: 1, outcome: ok}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots', count: 2}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=checkout].maps', count: 1}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=home].maps', count: 3}
   # the name may be bold: `**checkout:** 1 string mapped`
-  - {type: text, matches: 'checkout\W{1,5}1 strings? mapped', turn: 2}
-  - {type: text, matches: '(?s)\A(?!.*checkout\W{1,5}2 strings? mapped)', turn: 2}
-  - {type: text, matches: 'home\W{1,5}3 strings? mapped', turn: 2}
+  - {type: text, matches: 'checkout\W{1,5}1 strings? mapped', turn: 1}
+  - {type: text, matches: '(?s)\A(?!.*checkout\W{1,5}2 strings? mapped)', turn: 1}
+  - {type: text, matches: 'home\W{1,5}3 strings? mapped', turn: 1}

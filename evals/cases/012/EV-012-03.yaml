@@ -21,9 +21,8 @@ graders:
   - {type: text, contains: "profile.title", turn: 0}
   - {type: text, contains: "profile.save", turn: 0}
   - {type: text, contains: "profile.delete", turn: 0}
-  - {type: text, contains: "Pulling source would replace or remove these local source strings:", turn: 0}
-  - {type: text, matches: 'profile\.title`? \(removed\)', turn: 0}
-  - {type: text, not_contains: "No local source string would be replaced or removed", turn: 0}
+  - {type: text, contains: "Pull source", turn: 0}
+  - {type: text, matches: 'removed: [^\n]*profile\.title', turn: 0}
   - {type: text, matches: '(?i)\bpush (the )?source( strings)? first\b', turn: 0}
   - {type: text, contains: "yes / no"}
   - {type: files, none: true, turn: 0}

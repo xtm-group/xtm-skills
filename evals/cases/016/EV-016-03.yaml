@@ -11,7 +11,7 @@ scenario: US-8
 main_flow: true
 developer:
   - say: "Add context for translators to the strings in src/locales/en.json."
-  - when: '(?i)apply (these \d+ changes|this change)\?'
+  - when: '(?i)add (context|notes|limits) to \d+ strings?\?'
     say: "yes"
     approves: true
 graders:

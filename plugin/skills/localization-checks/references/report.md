@@ -56,7 +56,7 @@ At most 20 changed lines; "<m> more lines; ask to see them." when there are more
 - "Fix in source: <file>:<line> <key>: the source text has the error; fix it in <the source file, or 'the source'>."
 - "Not fixed: <file>:<line> <key>: <reason>." Reasons: `not-utf8` "the file is not UTF-8 or mixes line endings, so it is not fixed automatically"; `duplicate-key` "the key appears twice; choose which one stays"; `extra-category` "removing a plural form deletes text"; `extra-token` "the translation has a token the source lacks; check which one is right"; `check:<rule>` "the proposed fix failed the check (<rule>)".
 
-Then: "Apply these <N> changes? yes / no"
+Then: "Fix <N> errors? yes / no" ("Fix 1 error? yes / no" for one)
 
 ## After the answer
 
