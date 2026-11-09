@@ -92,7 +92,10 @@ def load_jsonl(path: Path) -> List[Dict[str, Any]]:
 
 
 def tool_uses(record: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """Every tool call of the run, in order, as `{"turn", "name", "input"}`."""
+    """Every tool call of the run, in order, as `{"turn", "name", "input", "refused"}`.
+
+    `refused` is true for a call Claude Code refused before running it.
+    """
     uses: List[Dict[str, Any]] = []
     for position, turn in enumerate(record.get("turns") or []):
         index = turn.get("index", position)
@@ -102,6 +105,7 @@ def tool_uses(record: Mapping[str, Any]) -> List[Dict[str, Any]]:
                     "turn": index,
                     "name": str(use.get("name", "")),
                     "input": use.get("input") or {},
+                    "refused": use.get("refused") is True,
                 }
             )
     return uses

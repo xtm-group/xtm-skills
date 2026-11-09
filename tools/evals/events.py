@@ -6,7 +6,7 @@ Dev tooling; never shipped.
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 __all__ = ["BUDGET_SUBTYPE", "TOKEN_FIELDS", "parse_events", "read_events"]
 
@@ -54,13 +54,35 @@ def _plugin_names(items: Any) -> List[str]:
     return names
 
 
+def _refused(events: Sequence[Mapping[str, Any]]) -> Set[str]:
+    """Ids of the tool calls Claude Code refused before running them.
+
+    Such a call's result is a `<tool_use_error>` (a parameter the session does
+    not allow, for example); a command that ran and failed is not one.
+    """
+    ids: Set[str] = set()
+    for event in events:
+        if event.get("type") != "user":
+            continue
+        for block in (event.get("message") or {}).get("content") or []:
+            if (
+                isinstance(block, Mapping)
+                and block.get("type") == "tool_result"
+                and block.get("is_error") is True
+                and str(block.get("content", "")).startswith("<tool_use_error>")
+            ):
+                ids.add(str(block.get("tool_use_id", "")))
+    return ids
+
+
 def parse_events(events: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     """Read the events of one call.
 
     Returns `init` (the init event or None), `session_id`, `model`,
     `claude_code`, `plugins`, `skills`, `mcp_servers` (names), `mcp_status`
     (name to status), `shown` (the
-    text the agent showed), `tool_uses` (`{"name", "input"}` in order),
+    text the agent showed), `tool_uses` (`{"name", "input"}` in order, with
+    `"refused": True` on a call Claude Code refused before running it),
     `last_message` (the result's text), `result` (the `result` event or None)
     and `usage`. An assistant message that spans several events repeats its
     id, so each content block counts once.
@@ -71,6 +93,7 @@ def parse_events(events: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     tool_uses: List[Dict[str, Any]] = []
     seen = set()
     session_id = ""
+    refused = _refused(events)
     for event in events:
         kind = event.get("type")
         if event.get("session_id") and not session_id:
@@ -91,9 +114,13 @@ def parse_events(events: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
                 if block.get("type") == "text":
                     shown.append(str(block.get("text", "")))
                 elif block.get("type") == "tool_use":
-                    tool_uses.append(
-                        {"name": block.get("name", ""), "input": block.get("input", {})}
-                    )
+                    use = {
+                        "name": block.get("name", ""),
+                        "input": block.get("input", {}),
+                    }
+                    if block.get("id") in refused:
+                        use["refused"] = True
+                    tool_uses.append(use)
     last = ""
     if result is not None and isinstance(result.get("result"), str):
         last = str(result["result"])

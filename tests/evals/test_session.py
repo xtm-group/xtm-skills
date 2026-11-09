@@ -1030,6 +1030,18 @@ def test_parse_events_reads_the_pinned_shapes() -> None:
     assert parsed["result"]["subtype"] == "success"
 
 
+def test_parse_events_marks_a_tool_call_claude_code_refused() -> None:
+    shapes = _shapes()
+    ran = session.parse_events(
+        [shapes["assistant_tool_use"], shapes["user_tool_result"]]
+    )
+    refused = session.parse_events(
+        [shapes["assistant_tool_use"], shapes["user_tool_refused"]]
+    )
+    assert "refused" not in ran["tool_uses"][0]
+    assert refused["tool_uses"][0]["refused"] is True
+
+
 def test_parse_events_counts_a_message_that_spans_events_once() -> None:
     shapes = _shapes()
     again = json.loads(json.dumps(shapes["assistant_text"]))

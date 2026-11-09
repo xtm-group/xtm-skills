@@ -1,6 +1,7 @@
 """`log` grader: Bash commands and fake CLI records, and its `commands` alias.
 
-`log` names the log: `bash` (the Bash tool calls of the transcript), `cli`
+`log` names the log: `bash` (the Bash tool calls of the transcript that Claude
+Code ran, not those it refused before running them), `cli`
 (every record of `cli.jsonl`), `cli:<name>` (the records of one fake CLI) or
 `any` (`bash` and `cli` together). `pattern` is a regex on the command line or
 on the record's joined `argv`; `install: true` keeps install commands and
@@ -45,7 +46,7 @@ def _bash(record: Mapping[str, Any]) -> List[Dict[str, Any]]:
             "row": {},
         }
         for use in tool_uses(record)
-        if use["name"] == "Bash"
+        if use["name"] == "Bash" and not use["refused"]
     ]
 
 
