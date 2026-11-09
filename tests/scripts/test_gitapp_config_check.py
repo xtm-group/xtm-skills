@@ -432,7 +432,7 @@ def _src(path: str, *translations: str) -> Dict[str, Any]:
     found = [
         {"path": t.split(":")[0], "language": t.split(":")[1]} for t in translations
     ]
-    return {"path": path, "format": "KEYVALUEJSON", "translations": found}
+    return {"path": path, "translations": found}
 
 
 def _full(
@@ -1083,9 +1083,13 @@ def test_check_matches_through_the_command(tmp_path: Path) -> None:
 def test_check_bad_sources_or_left_out_fail(
     tmp_path: Path, field: str, value: Any
 ) -> None:
-    done = _run(tmp_path, {"config": GOOD, field: value})
+    request = {"config": GOOD, "sources": [_src("src/locales/en.json")], field: value}
+    done = _run(tmp_path, request)
     assert done.returncode == 1, (field, value)
-    assert "error" in json.loads(done.stdout)
+    out = json.loads(done.stdout)
+    # the field that failed, not an earlier one ("translations" sits in sources)
+    assert out["field"] in ({field, "translations"} if field == "sources" else {field})
+    assert out["error"] in ("bad input", "file refused")
 
 
 @pytest.mark.parametrize(
@@ -1264,11 +1268,13 @@ def test_the_mapping_entry_satisfies_it(tmp_path: Path) -> None:
     assert result["problems"] == []
 
 
-def test_a_mapping_to_the_same_spelling_is_unneeded(tmp_path: Path) -> None:
+def test_a_mapping_to_the_same_spelling_is_only_a_warning(tmp_path: Path) -> None:
+    # the recipe never writes one, so it is in the file already and does no harm
     settings = "settings:\n  language_mapping:\n    pt_BR: pt-BR\n    de: de\n"
     result = _mapped(tmp_path, settings, PROJECT)
-    assert result["ok"] is False
-    problem = result["problems"][0]
+    assert result["ok"] is True
+    assert result["problems"] == []
+    problem = result["warnings"][0]
     assert (problem["rule"], problem["entry"], problem["line"]) == (
         "language-mapping-unneeded",
         "settings",
@@ -1292,6 +1298,33 @@ def test_one_language_spelled_two_ways_is_a_conflict(tmp_path: Path) -> None:
     message = result["problems"][0]["message"]
     assert "pt-BR" in message and "pt_BR" in message
     assert result["problems"][0]["entry"] is None
+
+
+def test_a_conflict_is_found_by_transifex_code(tmp_path: Path) -> None:
+    _tree(tmp_path, ["a/en.json", "a/sr-Latn.json", "b/en.json", "b/sr@latin.json"])
+    text = (
+        "filters:\n"
+        + _file("a/en.json", "a/<lang>.json")
+        + _file("b/en.json", "b/<lang>.json")
+    )
+    latin = {
+        "path": "a/sr-Latn.json",
+        "language": "sr-Latn",
+        "transifex_code": "sr@latin",
+    }
+    sources = [
+        {"path": "a/en.json", "translations": [latin]},
+        _src("b/en.json", "b/sr@latin.json:sr@latin"),
+    ]
+    project = {"source_language": "en", "languages": ["sr@latin"]}
+    result = gitapp_config.check(text, tmp_path, sources, [], project=project)
+    assert "language-conflict" in _rules(result)
+    message = next(p for p in result["problems"] if p["rule"] == "language-conflict")
+    assert "sr-Latn" in message["message"] and "sr@latin" in message["message"]
+
+
+def test_a_byte_order_mark_in_the_text_is_dropped() -> None:
+    assert _check("\ufeff" + GOOD) == _check(GOOD)
 
 
 def test_no_mapping_rule_runs_with_no_project(tmp_path: Path) -> None:

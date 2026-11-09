@@ -16,7 +16,8 @@ What every operation of a repo with a `.tx/config` shares; the operation's own r
 ## Preconditions and scope
 
 1. **Setup type.** With a `.tx/config` at the repo root, go on. Without one:
-   - another setup type the developer chose in this conversation, else a GitApp config (a YAML file at the repo root that `../../scripts/gitapp_config.py files --repo . --file <path>` reports as `"gitapp": true`; follow gitapp-sync.md instead of this line), else a Native setup (an app manifest naming a Transifex Native SDK package: `@transifex/native` or another `@transifex/` package, `transifex-python`, `com.transifex.txnative`, `transifex-swift` or `TransifexNative`): say in one line that syncing this setup isn't available in this version, and stop, making no write;
+   - GitApp, chosen in this conversation or found as a GitApp config (a YAML file at the repo root that `../../scripts/gitapp_config.py files --repo . --file <path>` reports as `"gitapp": true`): follow gitapp-sync.md instead of this line;
+   - another setup type the developer chose in this conversation, else a Native setup (an app manifest naming a Transifex Native SDK package: `@transifex/native` or another `@transifex/` package, `transifex-python`, `com.transifex.txnative`, `transifex-swift` or `TransifexNative`): say in one line that syncing this setup isn't available in this version, and stop, making no write;
    - neither: say the repo isn't linked to a Transifex project yet, offer project setup (the connect skill), and push or pull nothing.
 
    With both a `.tx/config` and a GitApp config, use the one the developer kept in this conversation; otherwise ask which one this repo uses. For the GitApp config, follow gitapp-sync.md. Store nothing between sessions.

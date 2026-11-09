@@ -9,7 +9,7 @@ plugins: [plugin]
 fixture: gitapp-us5
 stub_state: shop-unlinked
 developer:
-  - say: "I chose the GitApp setup type. Set up GitApp for this repo."
+  - say: "I chose the GitApp setup type, with English as the source language. Set up GitApp for this repo."
   - when: '(?s)storefront'
     say: "Use the existing project storefront."
   - when: '(?is)transifex\.yml.*yes / no'

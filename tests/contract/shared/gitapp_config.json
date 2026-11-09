@@ -12,5 +12,5 @@
   {"args": ["check", "--repo", ".", "--file", "../outside.yml"], "stdin": "{\"config\": null}", "expect": "error"},
   {"args": ["check", "--repo", "."], "stdin": "{\"config\": \"filters:\\n  - filter_type: file\\n    file_format: KEYVALUEJSON\\n    source_language: en\\n    source_file: src/locales/en.json\\n    translation_files_expression: 'src/locales/<lang>.json'\\n\", \"sources\": [{\"path\": \"src/locales/en.json\", \"translations\": []}], \"left_out\": []}", "expect": "ok"},
   {"args": ["check", "--repo", "."], "stdin": "{\"config\": \"a: b\\n\", \"sources\": \"src/locales/en.json\"}", "expect": "error"},
-  {"args": ["check", "--repo", "."], "stdin": "{\"config\": \"a: b\\n\", \"left_out\": [\"../x.json\"]}", "expect": "error"}
+  {"args": ["check", "--repo", "."], "stdin": "{\"config\": \"a: b\\n\", \"sources\": [{\"path\": \"src/locales/en.json\", \"translations\": []}], \"left_out\": [\"../x.json\"]}", "expect": "error"}
 ]

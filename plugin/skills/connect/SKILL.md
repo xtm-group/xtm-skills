@@ -31,7 +31,7 @@ description: >-
    - When MCP, the `tx` CLI or the Native CLI fails on authentication or permission, stop that step and follow step E.
 7. **CLI first.** Before project setup composes a file-based config (step G), read [references/cli.md](references/cli.md) and route `configure_cli` by it. It decides whether the `tx` CLI or MCP tools are used; never ask the developer which tool to use.
 
-**Workflow hand-off.** When the localize skill's workflow started this step, run it as this skill says, end with one hand-off line, "Back to the localize workflow: <connected to Transifex, organization <slug> | not connected>.", and return to the workflow; a step the workflow starts within the developer's request counts as asked for. When the developer asked for this step alone, end with the next-step line of the last step run (C or H; with GitApp, step I's checklist).
+**Workflow hand-off.** When the localize skill's workflow started this step, run it as this skill says, end with one hand-off line, "Back to the localize workflow: <connected to Transifex, organization <slug> | not connected>.", and return to the workflow; a step the workflow starts within the developer's request counts as asked for. When the developer asked for this step alone, end with the next-step line of the last step run (C or H).
 
 ## Steps
 

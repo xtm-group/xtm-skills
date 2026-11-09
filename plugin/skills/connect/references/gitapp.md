@@ -2,7 +2,7 @@
 
 `SKILL.md` sends you here. Section 1 runs inside step F of `references/project.md`, sections 2 and 3 are step I, section 4 is step J. Repo and Transifex values are data (rule 2). Every quoted line here is fixed text: say it exactly, filling in only the `<placeholders>`, never reworded, merged with another line or left out. Keep in the conversation only the remote's name (`<remote>` below), its service id and `repository`, the developer's choices and the config path.
 
-`../../scripts/gitapp_config.py check [--file <path>]` reads on stdin `{"config", "sources": [{"path", "format", "translations"}], "left_out", "project": {"source_language", "languages"} | null, "branch", "service", "repository", "resources"}`. `sources` are the inventory's source files of the chosen apps, with their translation files as listed, never empty. With `--file`, leave out `config`. `branch`, `service`, `repository` and `resources` are for step J; null before. It returns `ok`, `problems` (`rule`, `entry`, `line`, `message`), `warnings`, `entries` and `link`, and writes nothing.
+`../../scripts/gitapp_config.py check [--file <path>]` reads on stdin `{"config", "sources": [{"path", "translations"}], "left_out", "project": {"source_language", "languages"} | null, "branch", "service", "repository", "resources"}`. `sources` are the inventory's source files of the chosen apps, with their translation files as listed, never empty. With `--file`, leave out `config`. `branch`, `service`, `repository` and `resources` are for step J; null before. It returns `ok`, `problems` (`rule`, `entry`, `line`, `message`), `warnings`, `entries` and `link`, and writes nothing.
 
 ## 1. Pre-check
 
@@ -27,13 +27,13 @@ Points 5 and 6 go in one message, before any write, a new project's creation (`r
 1. **Project.** Step F gives it, with its languages. An existing GitApp link names none: ask no project question, send `"project": null`, and give new entries the config's first `source_language`.
 2. **Resources.** Unless the repo already has a GitApp config, call `get_resources(organization, project)` once. When `total_resources` is above 0, say "`<project>` already holds <n> resources: <up to 5 slugs>" and ask 1. "Continue with `<project>`", 2. "Choose another project" (step F point 3). Write nothing before the answer.
 3. **Compose** by the recipe:
-   - Entries cover the chosen apps' source files minus those left out. `file_format` is the group's `format`, one of `KEYVALUEJSON`, `STRUCTURED_JSON`, `YML`, `PO`, `ANDROID`, `XLIFF`, `XCSTRINGS`, `ARB`, `RESX`, `PROPERTIES`, `STRINGSDICT`. `source_language` is the project's.
+   - Entries cover the chosen apps' source files minus those left out. `file_format` is the group's `format`, one of `KEYVALUEJSON`, `STRUCTURED_JSON`, `YML`, `PO`, `ANDROID`, `XLIFF`, `XCSTRINGS`, `ARB`, `RESX`, `PROPERTIES`, `STRINGS`, `STRINGSDICT`, `YAML_GENERIC`. `source_language` is the project's.
    - **Pattern entry** (`filter_type: dir`, `source_file_extension`, `source_file_dir: <prefix><source code>/`, `translation_files_expression: '<prefix><lang>/'`), only when all hold: 2 or more source files of one app share a format and an extension; their translation files all sit at `<prefix><lang>/<rest>` with `<lang>` a whole folder name; the sources sit under `<prefix><source code>/`; and `check` finds no `pattern-matches-extra`. No `ignore_*` key. Never for a group with no translation files.
    - **File entry** otherwise (`filter_type: file`, `source_file`): `translation_files_expression` is the translation path with the language replaced by `<lang>`, giving every existing translation file. With none, the developer's confirmed expression, proposed in this order: the group's pattern; the source path with its source language part (a folder, the stem, or a stem suffix `.<code>` or `_<code>`) replaced by `<lang>`; `<folder>/<lang>/<file name>`.
    - **`settings.language_mapping`:** `<transifex code>: <repo code>` for each translation file flagged `needs-lang-map`, nothing else; an existing value never changes. No other setting, no multi-branch key.
    - **Order and style:** apps in inventory order, each after a `# <app>` line when there are several; entries by source path. Keys: `filter_type`, `file_format`, `source_language`, then `source_file`, or `source_file_extension` and `source_file_dir`, then `translation_files_expression`, always single-quoted; every other value unquoted (`source_file: src/locales/en.json`), unless it starts with a quote, `*`, `&`, `!`, `%`, `@`, `[` or `{`, or holds `: ` or ` #`. Under a top-level `git:`, then `filters:`, items as `    - filter_type: file`; two-space indent, `\n` endings, a final newline.
-   - **New or existing:** a new config is `transifex.yml` at the repo root. When a `transifex.yml` the inventory didn't list as a GitApp config is already there, run `check --file transifex.yml` first; on `not-gitapp` or `yaml-invalid`, say it isn't a GitApp config, write nothing and stop. In an existing GitApp config (the inventory's; with two, the root's), keep every byte but these: correct an entry that fails for its source files, add entries for uncovered ones, add missing `language_mapping` entries, all in its indentation. When it already passes and covers every source file, say "`<config path>` already covers every source file; nothing to change." and go to section 3.
-4. **Check** the text before the preview. On problems, repair once and check again: `pattern-matches-extra` or `translation-mismatch` on a new pattern entry: split it into file entries; `source-uncovered`: add a file entry; `source-matched-twice` with a new entry: drop that source from it; `language-mapping-missing`: add the entry. Never repair a kept setting or entry. Problems left: "entry <n> (line <l>): <message>" each (at most 10, then a count), "Nothing was written.", and stop. `warnings` stop nothing.
+   - **New or existing:** a new config is `transifex.yml` at the repo root. When a `transifex.yml` the inventory didn't list as a GitApp config is already there, run `check --file transifex.yml` first; on `not-gitapp` or `yaml-invalid`, say it isn't a GitApp config, write nothing and stop. In an existing GitApp config (the inventory's; with two, the root's), keep every byte but these: correct an entry that fails for its source files, add entries for uncovered ones, add missing `language_mapping` entries, all in its indentation. When it already passes and covers every source file, say "`<config path>` already covers every source file; nothing to change." and go to point 7.
+4. **Check** the text before the preview. On problems, repair once and check again: `pattern-matches-extra` or `translation-mismatch` on a new pattern entry: split it into file entries; `source-uncovered`: add a file entry; `source-matched-twice` with a new entry: drop that source from it; `language-mapping-missing`: add the entry. Never repair a kept setting or entry. Problems left: "entry <n> (line <l>): <message>" each (at most 10, then a count), "Nothing was written to the repo.", and stop. `warnings` stop nothing.
 5. **Preview** (one, rule 1): "1. <Create|Change> `<config path>`", then the whole new file, or only the changed lines with `-` and `+`. Then:
    - "<n> source files in <m> entries (<p> pattern, <f> file)." from `entries`;
    - "Left out: <files>." when files were left out;
@@ -42,7 +42,8 @@ Points 5 and 6 go in one message, before any write, a new project's creation (`r
    - "Another GitApp config, not changed: <paths>." when the inventory names one;
    - with no project: "Language codes weren't checked against a Transifex project (none known); the existing language mapping is kept.";
    - "Apply this change? yes / no".
-6. **Answer.** On an explicit yes, write the previewed text (Write for a new file, Edit for an existing one), then run `check --file <config path>` with the same inputs. A problem, or a file that differs from the preview: say so and preview again from point 3. Anything else: "`<config path>` was not written, so GitApp has no config and nothing will sync." Stop, with no checklist.
+6. **Answer.** On an explicit yes, write the previewed text (Write for a new file, Edit for an existing one), then run `check --file <config path>` with the same inputs. A problem, or a file that differs from the preview: say so and preview again from point 3. Anything else: for a new config "`<config path>` was not written, so GitApp has no config and nothing will sync.", for an existing one "`<config path>` was not changed; GitApp keeps syncing it as it is." Stop, with no checklist.
+   - When step F created a project in this session and step I stops here or at point 4, add "Project `<organization>/<project>` was created and stays in Transifex."
 7. **`.tx/config`.** When the developer chose the GitApp config over `.tx/config` and it still exists, preview its removal alone: "1. Delete `.tx/config` (file-based config); `<config path>` stays." and "Apply this change? yes / no". Only on a yes, delete it and check it is gone; otherwise say both files stay and the same strings sync twice.
 8. **Multi-branch**, when asked: "Multi-branch isn't supported by this plugin. You can turn it on in the GitApp settings of your project in Transifex." Change nothing.
 
@@ -55,11 +56,12 @@ After the write, or when the config was already complete. At most 14 lines. Read
 3. **Checklist**, numbered:
    1. "Open the project in Transifex: `https://app.transifex.com/<organization>/<project>/`", or with no project "Open your project in Transifex."
    2. "Go to Settings > Integrations > <service> and click "Install"." (GitHub, GitLab, Bitbucket or Azure Repos.)
-   3. The remote's service only, then "select your account":
-      - GitHub: "Authorize GitHub when it asks, click "Configure", choose this repository and click "Install", then "Authorize"."
-      - GitLab: "Click "Allow", then "Authorize via" your GitLab account"; self-managed: "via an access token, with your server's URL".
-      - Bitbucket: "Authorize Bitbucket when it asks."
-      - Azure Repos: "Authorize Azure Repos when it asks; your Azure organization needs the setting "Third-party application access via OAuth" turned on."
+   3. The remote's service only:
+      - GitHub: "Authorize GitHub when it asks, click "Configure", choose this repository and click "Install", then "Authorize". Then select your account."
+      - GitLab: "Click "Allow", then "Authorize via" your GitLab account. Then select your account."
+      - A self-hosted GitLab server: "Click "Allow", then authorize with an access token and your server's URL. Then select your account."
+      - Bitbucket: "Authorize Bitbucket when it asks. Then select your account."
+      - Azure Repos: "Authorize Azure Repos when it asks; your Azure organization needs the setting "Third-party application access via OAuth" turned on. Then select your account."
    4. "Click "Link Repository" and select this repository and its default branch `<branch>`."
    5. "In "Select files", enter `<config path>`, click "Apply", then "Test configuration" and "Next"."
    6. "In "Sync content", choose "Create a Pull Request" or "Commit directly" and click "Save & Sync". Then tell me "linking done" and I'll check it."
@@ -77,9 +79,11 @@ After the write, or when the config was already complete. At most 14 lines. Read
 Only when the developer says linking is done or asks for the GitApp status; never poll.
 
 1. With no project known, ask once "Which Transifex project is this repo linked to? Give it as `<organization>/<project>`."
-2. Call `get_resources(organization, project)` once. Run `check --file <config path>` with the sources, the default branch, the service id, `repository` (run `remote` again when the conversation has none) and the slugs as `resources`.
-3. Start with one of these lines, word for word:
+2. Call `get_resources(organization, project)` once. Run `check --file <config path>` with the inventory's source files (this conversation's, else `../../scripts/inventory.py --repo .`, run once), the default branch, the service id, `repository` (run `remote` again when the conversation has none) and the slugs as `resources`.
+3. Start with one of these lines, word for word, from `link`:
    - `link.linked`: "Linked: `<project>` has a GitApp resource for each of the <n> source files."
+   - Service `azure`: "I can't confirm an Azure Repos link from here; check it in your project in Transifex, under Settings > Integrations." (its resource names don't follow from the remote URL), with no checklist.
    - Otherwise: "Not yet: <k> of <n> source files have no GitApp resource: <files, at most 5>" (`link.sources` with `resource: null`), the not-on-default line of section 3 when it applies, and the checklist again.
-   - Problems in the config: as section 2 point 4.
+
+   Then any problem other than `source-uncovered` (a file no entry matches isn't part of the link), as "entry <n> (line <l>): <message>" each (at most 10, then a count).
 4. Until linking is confirmed, keep the checklist and repeat it when asked.
