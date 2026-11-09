@@ -415,6 +415,7 @@ def test_the_checked_formats_are_the_supported_list() -> None:
     assert set(locale_check.CHECKED_FORMATS) == {
         "KEYVALUEJSON",
         "STRUCTURED_JSON",
+        "ARB",
         "YML",
         "YAML_GENERIC",
         "PO",

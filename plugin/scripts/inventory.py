@@ -89,7 +89,6 @@ UNPARSED = {
     ".strings": "STRINGS",
     ".stringsdict": "STRINGSDICT",
     ".xcstrings": "XCSTRINGS",
-    ".arb": "ARB",
     ".resx": "RESX",
     ".properties": "PROPERTIES",
 }
@@ -102,6 +101,7 @@ LOCALE_EXTENSIONS = (
     ".xml",
     ".xlf",
     ".xliff",
+    ".arb",
     *UNPARSED,
 )
 _CHROME = re.compile(r"(?:^|/)_locales/[^/]+/messages\.json$")
@@ -608,14 +608,15 @@ def _yaml_format(text: str) -> str:
 _ENCODED = {".po": "po", ".pot": "po", ".xml": "xml", ".xlf": "xml", ".xliff": "xml"}
 
 # formats a parser here reads, whatever the file's name or folder
-PARSED_FORMATS = {json_parser.KEYVALUE, json_parser.STRUCTURED, "YML", "YAML_GENERIC"}
+PARSED_FORMATS = {*json_parser.FORMATS, "YML", "YAML_GENERIC"}
 PARSED_FORMATS |= {"PO", "XLIFF", "ANDROID"}
 
 
 def _parse(fmt: str, text: str) -> Tuple[Optional[str], List[Entry]]:
     """The language the content names and the entries of `text` read as `fmt`."""
-    if fmt in (json_parser.KEYVALUE, json_parser.STRUCTURED):
-        return None, json_parser.parse_text(text, fmt)
+    if fmt in json_parser.FORMATS:
+        entries, language = json_parser.parse_catalog(text, fmt)
+        return language, entries
     if fmt in ("YML", "YAML_GENERIC"):
         entries, language = yaml_parser.parse_catalog(text, fmt)
         return language, entries
@@ -638,6 +639,8 @@ def _guess(path: str, ext: str, text: str) -> Optional[str]:
         return "PO"
     if ext in (".xlf", ".xliff"):
         return "XLIFF"
+    if ext == ".arb":
+        return json_parser.ARB
     if ext == ".xml" and ANDROID_PATH.search(path):
         return "ANDROID"
     return None
@@ -677,6 +680,9 @@ def sniff(
         OSError,
         RecursionError,
     ):
+        # an `.arb` file is ARB by its name alone: listed, flagged unparsed
+        if ext == ".arb" and declared in (None, json_parser.ARB):
+            return json_parser.ARB, None, None
         return None, None, None
 
 

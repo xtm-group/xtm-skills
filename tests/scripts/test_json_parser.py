@@ -225,3 +225,81 @@ def test_a_string_that_decodes_to_a_lone_surrogate_is_a_parse_error(
 
 def test_a_surrogate_pair_is_kept_as_written() -> None:
     assert kv('{"a": "\\ud83d\\ude00"}')[0].text == "\\ud83d\\ude00"
+
+
+# --- ARB ------------------------------------------------------------------------
+
+ARB = """\
+{
+  "@@locale": "en",
+  "title": "Shop",
+  "@title": {
+    "description": "The app bar title",
+    "context": "home"
+  },
+  "itemCount": "{count, plural, =0{No items} one{1 item} other{{count} items}}",
+  "@itemCount": {
+    "placeholders": {"count": {"type": "int", "description": "How many"}}
+  },
+  "logo": "assets/logo.png",
+  "@logo": {"type": "image"},
+  "blank": "",
+  "nested": {"a": "not a string of the file"},
+  "count": 3
+}
+"""
+
+
+def arb(text: str) -> List[Entry]:
+    return json_parser.parse_text(text, json_parser.ARB)
+
+
+def test_arb_reads_the_root_strings_as_transifex_does() -> None:
+    entries = by_key(arb(ARB))
+    # `@` keys hold metadata; a key typed other than text and a nested object
+    # or a number are no strings of the file
+    assert list(entries) == ["title", "itemCount", "blank"]
+    assert entries["title"].line == 3
+    assert entries["blank"].text == ""
+
+
+def test_arb_takes_the_note_and_context_from_the_keys_metadata() -> None:
+    entries = by_key(arb(ARB))
+    assert entries["title"].note == "The app bar title"
+    assert entries["title"].context == "home"
+    assert entries["title"].first_line == 3
+    # a placeholder's description is no note of the string
+    assert entries["itemCount"].note is None
+    assert entries["title"].limit is None
+
+
+def test_arb_metadata_before_its_string_still_counts() -> None:
+    entries = arb('{"@a": {"description": "First"}, "a": "A"}')
+    assert entries[0].note == "First"
+
+
+def test_arb_reads_escaped_keys_as_transifex_does() -> None:
+    # `\u0040x` is the metadata key `@x`; `t\u0069tle` is `title`
+    text = r'{"\u0040x": "meta", "t\u0069tle": "Shop", "@title": {"description": "d"}}'
+    (entry,) = arb(text)
+    assert entry.text == "Shop" and entry.note == "d"
+
+
+def test_an_arb_description_that_is_no_text_is_left_alone() -> None:
+    (entry,) = arb('{"a": "A", "@a": {"description": 42}}')
+    assert entry.note is None and entry.bad_note and entry.left_alone
+
+
+def test_an_arb_file_must_hold_an_object_without_repeated_keys() -> None:
+    assert error_of("[]", json_parser.ARB).rule == "file-parse"
+    assert error_of('{"a": "A", "a": "B"}', json_parser.ARB).rule == "duplicate-key"
+
+
+def test_an_arb_key_with_a_dot_is_escaped_as_for_key_value_json() -> None:
+    assert arb('{"a.b": "A"}')[0].key == kv('{"a.b": "A"}')[0].key
+
+
+def test_arb_names_its_locale() -> None:
+    assert json_parser.parse_catalog(ARB, json_parser.ARB)[1] == "en"
+    assert json_parser.parse_catalog('{"a": "A"}', json_parser.ARB)[1] is None
+    assert json_parser.parse_catalog('{"@@locale": 3}', json_parser.ARB)[1] is None

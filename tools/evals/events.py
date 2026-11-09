@@ -80,7 +80,7 @@ def parse_events(events: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
 
     Returns `init` (the init event or None), `session_id`, `model`,
     `claude_code`, `plugins`, `skills`, `mcp_servers` (names), `mcp_status`
-    (name to status), `shown` (the
+    (name to status), `tools` (the host's tool names), `shown` (the
     text the agent showed), `tool_uses` (`{"name", "input"}` in order, with
     `"refused": True` on a call Claude Code refused before running it),
     `last_message` (the result's text), `result` (the `result` event or None)
@@ -136,6 +136,7 @@ def parse_events(events: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         "skills": _names(info.get("skills")),
         "mcp_servers": _names(info.get("mcp_servers")),
         "mcp_status": _status(info.get("mcp_servers")),
+        "tools": _names(info.get("tools")),
         "shown": shown,
         "tool_uses": tool_uses,
         "last_message": last,

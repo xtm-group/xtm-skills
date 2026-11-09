@@ -2536,6 +2536,28 @@ def _x_source(ext: str, fmt: str) -> Tuple[str, str]:
             '{"title": {"string": "T2"}}',
         ),
         (
+            "arb",
+            "ARB",
+            '{"title": "T", "@title": {"x-max": 5}}',
+            '{"title": "T2", "@title": {"x-max": 5}}',
+            '{"title": "T2", "@title": {}}',
+        ),
+        # a placeholder's type, and the path of an image, no line lists
+        (
+            "arb",
+            "ARB",
+            '{"title": "T {n}", "@title": {"placeholders": {"n": {"type": "String"}}}}',
+            '{"title": "T2 {n}", "@title": {"placeholders": {"n": {"type": "String"}}}}',
+            '{"title": "T2 {n}", "@title": {"placeholders": {"n": {"type": "int"}}}}',
+        ),
+        (
+            "arb",
+            "ARB",
+            '{"title": "T", "logo": "new.png", "@logo": {"type": "image"}}',
+            '{"title": "T2", "logo": "new.png", "@logo": {"type": "image"}}',
+            '{"title": "T2", "logo": "old.png", "@logo": {"type": "image"}}',
+        ),
+        (
             "yml",
             "YML",
             "en:\n  title: T\n  max: 5\n  on: yes\n",
@@ -2832,6 +2854,7 @@ TEMPLATES = {
         "json",
         '{{"a": {{"string": "{a}"}}, "b": {{"string": "{b}"}}}}',
     ),
+    "ARB": ("arb", '{{"@@locale": "{lang}", "a": "{a}", "b": "{b}"}}'),
 }
 
 
@@ -2840,6 +2863,7 @@ TEMPLATES = {
     [
         # an unreviewed string holds the source text: one equal to it is unclear
         ("STRUCTURED_JSON", "B", 1),
+        ("ARB", "B", 1),
         # an unreviewed string is empty or left out
         ("PO", "", None),
         ("YML", "", None),

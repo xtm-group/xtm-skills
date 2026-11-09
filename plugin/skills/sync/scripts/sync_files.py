@@ -261,6 +261,7 @@ SENT_WHOLE = ("no-parser", UNSUPPORTED)
 _PARSERS: Dict[str, Callable[[Path], List[Entry]]] = {
     json_parser.KEYVALUE: partial(json_parser.parse, fmt=json_parser.KEYVALUE),
     json_parser.STRUCTURED: partial(json_parser.parse, fmt=json_parser.STRUCTURED),
+    json_parser.ARB: partial(json_parser.parse, fmt=json_parser.ARB),
     yaml_parser.RAILS: partial(yaml_parser.parse, fmt=yaml_parser.RAILS),
     yaml_parser.GENERIC: partial(yaml_parser.parse, fmt=yaml_parser.GENERIC),
     po_parser.FORMAT: po_parser.parse,
@@ -270,9 +271,9 @@ _PARSERS: Dict[str, Callable[[Path], List[Entry]]] = {
 }
 # the types whose reviewed-mode file holds the source text for an unreviewed
 # string; the others leave it empty or out
-SOURCE_FILLED = (json_parser.KEYVALUE, json_parser.STRUCTURED)
+SOURCE_FILLED = json_parser.FORMATS
 # the types whose ICU plurals Transifex compiles back on one line
-ICU_JSON = (json_parser.KEYVALUE, json_parser.STRUCTURED)
+ICU_JSON = json_parser.FORMATS
 # the types whose files can be listed, string by string, before a translation
 # push or a source pull; the others are left to the Transifex editor
 CHECKED_TYPES = tuple(_PARSERS)
@@ -1238,8 +1239,8 @@ def _parsed(
 def _typed_values(fmt: str, path: Path, name: str) -> Set[Tuple[str, str]]:
     """The values of a JSON or YAML file that aren't strings, so no parser here
     lists them (numbers, booleans and JSON's nulls, YAML's dates), each by its
-    key with its text; none for another type."""
-    if fmt not in (json_parser.KEYVALUE, json_parser.STRUCTURED, *_YAML_TYPES):
+    key with its text, and an ARB file's metadata; none for another type."""
+    if fmt not in (*json_parser.FORMATS, *_YAML_TYPES):
         return set()
     try:
         text = read_text(path)[0]
@@ -1259,7 +1260,32 @@ def _typed_values(fmt: str, path: Path, name: str) -> Set[Tuple[str, str]]:
         elif not isinstance(value, str):
             found.add((json.dumps(key), json.dumps(value)))
 
-    walk(json.loads(text), ())
+    root = json.loads(text)
+    walk(root, ())
+    if fmt == json_parser.ARB and isinstance(root, dict):
+        found |= _arb_unlisted(root)
+    return found
+
+
+def _arb_unlisted(root: Dict[str, Any]) -> Set[Tuple[str, str]]:
+    """What an ARB file holds that no string lists: its metadata (but the
+    descriptions, which are notes) and the text of a key whose `type` makes it
+    no string, such as an image path."""
+    found: Set[Tuple[str, str]] = set()
+    for key, value in root.items():
+        if not key.startswith("@"):
+            meta = root.get("@" + key)
+            kind = meta.get("type", "text") if isinstance(meta, dict) else "text"
+            if kind != "text":
+                found.add((json.dumps([key]), json.dumps(value)))
+            continue
+        if isinstance(value, dict) and not key.startswith("@@"):
+            value = {
+                k: v
+                for k, v in value.items()
+                if not (k == "description" and isinstance(v, str))
+            }
+        found.add((json.dumps([key]), json.dumps(value, sort_keys=True)))
     return found
 
 

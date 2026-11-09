@@ -84,6 +84,7 @@ SEEDS: Dict[str, List[bytes]] = {
 PARSERS: Dict[str, Callable[[Path], List[Entry]]] = {
     "json": lambda p: json_parser.parse(p, json_parser.KEYVALUE),
     "structured_json": lambda p: json_parser.parse(p, json_parser.STRUCTURED),
+    "arb": lambda p: json_parser.parse(p, json_parser.ARB),
     "yml": lambda p: yaml_parser.parse(p, yaml_parser.RAILS),
     "yaml": lambda p: yaml_parser.parse(p, yaml_parser.GENERIC),
     "po": po_parser.parse,

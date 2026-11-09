@@ -374,6 +374,14 @@ def test_a_star_before_lang_leaves_a_regional_code_whole(tmp_path: Path) -> None
     }
 
 
+def test_a_broken_arb_file_is_listed_unparsed(tmp_path: Path) -> None:
+    files = {"lib/l10n/app_en.arb": '{"a": "A"}', "lib/l10n/app_fr.arb": '{"a": "A",}'}
+    _tree(tmp_path, files)
+    (group,) = inventory.collect(tmp_path, globs=["lib/l10n/app_<lang>.arb"])["groups"]
+    assert group["format"] == "ARB"
+    assert group["translations"][0]["flags"] == ["unparsed"]
+
+
 def test_a_star_before_lang_keeps_a_name_with_dashes(tmp_path: Path) -> None:
     _tree(tmp_path, {"languages/my-theme-fr_FR.po": PO})
     (group,) = inventory.collect(tmp_path, globs=["languages/*-<lang>.po"])["groups"]

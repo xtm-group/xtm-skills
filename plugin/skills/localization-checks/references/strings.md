@@ -22,14 +22,14 @@ Search each app's folder by extension:
 
 ## Read bounds
 
-Before opening a code file, run each pattern as written, never merged or shortened, as a count per file, with the host's file-search tool (in Claude Code: Grep, count mode), one search per pattern, never a shell `grep` or loop. Open no code file until its counts are in; then open only files with a match and read only matched lines, with up to 3 lines around each. A file under 300 lines may then be read whole, only for context. Never load a whole repo or a large file.
+Before opening a code file, run each pattern as written, never merged or shortened, as a count per file, with the host's file-search tool in count mode, or without one `grep -c -E '<pattern>' '<file>' '<file>'` (rule 9), one search per pattern, never a loop. Open no code file until its counts are in; then open only files with a match and read only matched lines, with up to 3 lines around each. For context a file may then be read with a 300-line limit, whole when that holds it; never measure a file first. Never load a whole repo or a large file.
 
 ## Search patterns
 
 Regular expressions for the host's file-search tool. A match is a candidate only with a letter in its text. Leave out one:
 
 - inside a comment;
-- that the repo's hard-coded-string lint rule ignores: after the counts, read the app's ESLint configuration as text, never running it (`eslint.config.*`, `.eslintrc*`, found with the host's file-finding tool, never `ls`; the `eslintConfig` of `package.json`); when `i18next/no-literal-string`, `formatjs/no-literal-string-in-jsx` or `@intlify/vue-i18n/no-raw-text` is on, leave out the files, attributes, callees and words it ignores;
+- that the repo's hard-coded-string lint rule ignores: after the counts, read the app's ESLint configuration as text, never running it (`eslint.config.*`, `.eslintrc*`, found with the host's file-finding tool or `ls -A` (rule 9); the `eslintConfig` of `package.json`); when `i18next/no-literal-string`, `formatjs/no-literal-string-in-jsx` or `@intlify/vue-i18n/no-raw-text` is on, leave out the files, attributes, callees and words it ignores;
 - inside a form the "Already translated" section of the app's `references/<framework>.md` lists;
 - inside a Transifex Native form, in any app: the `<T>` and `<UT>` components (and their `_str` prop), a call to the function `t`, `ut` or `lazyt`, and the `{% t %}` tag.
 

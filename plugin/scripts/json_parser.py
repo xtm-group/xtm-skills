@@ -1,10 +1,14 @@
-"""Parser for JSON locale files: `KEYVALUEJSON` and `STRUCTURED_JSON`.
+"""Parser for JSON locale files: `KEYVALUEJSON`, `STRUCTURED_JSON` and `ARB`.
 
 `json.loads` decides validity and its message, line and column are the error's.
 A position scanner then finds a key repeated in one object, which `json.loads`
 would keep silently. Values and keys are kept as written between the quotes,
 escapes included, as Transifex stores them; a key repeated after decoding (`a`
 and `\u0061`) is still a duplicate, and a Structured JSON `context` is decoded.
+An ARB file's strings are its root text members, as Transifex reads them: an
+`@` key holds metadata, `@<key>.description` is the string's note and
+`@<key>.context` its context, and a key whose `@<key>.type` isn't `text` is no
+string.
 Standard library only; no network access.
 """
 
@@ -28,6 +32,8 @@ from textfile import read_and_parse
 
 KEYVALUE = "KEYVALUEJSON"
 STRUCTURED = "STRUCTURED_JSON"
+ARB = "ARB"
+FORMATS = (KEYVALUE, STRUCTURED, ARB)
 
 _SPACE = " \t\r\n"
 _END_OF_SCALAR = ",]} \t\r\n"
@@ -164,9 +170,7 @@ def _walk_structured(
         elif name == "context" and child.kind == "string":
             context = child.text
         elif name == "developer_comment":
-            note = child.text or None  # no text when the child is no string
-            written = scanner.text[child.start : child.end]
-            bad_note = child.kind != "string" and written != "null"
+            note, bad_note = _note(child, scanner)
         elif name == "character_limit":
             scalar = child.kind == "scalar"
             written = scanner.text[child.start : child.end] if scalar else child.raw
@@ -192,9 +196,75 @@ def _walk_structured(
         _walk_structured(child, child_key(key, name), scanner, entries)
 
 
+def _note(child: _Node, scanner: _Scanner) -> Tuple[Optional[str], bool]:
+    """A note field's text, and whether it is neither text nor null."""
+    written = scanner.text[child.start : child.end]
+    # no text when the child is no string
+    return child.text or None, child.kind != "string" and written != "null"
+
+
+def _metadata(
+    node: Optional[_Node], scanner: _Scanner
+) -> Tuple[Optional[str], Optional[str], bool, bool]:
+    """An ARB `@<key>` object's description, context, whether the description is
+    neither text nor null, and whether its type makes the key no string."""
+    note: Optional[str] = None
+    context: Optional[str] = None
+    bad_note = False
+    skipped = False
+    for name, _, child in node.entries if node is not None else ():
+        if name == "description":
+            note, bad_note = _note(child, scanner)
+        elif name == "context" and child.kind == "string":
+            context = child.text
+        elif name == "type":
+            skipped = child.kind != "string" or child.text != "text"
+    return note, context, bad_note, skipped
+
+
+def _walk_arb(node: _Node, _: str, scanner: _Scanner, entries: List[Entry]) -> None:
+    # keys as Transifex reads them: `\u0040x` is `@x`
+    named = [
+        (json.loads(f'"{raw}"') if "\\" in raw else raw, raw, child)
+        for raw, _, child in node.entries
+    ]
+    meta = {
+        name[1:]: child
+        for name, _, child in named
+        if name.startswith("@") and child.kind == "object"
+    }
+    for name, raw, child in named:
+        if name.startswith("@") or child.kind != "string":
+            continue
+        note, context, bad_note, skipped = _metadata(meta.get(name), scanner)
+        if skipped:
+            continue
+        line = scanner.lines.line(child.start)
+        entries.append(
+            Entry(
+                child_key("", raw),
+                child.raw,
+                line=line,
+                context=context,
+                note=note,
+                bad_note=bad_note,
+                first_line=line,
+            )
+        )
+
+
+_WALKERS = {KEYVALUE: _walk_keyvalue, STRUCTURED: _walk_structured, ARB: _walk_arb}
+
+
 def parse_text(text: str, fmt: str) -> List[Entry]:
-    """Parse decoded `text` as `fmt` (`KEYVALUEJSON` or `STRUCTURED_JSON`)."""
-    if fmt not in (KEYVALUE, STRUCTURED):
+    """Parse decoded `text` as `fmt` (`KEYVALUEJSON`, `STRUCTURED_JSON` or `ARB`)."""
+    return parse_catalog(text, fmt)[0]
+
+
+def parse_catalog(text: str, fmt: str) -> Tuple[List[Entry], Optional[str]]:
+    """The entries of `text` read as `fmt`, and the language an ARB file's
+    `@@locale` names (else None)."""
+    if fmt not in FORMATS:
         raise ValueError(f"not a JSON format: {fmt!r}")
     try:
         root = json.loads(text)
@@ -220,11 +290,11 @@ def parse_text(text: str, fmt: str) -> List[Entry]:
                 col,
                 rule="duplicate-key",
             )
-        walk = _walk_keyvalue if fmt == KEYVALUE else _walk_structured
-        walk(tree, "", scanner, entries)
+        _WALKERS[fmt](tree, "", scanner, entries)
     except RecursionError:
         raise ParseError("the file is nested too deeply", 1) from None
-    return entries
+    locale = root.get("@@locale") if fmt == ARB else None
+    return entries, locale if isinstance(locale, str) and locale else None
 
 
 def parse(path: Union[str, "Path"], fmt: str) -> List[Entry]:

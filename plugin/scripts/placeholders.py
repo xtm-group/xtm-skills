@@ -57,7 +57,7 @@ _RULES = {
     "placeholder": PLACEHOLDER_MALFORMED,
     "html_xml": MARKUP_MALFORMED,
 }
-ICU_FRAMEWORKS = ("react-intl", "angular-i18n", "lingui", "next-intl")
+ICU_FRAMEWORKS = ("react-intl", "angular-i18n", "lingui", "next-intl", "flutter-intl")
 
 
 @dataclass

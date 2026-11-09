@@ -395,6 +395,7 @@ def test_framework_syntax() -> None:
     assert syntax_for_framework("rails-i18n") == "rails"
     assert syntax_for_framework("android-resources") == "java"
     assert syntax_for_framework("react-intl") == "icu"
+    assert syntax_for_framework("flutter-intl") == "icu"
     assert syntax_for_framework("django-gettext") == "generic"
     assert syntax_for_framework(None) == "generic"
 

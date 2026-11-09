@@ -19,6 +19,8 @@ Do it before the first script and reuse the result for the session.
 ## Run
 
 - Run each script as `<interpreter> -I -B <path> <args>`. Never read a script into context.
+- One command per shell call: never join commands with `;`, `&&`, `||`, a pipe to another command or a loop, and add no `echo` separators. A joined call reports only its last command's exit code, so one failure hides or mislabels the others. A command line a reference writes out in full is one command.
+- Commands run exactly as written, on macOS, Linux and Git Bash alike: options before paths (macOS tools stop reading options at the first path, so `ls -A`, never `ls <dir> -a`), and no GNU-only form (`sed -i`, `grep -P`, `readlink -f`, `stat -c`, `date -d`). A file is read, listed or measured with the host's file tools, never a shell command.
 - Quote `<path>` and every argument with single quotes, each `'` in `<path>` written as `'\''`. A command line a reference writes out in full (`--exit $?`) is run as written there. Never pass a path or name from the repo that holds a single quote: name it in one line and skip it.
 - Build `<path>` as an absolute path from this skill's base directory, the folder holding its `SKILL.md`: `scripts/<name>` for this skill's scripts, `../../scripts/<name>` for shared ones. Never run a script relative to the working directory.
 - Each script prints exactly one JSON value of at most 4 KB. A larger result goes to a file, and the script prints the file's path and counts. On failure it prints a JSON value with `error` and exits non-zero.

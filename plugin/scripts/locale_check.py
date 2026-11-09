@@ -90,6 +90,7 @@ _DECLARED = {"PO": "po", "ANDROID": "xml", "XLIFF": "xml"}
 # the format of a file in a group with none, where no file parsed
 _BY_EXTENSION = {
     ".json": "KEYVALUEJSON",
+    ".arb": "ARB",
     ".yml": "YAML_GENERIC",
     ".yaml": "YAML_GENERIC",
     ".po": "PO",

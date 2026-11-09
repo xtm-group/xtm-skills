@@ -457,8 +457,9 @@ def test_the_items_of_one_array_or_unit_share_one_note_and_its_name(
             (True, False),
         ),
         ("a.yml", "en:\n  a: A\n", (True, False)),
+        ("lib/l10n/app_en.arb", '{"a": "A"}', (True, False)),
     ],
-    ids=["po", "json", "xliff-1.2", "xliff-2.0", "android", "yaml"],
+    ids=["po", "json", "xliff-1.2", "xliff-2.0", "android", "yaml", "arb"],
 )
 def test_the_listing_names_the_fields_each_format_has(
     tmp_path: Path, path: str, text: str, fields: Any

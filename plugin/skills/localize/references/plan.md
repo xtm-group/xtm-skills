@@ -59,7 +59,7 @@ At most two sentences each. Use the no-framework text when no i18n library was f
 One real string, followed through each fitting type.
 
 **Which string.** An entry of 2 to 8 words with letters, no placeholder or tag, at most 80 characters. Never a comment, docstring, config key, attribute value, meta tag, URL, path, class list or log message. Take it in this order:
-1. The first such entry of a source locale file the inventory names (read its first 60 lines).
+1. The first such entry of a source locale file the inventory names (read with a 60-line limit).
 2. Else the string argument of a call to the repo's i18n library (read at most three files that call it).
 3. Else a string the code renders (read at most three files that render text).
 4. Else the placeholder "Welcome back", and say: "No user-facing string was found, so this example uses a placeholder."
