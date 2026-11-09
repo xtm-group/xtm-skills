@@ -583,6 +583,45 @@ def test_parse_host_gives_none_without_a_host(url: str) -> None:
     assert gitapp_config.parse_host(url) is None
 
 
+@pytest.mark.parametrize(
+    ("url", "repository"),
+    [
+        ("https://github.com/owner/repo.git", "owner/repo"),
+        ("https://user:token@github.com/owner/repo.git", "owner/repo"),
+        ("https://user:p@ss@github.com/owner/repo.git/", "owner/repo"),
+        ("ssh://git@bitbucket.org:22/owner/repo.git", "owner/repo"),
+        ("git@github.com:owner/repo.git", "owner/repo"),
+        ("github.com:/owner/repo", "owner/repo"),
+        ("https://gitlab.com/group/sub/repo?x=1#top", "group/sub/repo"),
+        ("git://github.com/owner/repo", "owner/repo"),
+        ("ssh://git@[2001:db8::1]:22/owner/repo.git", "owner/repo"),
+        # Azure Repos: the path as written, not the public <project>/<repo>
+        ("https://org@dev.azure.com/org/proj/_git/repo", "org/proj/_git/repo"),
+        ("git@ssh.dev.azure.com:v3/org/proj/repo", "v3/org/proj/repo"),
+    ],
+)
+def test_parse_repository_url_forms(url: str, repository: str) -> None:
+    assert gitapp_config.parse_repository(url) == repository
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///srv/repo.git",
+        "/srv/repo.git",
+        "../sibling/repo",
+        "C:/repos/project",
+        "",
+        "https://github.com",
+        "https://github.com/",
+        "https://github.com/.git",
+        "git@github.com:",
+    ],
+)
+def test_parse_repository_gives_none_without_a_host_or_a_path(url: str) -> None:
+    assert gitapp_config.parse_repository(url) is None
+
+
 # remote
 
 
@@ -611,8 +650,8 @@ def test_remote_gives_each_host_and_never_the_url(tmp_path: Path) -> None:
     result = gitapp_config.remotes(repo)
     assert result == {
         "remotes": [
-            {"name": "mirror", "host": "gitlab.com"},
-            {"name": "origin", "host": "github.com"},
+            {"name": "mirror", "host": "gitlab.com", "repository": "eval-org/app"},
+            {"name": "origin", "host": "github.com", "repository": "eval-org/app"},
         ]
     }
     assert "s3cr3t" not in json.dumps(result)
@@ -624,7 +663,7 @@ def test_remote_applies_an_insteadof_rule(tmp_path: Path) -> None:
     _git(repo, "config", "url.https://github.com/.insteadOf", "gh:")
     _git(repo, "remote", "add", "origin", "gh:eval-org/app.git")
     assert gitapp_config.remotes(repo)["remotes"] == [
-        {"name": "origin", "host": "github.com"}
+        {"name": "origin", "host": "github.com", "repository": "eval-org/app"}
     ]
 
 

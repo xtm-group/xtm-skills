@@ -4,7 +4,7 @@ Read after file-sync.md, before push-translations.md or pull-source.md, whose st
 
 ## Steps
 
-1. **Setup, connection and route.** file-sync.md's preconditions 1 to 4. For a translation push on a GitApp, Native or other setup type, add the Transifex editor line after precondition 1's line.
+1. **Setup, connection and route.** file-sync.md's preconditions 1 to 4. For a translation push on a Native or other setup type, add the Transifex editor line after precondition 1's line.
 2. **Reads.** In place of precondition 5, `get_resources(organization, project)` once; a push adds its own reads.
 3. **Parse check.** Run `../../scripts/locale_check.py check --parse-only --tx-config .tx/config --files <files>` on the local files in scope as the inventory lists them (`../../scripts/inventory.py --tx-config .tx/config`, or its result from this session), and pass its output (from its file, for an overflow result) to `fetch` as `parse`. The script, never you, leaves out each file that doesn't parse and, for a push, each with a plural missing a form.
 

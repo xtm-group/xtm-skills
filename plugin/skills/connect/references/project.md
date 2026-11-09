@@ -10,11 +10,12 @@ Keep in the conversation only: the setup type, the source language and the apps 
 
 ## F. Project
 
-1. **Facts.**
-   - No setup type chosen in this conversation: ask for one, recommending none: file-based (`.tx/config` and the `tx` CLI sync the locale files), GitApp (Transifex syncs them with the Git host) or Native (the app gets translations from Transifex Native).
+1. **Facts.** When the setup type is GitApp, run the host part of the GitApp pre-check (`references/gitapp.md`, section 1, points 1 to 3) before anything else in this step.
+   - No setup type chosen in this conversation: ask for one, recommending none: file-based (`.tx/config` and the `tx` CLI sync the locale files), GitApp (Transifex syncs them with the Git host) or Native (the app gets translations from Transifex Native). When the developer asks for GitApp, run that host part first. When the host part says GitApp doesn't fit, give its host line instead of the localize skill's reason, and keep GitApp out.
    - No source language known: take it from the source file found above (`src/locales/en.json` gives `en`); only when no source file was found, ask, with English first in the list.
    - A monorepo with no apps chosen: ask which apps this project is for, as a numbered list of the repo's apps.
    - Chosen apps whose source languages differ by the match rule (equal ignoring case, with `-` read as `_`): say a project has one source language, and ask which apps go to this project; the others are set up in another run.
+   - With GitApp, once nothing is left to ask, run the source-file part of the pre-check (section 1, points 4 to 6) before point 2.
 2. **Linked repo** (a `.tx/config` with at least one resource section, a GitApp config or a Native setup; with both configs, the one the developer kept): follow "Check the link" in `references/project-linked.md`, then go on as it says.
 3. **Not linked:**
    1. Call `get_organization_overview(organization, include_stats=false, max_projects=10, sort_by="name", sort_order="asc")`. Leave out archived rows. Every search and "more" call passes the same `sort_by` and `sort_order`.
@@ -36,7 +37,9 @@ Keep in the conversation only: the setup type, the source language and the apps 
 
 ## G. Config
 
-1. **GitApp or Native:** write no `.tx/config` and run no `tx` operation. GitApp config and Native setup are not available in this version: say so in one sentence, then step H.
+1. **GitApp or Native:** write no `.tx/config` and run no `tx` operation.
+   - GitApp: go to step I.
+   - Native: Native setup is not available in this version: say so in one sentence, then step H.
 2. **File-based, before point 3:** route `configure_cli` by `references/cli.md` (its step 3 runs `detect`). When that gives the install offer, make it now, in a message of its own, and wait for the answer before composing the config. Keep `installed` and `token` from the last `detect`. Whatever the route, `.tx/config` is still composed, checked and previewed (points 3 and 4): the route decides only the install offer.
 3. **Not linked:**
    1. **Compose** the text:
@@ -56,8 +59,10 @@ Keep in the conversation only: the setup type, the source language and the apps 
 
 ## H. Report
 
+With GitApp, step I gives the report; skip this step.
+
 At most five lines, then stop:
 - the project: `<organization>/<name>`, created or chosen, with no URL;
-- the config: "`.tx/config` written, with N resources", "unchanged", or "none (GitApp and Native write their own)";
+- the config: "`.tx/config` written, with N resources", "unchanged", or "none (Native writes its own)";
 - the CLI token: "set", "not set (where it goes …)" or "tx CLI not installed", never a value;
-- the next step, offered and not run: file-based, "push the source strings" (sync); GitApp, the GitApp config; Native, Native setup.
+- the next step, offered and not run: file-based, "push the source strings" (sync); Native, Native setup.

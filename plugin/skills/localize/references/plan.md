@@ -21,7 +21,7 @@ These are fixed rules: apply them as written, never by judgement.
 | Setup type | Fits when |
 | --- | --- |
 | File-based | Always. |
-| GitApp | The remote used is on a supported host (Git hosts below), or the developer confirmed a self-hosted GitHub Enterprise or GitLab server. Otherwise not offered, including when there is no remote or its host is `null`. |
+| GitApp | The remote used is on a supported host (Git hosts below), or the developer confirmed a self-hosted GitLab server. Otherwise not offered, including when there is no remote or its host is `null`. |
 | Native, new setup | Django, checked first, whatever JavaScript the app also holds. React or Vue with no mobile or server-rendered stack. Angular on a major the Native SDK supports: 12, 13, 14, 15, 16 or 19; on any other major it doesn't fit, and an unknown major is asked. A plain JavaScript web app (an `.html` entry or a bundler). Not Android, iOS, React Native, Flutter, Svelte, Next.js, Nuxt, Remix, Astro, Python without Django, or any other stack. |
 | Native, existing setup | Supported for any JavaScript app other than React Native using the JavaScript SDK, Express and Next.js included, because sync runs the SDK's own CLI, and for Django. Unsupported for the Android and iOS SDKs, React Native and Python without Django. |
 
@@ -38,10 +38,10 @@ An app that fits a new Native setup has one profile, the first that matches: `dj
 | `github.com` | GitHub |
 | `gitlab.com` | GitLab |
 | `bitbucket.org` | Bitbucket |
-| `dev.azure.com`, `ssh.dev.azure.com`, `vs-ssh.visualstudio.com`, `*.visualstudio.com` | Azure DevOps |
+| `dev.azure.com`, `ssh.dev.azure.com`, `vs-ssh.visualstudio.com`, `*.visualstudio.com` | Azure Repos |
 | `codeberg.org`, `gitea.com`, `git.sr.ht`, `sourceforge.net` | unsupported: GitApp isn't offered, and the host is never asked about |
 
-- Any other host is unknown: ask the Unknown host question once, before the plan. On a yes, GitApp is offered with the service named "GitHub Enterprise" or "GitLab (self-managed)".
+- Any other host is unknown: ask the Unknown host question once, before the plan. On a yes, GitApp is offered with the service named "GitLab (self-managed)".
 
 ## Trade-offs
 
@@ -49,7 +49,7 @@ At most two sentences each. Use the no-framework text when no i18n library was f
 
 - **File-based:** "Your locale files are pushed to and pulled from Transifex when you ask, with the `tx` CLI when it is installed and MCP tools otherwise. You decide when strings move, and translations arrive as file changes you review."
   - No framework: "Your locale files are pushed and pulled when you ask, with the `tx` CLI when it is installed and MCP tools otherwise. It needs an i18n framework and locale files, which you add first."
-- **GitApp** (`<host>` is the service name, or "your GitHub Enterprise server" or "your GitLab server"): "Transifex reads your source files from `<host>` and opens pull requests with the translations. Nothing runs from your editor after linking, which you do once in Transifex."
+- **GitApp** (`<host>` is the service name, or "your GitLab server"): "Transifex reads your source files from `<host>` and opens pull requests with the translations. Nothing runs from your editor after linking, which you do once in Transifex."
   - No framework: "Transifex reads your source files from `<host>` and opens pull requests with the translations. It needs an i18n framework and locale files, which you add first."
 - **Native:** "Strings are pushed from your code with `<sdk>`'s CLI and translations reach the app over the air, with no locale files. I can mark the strings in your code with the Native SDK for you, after you approve the diff."
   - Several SDKs: the first sentence becomes "Strings are pushed from your code with each app's Native SDK CLI (`<app>`: `<sdk>`, …) and translations reach the apps over the air, with no locale files." The second sentence stays.
@@ -74,7 +74,7 @@ When a value isn't known, use "your default branch", "your translation files" or
 ## Not offered
 
 One line for each type that doesn't fit:
-- "GitApp: needs a remote on GitHub, GitLab, Bitbucket or Azure DevOps, or on a self-hosted GitHub Enterprise or GitLab server."
+- "GitApp: needs a remote on GitHub, GitLab, Bitbucket or Azure Repos, or on a self-hosted GitLab server."
 - "Native: not available for `<stack>` in this version."
 - "Native: the Native SDK has no release for Angular `<major>`, so Native isn't offered for this app."
 - When the developer doesn't know the Angular version: "Native: I couldn't read which Angular version this app uses. Pin `@angular/core` in `package.json`, and ask me to assess again."
@@ -93,10 +93,9 @@ Ask only what blocks the plan, in one message, in this order, each with a number
 
 ## Unknown host
 
-"Your git remote is on `<host>`, which I can't identify offline. Is it a self-hosted GitHub Enterprise or GitLab server? GitApp works with those."
-1. GitHub Enterprise
-2. GitLab (self-managed)
-3. Neither
+"Your git remote is on `<host>`, which I can't identify offline. Is it a self-hosted GitLab server? GitApp works with those."
+1. GitLab (self-managed)
+2. Neither
 
 ## Both configs
 

@@ -82,7 +82,7 @@ The assessment and the plan only read: nothing is written to the repo or to Tran
    - Several chosen apps: decide per app; a type is offered only when it fits every chosen app, those with a supported setup included.
 
 9. **Plan and choice.** Read [references/plan.md](references/plan.md).
-   - For the chosen apps, list the fitting types from its fit table in the order file-based, GitApp, Native, each with its trade-off (the no-framework text when no library was found or the answer was none) and the example walk. Add one line from its "Not offered" section for each type that doesn't fit. Offer GitApp only when the host is on the supported list or the developer confirmed a self-hosted server.
+   - For the chosen apps, list the fitting types from its fit table in the order file-based, GitApp, Native, each with its trade-off (the no-framework text when no library was found or the answer was none) and the example walk. Add one line from its "Not offered" section for each type that doesn't fit. Offer GitApp only when the host is on the supported list or the developer confirmed a self-hosted GitLab server.
    - Pick the example string as its "Example string" section says, within its read limits.
    - Say more about a type only when asked. Then ask "Which setup type do you want to use?" with the fitting types as a numbered list, named File-based, GitApp and Native. Never recommend, rank or pre-select one.
    - "Which one should I choose?": restate the trade-offs for this repo, say the choice is the developer's, and ask again. A type that doesn't fit: say why, from the fit table, and ask again.

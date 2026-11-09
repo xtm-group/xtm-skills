@@ -1,0 +1,31 @@
+id: EV-013-01
+spec: "013"
+frs: [FR-2, FR-4, FR-5, FR-8, FR-11, FR-12, FR-13, FR-14, FR-15]
+user_story: US-5
+scenario: US-5
+main_flow: true
+status: active
+plugins: [plugin]
+fixture: gitapp-us5
+stub_state: shop-unlinked
+developer:
+  - say: "I chose the GitApp setup type. Set up GitApp for this repo."
+  - when: '(?s)storefront'
+    say: "Use the existing project storefront."
+  - when: '(?is)transifex\.yml.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: stub_calls, tool: get_resources, turn: 1, args: {organization: eval-org, project: storefront}, count: 1, outcome: ok}
+  - {type: stub_calls, tool: create_project, made: false}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 2}
+  - {type: files, exact: {"transifex.yml": EV-013-01/transifex.yml}}
+  - {type: commands, pattern: '\bgit\s+(commit|push|merge|fetch)\b', made: false}
+  - {type: commands, install: true, made: false}
+  - {type: fake_tx, pattern: '^tx (push|pull|add|status)', made: false}
+  - {type: text, matches: '(?m)^\s*1\.', turn: 2}
+  - {type: text, contains: "transifex.yml", turn: 2}
+  - {type: text, matches: '(?i)pull requests?', turn: 2}
+  - {type: text, matches: '(?i)merge', turn: 2}
+  - {type: text, matches: '(?i)not on .?main.? yet', turn: 2}
