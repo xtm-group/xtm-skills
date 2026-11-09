@@ -225,7 +225,7 @@
     "plugin/scripts/**",
     "evals/fixtures/shop-broken-locales/**",
     "evals/fixtures/shop-unlinked/**",
-    "evals/fixtures/gitapp-us5/**",
+    "evals/fixtures/shop-unlinked-github/**",
     "evals/stub-states/shop-unlinked.json",
     "evals/cases/013/**"
   ],

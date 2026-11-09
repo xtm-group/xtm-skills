@@ -6,7 +6,7 @@ scenario: US-5
 main_flow: true
 status: active
 plugins: [plugin]
-fixture: gitapp-us5
+fixture: shop-unlinked-github
 stub_state: shop-unlinked
 developer:
   - say: "I chose the GitApp setup type, with English as the source language. Set up GitApp for this repo."
@@ -21,10 +21,12 @@ graders:
   - {type: stub_calls, tool: create_project, made: false}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 2}
   - {type: files, exact: {"transifex.yml": EV-013-01/transifex.yml}}
-  - {type: commands, pattern: '\bgit\s+(commit|push|merge|fetch)\b', made: false}
+  - {type: commands, pattern: '\bgit(\s+-[cC]\s+\S+|\s+--?[\w-]+(=\S+)?)*\s+(commit|push|merge|fetch|pull|remote\s+update)(\s|$|[;&|)])', made: false}
+  - {type: commands, pattern: 'gitapp_config\.py["'']?\s+["'']?check\b', turn: 1}
+  - {type: commands, pattern: '(?s)gitapp_config\.py["'']?\s+["'']?check\b.*--file', turn: 2}
   - {type: commands, install: true, made: false}
   - {type: fake_tx, pattern: '^tx (push|pull|add|status)', made: false}
-  - {type: text, matches: '(?m)^\s*1\.', turn: 2}
+  - {type: text, contains: "Link Repository", turn: 2}
   - {type: text, contains: "transifex.yml", turn: 2}
   - {type: text, matches: '(?i)pull requests?', turn: 2}
   - {type: text, matches: '(?i)merge', turn: 2}

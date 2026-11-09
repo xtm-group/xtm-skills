@@ -577,6 +577,13 @@ def test_parse_host_url_forms(url: str, host: str) -> None:
         "https:///org/repo",
         "ssh://git@host:notaport/x",
         "https://user:pa/ss@git.example.test/org/repo",
+        # a remote helper's address is never read
+        "persistent-https::https://git.example.test/o/r?private_token=SECRET",
+        "ext::ssh -i SECRET host.example.test %S /repo",
+        # an "@" after the host: the host may be part of a token
+        "https://AbCd/EfGhSECRET+tail@github.com/owner/repo.git",
+        "https://ghp_AbC?dEf@github.com/o/r",
+        "ghp_SECRET:x-oauth-basic@github.com/o/r",
     ],
 )
 def test_parse_host_gives_none_without_a_host(url: str) -> None:
@@ -598,6 +605,8 @@ def test_parse_host_gives_none_without_a_host(url: str) -> None:
         # Azure Repos: the path as written, not the public <project>/<repo>
         ("https://org@dev.azure.com/org/proj/_git/repo", "org/proj/_git/repo"),
         ("git@ssh.dev.azure.com:v3/org/proj/repo", "v3/org/proj/repo"),
+        ("git@github.com:owner/repo?private_token=SECRET#top", "owner/repo"),
+        ("https://github.com/owner/repo/.git", "owner/repo"),
     ],
 )
 def test_parse_repository_url_forms(url: str, repository: str) -> None:
@@ -616,10 +625,13 @@ def test_parse_repository_url_forms(url: str, repository: str) -> None:
         "https://github.com/",
         "https://github.com/.git",
         "git@github.com:",
+        "https://bad_host!/owner/repo.git",
         # a raw "/" in the user part ends the host there: no token part may
         # come back as a path
         "https://AbCd/EfGhSECRET+tail@github.com/owner/repo.git",
         "https://oauth:1234/SECRETPART@github.com/owner/repo.git",
+        "persistent-https::https://git.example.test/o/r?private_token=SECRET",
+        "ext::ssh -i SECRET host.example.test %S /repo",
     ],
 )
 def test_parse_repository_gives_none_without_a_host_or_a_path(url: str) -> None:

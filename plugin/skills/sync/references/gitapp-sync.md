@@ -1,6 +1,6 @@
 # GitApp setup: push and pull
 
-`SKILL.md` sends you here when the repo's setup is GitApp. Run no push, pull, fetch or `tx` command, and write nothing. `<branch>` is the default branch: one the developer named, else `git symbolic-ref --short refs/remotes/origin/HEAD` without its `origin/` prefix, else "your default branch". Never run `git fetch`, `pull`, `push`, `commit` or `merge`.
+`SKILL.md` sends you here when the repo's setup is GitApp. Write nothing, and run one command at most: `git symbolic-ref --short refs/remotes/origin/HEAD`. `<branch>` is the default branch: one the developer named, else that command's output without its `origin/` prefix, else "your default branch".
 
 Say, in at most 6 lines, each quoted line exactly, filling in only the `<placeholders>`:
 1. "With GitApp, nothing is pushed or pulled from your editor: Transifex syncs with your Git host."
