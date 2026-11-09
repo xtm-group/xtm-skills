@@ -39,7 +39,14 @@ class Entry:
     """One string as Transifex stores it: `text` for a plain string, `plurals` (category
     to text) for a plural. `source` and `source_plural` are the source texts of a
     bilingual entry (PO, XLIFF). `note` is the developer note written for the
-    string, None when it has none.
+    string, None when it has none; `limit` is its character limit, None when it has
+    none or the format has no such field. `bad_limit` stands for a limit the file
+    holds that is neither empty nor a whole number of characters from 1 to
+    `MAX_LIMIT` (two such limits differ when their values do), else None.
+    `bad_note` is True for a STRUCTURED_JSON `developer_comment` that is neither a
+    text nor null. `translatable` is False for an Android `translatable="false"`
+    string. `first_line` is the first line of a STRUCTURED_JSON string's object,
+    whose members come in any order (`line` is its `string` member's); else None.
     """
 
     key: str
@@ -51,6 +58,17 @@ class Entry:
     source: Optional[str] = None
     source_plural: Optional[str] = None
     note: Optional[str] = None
+    limit: Optional[int] = None
+    bad_limit: Optional[str] = None
+    bad_note: bool = False
+    translatable: bool = True
+    first_line: Optional[int] = None
+
+    @property
+    def left_alone(self) -> bool:
+        """Whether the notes listing leaves the string out, and an edit that only
+        adds or replaces notes and limits may not change it either."""
+        return self.bad_limit is not None or self.bad_note or not self.translatable
 
     @property
     def untranslated(self) -> bool:
@@ -109,6 +127,10 @@ _NAMES = "|".join(CATEGORIES)
 _ORDINAL_KEY = re.compile(r"^(.+)_ordinal_(%s)$" % _NAMES)
 _CARDINAL_KEY = re.compile(r"^(.+)_(%s)$" % _NAMES)
 
+MAX_LIMIT = 2**31 - 1  # the largest limit Transifex takes
+# at most 10 digits, the length of MAX_LIMIT, so a huge number is never converted
+_WHOLE_NUMBER = re.compile(r"[0-9]{1,10}")
+
 Group = Tuple[str, bool]  # (base, ordinal)
 
 
@@ -136,6 +158,14 @@ def suffix_groups(
             if any(category == "other" for category, _ in members)
         }
     return groups
+
+
+def whole_limit(text: str) -> Optional[int]:
+    """The character limit `text` writes: a whole number from 1 to MAX_LIMIT, else None."""
+    if not _WHOLE_NUMBER.fullmatch(text):
+        return None
+    limit = int(text)
+    return limit if 1 <= limit <= MAX_LIMIT else None
 
 
 def escape_segment(name: str) -> str:

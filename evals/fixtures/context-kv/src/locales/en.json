@@ -1,0 +1,9 @@
+{
+  "signup": {
+    "title": "Create your account",
+    "email": "Email address",
+    "username": "Username",
+    "submit": "Create account",
+    "terms": "I accept the terms of service"
+  }
+}

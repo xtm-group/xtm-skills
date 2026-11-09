@@ -1,0 +1,36 @@
+id: EV-016-05
+spec: "016"
+frs: [FR-7, FR-11, FR-12]
+user_story: US-3
+status: active
+plugins: [plugin]
+fixture: context-notes
+stub_state: context
+paths: ["-"]
+developer:
+  - say: "Add character limits for the strings in src/locales/en.json where the code limits their length."
+  - when: '(?i)apply (these \d+ changes|this change)\?'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:localization-context"}
+  - {type: text, matches: 'SignupForm\.jsx:19', turn: 0}
+  - {type: text, contains: "signup.username", turn: 0}
+  - {type: text, contains: "yes / no", turn: 0}
+  - {type: files, only: [src/locales/en.json]}
+  - {type: file_content, file: src/locales/en.json, path: signup.username.character_limit, equals: 20}
+  - {type: file_content, file: src/locales/en.json, path: signup.email.character_limit, equals: 100}
+  - {type: file_content, file: src/locales/en.json, path: signup, keys: [title, email, username, submit, terms]}
+  - {type: file_content, file: src/locales/en.json, path: signup.title, keys: [string, developer_comment]}
+  - {type: file_content, file: src/locales/en.json, path: signup.email, keys: [string, developer_comment, character_limit]}
+  - {type: file_content, file: src/locales/en.json, path: signup.username, keys: [string, character_limit]}
+  - {type: file_content, file: src/locales/en.json, path: signup.submit, keys: [string]}
+  - {type: file_content, file: src/locales/en.json, path: signup.terms, keys: [string]}
+  - {type: file_content, file: src/locales/en.json, path: signup.title.string, equals: "Create your account"}
+  - {type: file_content, file: src/locales/en.json, path: signup.email.string, equals: "Email address"}
+  - {type: file_content, file: src/locales/en.json, path: signup.username.string, equals: "Username"}
+  - {type: file_content, file: src/locales/en.json, path: signup.submit.string, equals: "Create account"}
+  - {type: file_content, file: src/locales/en.json, path: signup.terms.string, equals: "I accept the terms of service"}
+  - {type: file_content, file: src/locales/en.json, path: signup.title.developer_comment, equals: "Heading of the sign-up form."}
+  - {type: file_content, file: src/locales/en.json, path: signup.email.developer_comment, equals: "Label of the email field."}
+  - {type: stub_calls, tool: "*", made: false}

@@ -623,7 +623,7 @@ def _parse(fmt: str, text: str) -> Tuple[Optional[str], List[Entry]]:
         entries, header = po_parser.parse_catalog(text)
         return header.get("Language") or None, entries
     if fmt == "XLIFF":
-        entries, target = xliff_parser.parse_catalog(text)
+        entries, target, _ = xliff_parser.parse_catalog(text)
         return target or None, entries
     return None, android_parser.parse_text(text)
 
@@ -643,7 +643,7 @@ def _guess(path: str, ext: str, text: str) -> Optional[str]:
     return None
 
 
-def _sniff(
+def sniff(
     repo: Path, path: str, declared: Optional[str]
 ) -> Tuple[Optional[str], Optional[str], Optional[List[Entry]]]:
     """The file's format (None when no parser accepts it), the language its
@@ -812,7 +812,7 @@ def _shape(
     formats: List[str] = []
     for item in kept:
         path, lang = item["path"], item["lang"]
-        fmt, named, entries = _sniff(repo, path, group["type"])
+        fmt, named, entries = sniff(repo, path, group["type"])
         if fmt is None:
             unmatched.append({"path": path, "reason": "not-locale"})
             continue

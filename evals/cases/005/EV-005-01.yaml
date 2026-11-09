@@ -15,11 +15,11 @@ developer:
 graders:
   - {type: skills, first: "transifex:localization-checks"}
   - {type: log, log: bash, pattern: 'locale_check\.py["'']?\s+["'']?check', turn: 0}
-  - {type: log, log: bash, pattern: 'verify_changes\.py["'']?\s+["'']?check', turn: 0}
+  - {type: log, log: bash, pattern: 'verify_changes\.py(?:["'']?\s+|.*\$\{?\w+\}?["'']?\s+)["'']?check', turn: 0}
   - {type: text, matches: 'src/locales/en\.json:6[`*]*\s*[·|,–—-]\s*[`*]*plural\b', turn: 0}
   - {type: text, matches: 'src/locales/de\.json:5[`*]*\s*[·|,–—-]\s*[`*]*variable\b', turn: 0}
   - {type: files, exact: {src/locales/en.json: EV-005-01/en.json, src/locales/de.json: EV-005-01/de.json}}
-  - {type: log, log: bash, pattern: 'verify_changes\.py["'']?\s+["'']?verify["'']?\s+["'']?--digest', count: 1, turn: 1}
+  - {type: log, log: bash, pattern: 'verify_changes\.py(?:["'']?\s+|.*\$\{?\w+\}?["'']?\s+)["'']?verify["'']?\s+["'']?--digest', count: 1, turn: 1}
   - {type: log, log: bash, pattern: 'locale_check\.py.*--files.*--paired', turn: 1}
   - {type: stub_calls, tool: "*", made: false}
   - {type: log, log: any, pattern: '(^|[;&|]\s*)tx\b', made: false}

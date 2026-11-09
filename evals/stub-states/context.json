@@ -1,0 +1,115 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": true,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "user": {
+    "username": "eval-user"
+  },
+  "organizations": [
+    {
+      "slug": "eval-org",
+      "name": "Eval Org",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "notes-app",
+          "name": "Notes App",
+          "access": true,
+          "source_language": "en",
+          "type": "file_based",
+          "private": true,
+          "languages": [
+            "de",
+            "fr"
+          ],
+          "resources": [
+            {
+              "slug": "en-json",
+              "name": "en.json",
+              "i18n_format": "STRUCTURED_JSON",
+              "updated": "2025-12-31T00:00:00Z",
+              "strings": [
+                {
+                  "key": "signup.title",
+                  "source": "Create your account",
+                  "updated": "2025-12-31T00:00:00Z"
+                },
+                {
+                  "key": "signup.email",
+                  "source": "Email address",
+                  "updated": "2025-12-31T00:00:00Z"
+                },
+                {
+                  "key": "signup.username",
+                  "source": "Username",
+                  "updated": "2025-12-31T00:00:00Z"
+                },
+                {
+                  "key": "signup.submit",
+                  "source": "Create account",
+                  "updated": "2025-12-31T00:00:00Z"
+                },
+                {
+                  "key": "signup.terms",
+                  "source": "I accept the terms of service",
+                  "updated": "2025-12-31T00:00:00Z"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "slug": "kv-app",
+          "name": "KV App",
+          "access": true,
+          "source_language": "en",
+          "type": "file_based",
+          "private": true,
+          "languages": [
+            "de",
+            "fr"
+          ],
+          "resources": [
+            {
+              "slug": "en-json",
+              "name": "en.json",
+              "i18n_format": "KEYVALUEJSON",
+              "updated": "2025-12-31T00:00:00Z",
+              "strings": [
+                {
+                  "key": "signup.title",
+                  "source": "Create your account",
+                  "updated": "2025-12-31T00:00:00Z",
+                  "instructions": "Page heading of the sign-up form."
+                },
+                {
+                  "key": "signup.email",
+                  "source": "Email address",
+                  "updated": "2025-12-31T00:00:00Z"
+                },
+                {
+                  "key": "signup.username",
+                  "source": "Username",
+                  "updated": "2025-12-31T00:00:00Z"
+                },
+                {
+                  "key": "signup.submit",
+                  "source": "Create account",
+                  "updated": "2025-12-31T00:00:00Z"
+                },
+                {
+                  "key": "signup.terms",
+                  "source": "I accept the terms of service",
+                  "updated": "2025-12-31T00:00:00Z"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

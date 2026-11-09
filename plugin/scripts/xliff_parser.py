@@ -4,10 +4,11 @@
 is the raw `target`, `source` the raw `source`, the target `state` a flag. The
 note is the `note` texts of the enclosing groups, then of the unit, decoded,
 each prefixed `[from:X] ` when it has a `from`, as Transifex reads XLIFF 1.2
-source files (2.0 follows the same rule). A missing, empty or whitespace-only target is
-untranslated; `translate="no"` is not an entry. The key is the unit `id`,
-prefixed with the file's `original` when there are several. Malformed XML, a
-DOCTYPE and a repeated key raise `ParseError`.
+source files (2.0 follows the same rule). The limit is a 1.2 `trans-unit`'s
+`maxwidth` with `size-unit="char"`; 2.0 has none. A missing, empty or
+whitespace-only target is untranslated; `translate="no"` is not an entry. The
+key is the unit `id`, prefixed with the file's `original` when there are
+several. Malformed XML, a DOCTYPE and a repeated key raise `ParseError`.
 Standard library only; no network access.
 """
 
@@ -22,6 +23,7 @@ import xml_reader
 from locale_entries import (
     Entry,
     ParseError,
+    whole_limit,
 )
 from textfile import read_and_parse
 
@@ -39,6 +41,8 @@ class _Item:
     container: xml_reader.Element  # the element holding source and target
     flags: Tuple[str, ...]
     notes: List[xml_reader.Element]  # the groups' notes, then the unit's
+    limit: Optional[int] = None  # the `maxwidth` of a 1.2 `trans-unit` in characters
+    bad_limit: Optional[str] = None  # a `maxwidth` in another unit or form, or none
 
 
 def _own_notes(element: xml_reader.Element) -> List[xml_reader.Element]:
@@ -73,7 +77,7 @@ def _units(file_element: xml_reader.Element, tag: str) -> List[_Unit]:
 
 def _items(
     document: xml_reader.XmlDocument,
-) -> Tuple[List[_Item], Optional[str]]:
+) -> Tuple[List[_Item], Optional[str], bool]:
     root = document.root
     if root.tag != "xliff":
         raise ParseError("the root element is not xliff", root.line, root.col)
@@ -105,7 +109,14 @@ def _items(
                 continue
             if not version2:
                 items.append(
-                    _Item(key, unit_element, unit_element, _state(unit_element), notes)
+                    _Item(
+                        key,
+                        unit_element,
+                        unit_element,
+                        _state(unit_element),
+                        notes,
+                        *_limit(unit_element),
+                    )
                 )
                 continue
             segments = unit_element.find_all("segment")
@@ -115,7 +126,19 @@ def _items(
                 items.append(
                     _Item(name, unit_element, segment, (state,) if state else (), notes)
                 )
-    return items, language
+    return items, language, version2
+
+
+def _limit(unit: xml_reader.Element) -> Tuple[Optional[int], Optional[str]]:
+    """The limit in characters and, for any other non-empty `maxwidth` or a
+    `size-unit` with no `maxwidth`, `bad_limit`; `size-unit` is `pixel` when not
+    given."""
+    width = unit.attrs.get("maxwidth")
+    size_unit = unit.attrs.get("size-unit")
+    limit = whole_limit(width or "") if size_unit == "char" else None
+    if limit is not None or width in ("", "0") or width is None and size_unit is None:
+        return limit, None
+    return None, f"{width or ''} {size_unit}"
 
 
 def _state(unit: xml_reader.Element) -> Tuple[str, ...]:
@@ -137,10 +160,11 @@ def _note(
     return "\n".join(text for text in texts if text) or None
 
 
-def parse_catalog(text: str) -> Tuple[List[Entry], Optional[str]]:
-    """Parse decoded `text` as XLIFF 1.2 or 2.0: its entries and target language."""
+def parse_catalog(text: str) -> Tuple[List[Entry], Optional[str], bool]:
+    """Parse decoded `text` as XLIFF 1.2 or 2.0: its entries, its target language
+    and whether it is 2.0, which has no character limit."""
     document = xml_reader.parse(text)
-    items, language = _items(document)
+    items, language, version2 = _items(document)
     entries = []
     for item in items:
         sources = item.container.find_all("source")
@@ -154,9 +178,11 @@ def parse_catalog(text: str) -> Tuple[List[Entry], Optional[str]]:
                 flags=item.flags,
                 source=document.inner(sources[0]) if sources else None,
                 note=_note(document, item.notes),
+                limit=item.limit,
+                bad_limit=item.bad_limit,
             )
         )
-    return entries, language
+    return entries, language, version2
 
 
 def parse_text(text: str) -> List[Entry]:

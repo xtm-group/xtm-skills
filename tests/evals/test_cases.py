@@ -90,7 +90,13 @@ BAD: List[Tuple[str, str]] = [
     ("first-on-path-stub-set", "developer[0].on_path"),
     ("first-on-path-stub-set", "developer[0].stub_set"),
     ("single-turn-prompt-no-state", "developer[1].graders"),
-    ("grader-file-content", "graders[0].type"),
+    ("grader-file-content-no-check", "graders[0]"),
+    ("grader-file-content-bad-pattern", "graders[0].matches"),
+    ("grader-file-content-bad-options", "graders[0].file"),
+    ("grader-file-content-bad-options", "graders[1].file"),
+    ("grader-file-content-bad-options", "graders[2].keys"),
+    ("grader-file-content-bad-options", "graders[3].path"),
+    ("grader-file-content-bad-options", "graders[4].contains"),
     ("grader-fake-native", "graders[0].type"),
     ("grader-typo-key", "graders[0].not_startd"),
     ("fake-tx-credentials", "graders[0].credentials"),
@@ -181,6 +187,12 @@ def test_single_turn_case_with_five_prompts_and_own_graders_loads(
     (case,) = result["cases"]
     assert len(case["developer"]) == 5
     assert case["graders"] == []
+
+
+def test_case_graded_by_file_content_alone_loads(tmp_path: Path) -> None:
+    root = _make_root(tmp_path)
+    _place(root, "good", ["file-content-only"])
+    assert _load(root)["problems"] == []
 
 
 def test_test_only_plugin_must_exist_and_loads_when_present(tmp_path: Path) -> None:

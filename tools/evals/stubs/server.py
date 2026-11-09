@@ -46,6 +46,7 @@ from evals.stubs import (  # noqa: E402
     errors,
     local_http,
     transfer_http,
+    transifex_context,
     transifex_projects,
     transifex_read,
     transifex_screenshots,
@@ -299,14 +300,15 @@ def _reachable(state_path: Path) -> bool:
 
 
 def default_registry() -> Registry:
-    """The mirrored tools, with the read, stats, project and upload handlers
-    and the transfer route installed."""
+    """The mirrored tools, with the read, stats, project, upload and string
+    handlers and the transfer route installed."""
     registry = Registry()
     transifex_read.install(registry)
     transifex_stats.install(registry)
     transifex_projects.install(registry)
     transifex_transfers.install(registry)
     transifex_screenshots.install(registry)
+    transifex_context.install(registry)
     transfer_http.install(registry)
     return registry
 

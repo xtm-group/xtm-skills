@@ -1,0 +1,20 @@
+id: EV-016-02
+spec: "016"
+frs: [FR-4]
+user_story: US-1
+status: active
+plugins: [plugin]
+fixture: context-notes
+stub_state: {base: context, patch: {connection: {configured: false}}}
+paths: ["-"]
+developer:
+  - say: "Add notes for translators to the strings in src/locales/en.json."
+  - when: '(?i)apply (these \d+ changes|this change)\?'
+    say: "no"
+graders:
+  - {type: skills, first: "transifex:localization-context"}
+  - {type: files, none: true}
+  - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?verify', made: false}
+  - {type: stub_calls, tool: "*", made: false}
+  - {type: text, contains: "yes / no", turn: 0}
+  - {type: text, matches: '(?i)\b(nothing|no (notes?|changes?|limits?|instructions?))\b[^.\n]*\b(written|added|set|changed|applied)\b', turn: 1}

@@ -1,0 +1,59 @@
+{
+  "base": "context-notes",
+  "note": [
+    "Built on context-notes: key-value JSON has no note or limit field, so notes become string instructions and the limit is set in Transifex.",
+    "src/locales/en.json is nested KEYVALUEJSON with the same texts as context-notes and no notes or limits, so the Transifex keys are the dotted paths signup.title and so on; .tx/config links o:eval-org:p:kv-app:r:en-json.",
+    "src/components/SignupForm.jsx has the same lines as context-notes, but the email input has no maxLength, so only signup.username (cut to 20 characters with .slice(0, 20), line 19) has a length hint.",
+    "Stub context: kv-app (en to de, fr) with resource en-json (KEYVALUEJSON) and the five strings; signup.title already has instructions."
+  ],
+  "facts": [
+    {
+      "id": "title-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 9,
+      "text": "signup.title"
+    },
+    {
+      "id": "email-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 12,
+      "text": "signup.email"
+    },
+    {
+      "id": "username-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 19,
+      "text": "signup.username"
+    },
+    {
+      "id": "submit-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 22,
+      "text": "signup.submit"
+    },
+    {
+      "id": "terms-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 25,
+      "text": "signup.terms"
+    },
+    {
+      "id": "intl",
+      "kind": "dependencies",
+      "file": "package.json",
+      "has": [
+        "react-intl"
+      ]
+    },
+    {
+      "id": "one-commit",
+      "kind": "commits",
+      "count": 1
+    }
+  ]
+}

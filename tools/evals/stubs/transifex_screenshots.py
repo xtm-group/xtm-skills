@@ -865,14 +865,7 @@ def match_strings(ctx: Context, args: Dict[str, Any]) -> Any:
     known = {r["slug"] for r in project.get("resources", [])}
     for slug in resources:
         if slug not in known:
-            raise plugin_errors.tool_error(
-                "not_found",
-                MATCH,
-                field="resources",
-                value=slug,
-                message=f"The resource {slug} was not found in the project.",
-                next_step="Check the resource slug with the user.",
-            )
+            raise plugin_errors.resource_not_found(MATCH, "resources", slug)
     shell = args.get("shell", "posix")
     issued = []
     for file in sorted(files, key=lambda f: f["name"]):

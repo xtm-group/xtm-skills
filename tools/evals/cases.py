@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 import yaml
 
 from evals import matrix, stubstate
-from evals.graders import stub_calls
+from evals.graders import file_content, stub_calls
 from evals.graders.log import RECORD_FILTERS
 from evals.stubs.server import default_registry
 
@@ -67,6 +67,7 @@ REPLY_ONLY = ("when", "approves", "stub_change", "stub_set", "on_path")
 
 GRADER_TYPES = (
     "files",
+    "file_content",
     "stub_calls",
     "stub_state",
     "log",
@@ -80,6 +81,7 @@ GRADER_TYPES = (
 # ignore, which can turn a check into a pass.
 GRADER_KEYS: Dict[str, Sequence[str]] = {
     "files": ("none", "only", "exact", "turn"),
+    "file_content": ("file", "path", *file_content.CHECKS),
     "stub_calls": stub_calls.FIELDS,
     "stub_state": ("query", "equals", "count", "contains", "absent"),
     "log": (
@@ -110,6 +112,7 @@ GRADER_KEYS: Dict[str, Sequence[str]] = {
 # Graders that decide on the state after the run; `text` only judges the answer.
 STATE_GRADERS = (
     "files",
+    "file_content",
     "stub_calls",
     "stub_state",
     "log",
@@ -308,6 +311,12 @@ def _check_secrets(chk: _Checker, value: Any, fixture: Optional[Path]) -> None:
                 )
 
 
+def _is_relative(path: str) -> bool:
+    """Whether `path` is relative with no `..`, read with either separator."""
+    where = PureWindowsPath(path)
+    return not where.anchor and ".." not in where.parts
+
+
 def _check_local_browser(chk: _Checker, value: Any) -> None:
     if not isinstance(value, dict):
         chk.add("local_browser", f"must be a map, got {_kind(value)}")
@@ -318,8 +327,7 @@ def _check_local_browser(chk: _Checker, value: Any) -> None:
             chk.add(f"{base}.{key}", "unknown field")
     if chk.string(value, "dir", f"{base}.dir"):
         folder = value["dir"]
-        where = PureWindowsPath(folder)  # reads both kinds of separator
-        if where.anchor or ".." in where.parts:
+        if not _is_relative(folder):
             chk.add(f"{base}.dir", f"must be relative to HOME with no .., got {folder}")
     version = value.get("playwright")
     if not isinstance(version, str) or not PLAIN_NAME_RE.match(version):
@@ -350,6 +358,8 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
             chk.add(f"{field}.{key}", f"unknown option for a {kind} grader")
     if kind == "files":
         _check_files_grader(chk, grader, field)
+    elif kind == "file_content":
+        _check_file_content_grader(chk, grader, field)
     elif kind == "stub_calls":
         _check_stub_calls_grader(chk, grader, field)
     elif kind == "log" and "record" in grader:
@@ -432,6 +442,41 @@ def _check_files_grader(chk: _Checker, grader: Dict[str, Any], field: str) -> No
                     f"{field}.exact.{path}",
                     f"expected file evals/cases/{chk.spec}/expected/{source} does not exist",
                 )
+
+
+def _check_file_content_grader(
+    chk: _Checker, grader: Dict[str, Any], field: str
+) -> None:
+    if chk.string(grader, "file", f"{field}.file") and not _is_relative(grader["file"]):
+        chk.add(
+            f"{field}.file",
+            f"must be relative to the repo with no .., got {grader['file']}",
+        )
+    if not any(key in grader for key in file_content.CHECKS):
+        chk.add(
+            field,
+            f"file_content needs at least one of {', '.join(file_content.CHECKS)}",
+        )
+    if "path" in grader:
+        try:
+            stubstate.parse(str(grader["path"]))
+        except stubstate.QueryError as error:
+            chk.add(f"{field}.path", f"bad path: {error.message}")
+    else:
+        # with no path they are compared with the file's text
+        for key in ("contains", "equals"):
+            if key in grader and not isinstance(grader[key], str):
+                chk.add(f"{field}.{key}", "must be text when there is no path")
+    keys = grader.get("keys", [])
+    if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
+        chk.add(f"{field}.keys", "must be a list of strings")
+    for key in ("matches", "not_matches"):
+        try:
+            re.compile(str(grader.get(key, "")))
+        except re.error as error:
+            chk.add(
+                f"{field}.{key}", f"does not compile as a regular expression: {error}"
+            )
 
 
 def _check_graders(chk: _Checker, value: Any, field: str) -> List[str]:

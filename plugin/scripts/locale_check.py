@@ -23,6 +23,15 @@ inventory's files, given as separate arguments (`--paired` adds the
 translations of a listed source file); `--parse-only` runs only the parse
 and, on translation files, the plural check, for a push. The same files give
 the same result, byte for byte.
+
+`notes --files <path>… [--keys <key>…] [--kinds note|limit…]` lists, for each
+source file, whether its format holds developer notes and character limits, and
+the keys with no note or no limit, per kind asked, both by default (at most 200
+strings, in Transifex's key form) and the keys it leaves alone (`left_alone`: a
+limit or note that is not valid, an Android `translatable="false"`), at most 200;
+a file is read in the format its group declares, else the one its extension
+names, a `.json` file the one it holds. It prints no note or limit, and no string
+text beyond the keys (a PO key is its msgid).
 Standard library only; no network access; nothing is written in the repo.
 """
 
@@ -43,6 +52,7 @@ from typing import (
     List,
     Optional,
     Sequence,
+    Set,
     Tuple,
 )
 
@@ -51,6 +61,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent)]
 import android_parser  # noqa: E402
 import icu_parser  # noqa: E402
 import inventory  # noqa: E402
+import json_parser  # noqa: E402
 import languages  # noqa: E402
 import placeholders  # noqa: E402
 import plural_check  # noqa: E402
@@ -58,6 +69,7 @@ import po_parser  # noqa: E402
 import translation_check  # noqa: E402
 import tx_config  # noqa: E402
 import verify_changes  # noqa: E402
+import xliff_parser  # noqa: E402
 from locale_entries import Entry, Finding, ParseError  # noqa: E402
 from script_result import fail, ok, run  # noqa: E402
 from textfile import PathRefused, guard_path, read_for_parse  # noqa: E402
@@ -117,6 +129,8 @@ FRAMEWORKS = (
     "WordPress gettext",
 )
 SOURCE_UNPARSEABLE = "source-unparseable"
+# at most this many strings needing a note or limit, and as many keys per other list
+MAX_NOTES_KEYS = 200
 
 
 @dataclass
@@ -290,16 +304,20 @@ def _typed(text: str) -> bool:
 class _Parsed:
     """A file read in its format: `entries`, or the `error` that stopped it, or
     the guard's `refused` code. `fixable` tells whether an edit to it can
-    verify; `nplurals` is a PO header's."""
+    verify; `nplurals` is a PO header's; `fields` where the file keeps a note
+    and a limit (an XLIFF 2.0 file has no limit)."""
 
     entries: Optional[List[Entry]] = None
     error: Optional[ParseError] = None
     refused: Optional[str] = None
     fixable: bool = True
     nplurals: Optional[int] = None
+    fields: verify_changes.Fields = verify_changes.NO_FIELDS
 
 
 def _parse(repo: Any, item: LocaleFile) -> _Parsed:
+    """`item` read in its format; an Android translation's `translatable="false"`
+    strings are dropped, as they are not its own."""
     try:
         path = guard_path(repo, item.path, written=False)
     except PathRefused as exc:
@@ -311,7 +329,8 @@ def _parse(repo: Any, item: LocaleFile) -> _Parsed:
         return _Parsed(error=exc, fixable=False)
     except OSError:
         return _Parsed(error=ParseError("the file can't be read", 1), fixable=False)
-    parsed = _Parsed(fixable=fixable)
+    fields = verify_changes.FIELDS.get(item.format, verify_changes.NO_FIELDS)
+    parsed = _Parsed(fixable=fixable, fields=fields)
     try:
         if item.format == po_parser.FORMAT:
             parsed.entries, header = po_parser.parse_catalog(text)
@@ -320,6 +339,10 @@ def _parse(repo: Any, item: LocaleFile) -> _Parsed:
             # a translation's `translatable="false"` strings are not its own
             source = item.role != TRANSLATION
             parsed.entries = android_parser.parse_text(text, source=source)
+        elif item.format == xliff_parser.FORMAT:
+            parsed.entries, _, version2 = xliff_parser.parse_catalog(text)
+            if version2:
+                parsed.fields = fields._replace(limit=None)
         else:
             parsed.entries = verify_changes.PARSERS[item.format](text)
     except ParseError as exc:
@@ -715,6 +738,165 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+# --- the notes listing --------------------------------------------------------------
+
+
+def _unlisted_format(repo: Any, path: str) -> str:
+    """The format of a file the inventory doesn't list: the one its extension
+    names, a `.json` file's by what it holds (Structured JSON or key-value)."""
+    named = _by_extension(path)
+    if named != json_parser.KEYVALUE:
+        return named
+    return inventory.sniff(Path(repo), path, None)[0] or named
+
+
+def list_notes(
+    repo: Any,
+    found: Inputs,
+    files: Sequence[str],
+    keys: Optional[Sequence[str]] = None,
+    kinds: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """For each of `files`, in the order given, whether its format holds a developer
+    note and a character limit (`verify_changes.FIELDS`), and the keys with no note
+    (`need_note`) or no limit (`need_limit`), per kind of `kinds` (both when None):
+    in Transifex's form, as `{key, context}` for a string with a context, at most
+    `MAX_NOTES_KEYS` in all, `in_scope` counting them all. The items of an Android
+    array or an XLIFF 2.0 unit share one note, which only the first lists. `keys`
+    limits the strings looked at, the name of an Android array or XLIFF 2.0 unit
+    naming its items; those no file holds are `unknown_keys`, at most
+    `MAX_NOTES_KEYS`, `unknown_more` counting the rest. A string the listing leaves
+    alone (`Entry.left_alone`: a limit or a note that is not valid, an Android
+    `translatable="false"`) is a key of `left_alone`, in the same form and under the
+    same cap, `left_alone_more` counting the rest. A translation file, and one the
+    check can't write (`encoding`), is skipped; a file the inventory doesn't list is
+    read in the format of its extension, a `.json` file in the one it holds, and
+    one over `inventory.MAX_FILE_BYTES` is skipped. Never a note or limit, and no
+    string text beyond the keys (a PO key is its msgid).
+    """
+    by_path = {item.path: item for item in found.files}
+    blocked = {item["file"]: item["reason"] for item in found.not_checked}
+    asked = verify_changes.KINDS if kinds is None else kinds
+    wanted = None if keys is None else set(keys)
+    unknown = dict.fromkeys(keys or ())
+    in_scope = left_total = 0
+    listed: List[Dict[str, Any]] = []
+    skipped: List[Dict[str, str]] = []
+    for path in dict.fromkeys(_repo_path(repo, given) for given in files):
+        if not os.path.isfile(os.path.join(repo, path)):
+            fail("file not found", file=path)
+        item = by_path.get(path)
+        if item is None:
+            if os.path.getsize(os.path.join(repo, path)) > inventory.MAX_FILE_BYTES:
+                skipped.append(
+                    {"file": path, "reason": "not-checked", "detail": "too-large"}
+                )
+                continue
+            item = LocaleFile(
+                path, SOURCE, _unlisted_format(repo, path), None, None, ""
+            )
+        why = "translation" if item.role == TRANSLATION else blocked.get(path)
+        if why is None:
+            try:
+                guard_path(repo, path, written=False)
+            except PathRefused as exc:
+                why = _refused_reason(exc.code)
+        if why is None and item.format not in CHECKED_FORMATS:
+            why = "format"
+        if why is not None:
+            skipped.append({"file": path, "reason": "not-checked", "detail": why})
+            continue
+        parsed = _parse(repo, item)
+        if parsed.entries is None:
+            rule = parsed.error.rule if parsed.error else "file-parse"
+            skipped.append({"file": path, "reason": "unparseable", "detail": rule})
+            continue
+        if not parsed.fixable:
+            skipped.append(
+                {"file": path, "reason": "not-checked", "detail": "encoding"}
+            )
+            continue
+        need_note: List[Any] = []
+        need_limit: List[Any] = []
+        left_alone: List[Any] = []
+        strings = with_note = with_limit = 0
+        noted: Set[Tuple[Optional[str], str, int]] = set()
+        for e in parsed.entries:
+            key = None
+            holder = verify_changes.note_holder(item.format, e)
+            if wanted is not None:
+                key = _transifex_key(item.format, e)
+                # an Android array's or XLIFF 2.0 unit's name names its items
+                group = holder[1][:-2] if holder[1] != e.key else None
+                if key not in wanted and group not in wanted:
+                    continue
+                unknown.pop(key, None)
+                if group is not None:
+                    unknown.pop(group, None)
+            strings += 1
+            with_note += bool(e.note)
+            with_limit += e.limit is not None
+            if key is None:
+                key = _transifex_key(item.format, e)
+            named = {"key": key, "context": e.context} if e.context else key
+            if e.left_alone:
+                # an Android array or XLIFF 2.0 unit is named once, as in need_note
+                if holder not in noted:
+                    noted.add(holder)
+                    left_total += 1
+                    if left_total <= MAX_NOTES_KEYS:
+                        left_alone.append(named)
+                continue
+            note = not e.note and "note" in asked and holder not in noted
+            limit = e.limit is None and "limit" in asked
+            noted.add(holder)
+            if not (note or limit):
+                continue
+            in_scope += 1
+            if in_scope > MAX_NOTES_KEYS:
+                continue
+            if note:
+                need_note.append(named)
+            if limit:
+                need_limit.append(named)
+        listed.append(
+            {
+                "file": path,
+                "format": item.format,
+                "note_field": parsed.fields.note is not None,
+                "limit_field": parsed.fields.limit is not None,
+                "strings": strings,
+                "with_note": with_note,
+                "with_limit": with_limit,
+                "need_note": need_note,
+                "need_limit": need_limit,
+                "left_alone": left_alone,
+            }
+        )
+    return {
+        "files": listed,
+        "skipped": skipped,
+        "over_cap": in_scope > MAX_NOTES_KEYS,
+        "in_scope": in_scope,
+        "left_alone_more": max(left_total - MAX_NOTES_KEYS, 0),
+        "unknown_keys": list(unknown)[:MAX_NOTES_KEYS],
+        "unknown_more": max(len(unknown) - MAX_NOTES_KEYS, 0),
+    }
+
+
+def _transifex_key(fmt: str, entry: Entry) -> str:
+    """`entry`'s key as Transifex stores it, with no context: for PO, the msgid,
+    then `:` and the msgid_plural of a plural, each with `\\` and `:` escaped."""
+    if fmt != po_parser.FORMAT:
+        if not entry.context:
+            return entry.key
+        return entry.key.removeprefix(f"{entry.context}\x04")
+    texts = [entry.source or ""]
+    if entry.source_plural:
+        texts.append(entry.source_plural)
+    return ":".join(t.replace("\\", "\\\\").replace(":", "\\:") for t in texts)
+
+
 # --- command line ------------------------------------------------------------------
 
 
@@ -722,11 +904,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Check the repo's locale files.")
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("check")
-    command.add_argument("--repo", default=".")
-    command.add_argument("--tx-config", action="append", default=[])
-    command.add_argument("--gitapp", action="append", default=[])
-    command.add_argument("--glob", action="append", default=[])
-    command.add_argument("--source-language")
+    notes = commands.add_parser("notes")
+    for each in (command, notes):
+        each.add_argument("--repo", default=".")
+        each.add_argument("--tx-config", action="append", default=[])
+        each.add_argument("--gitapp", action="append", default=[])
+        each.add_argument("--glob", action="append", default=[])
+        each.add_argument("--source-language")
+    notes.add_argument("--files", nargs="+", action="extend", required=True)
+    notes.add_argument("--keys", nargs="+", action="extend")
+    notes.add_argument(
+        "--kinds", nargs="+", action="extend", choices=verify_changes.KINDS
+    )
     command.add_argument("--framework", action="append", default=[])
     command.add_argument("--icu-plugin", action="store_true")
     command.add_argument("--files", nargs="+", action="extend")
@@ -743,6 +932,14 @@ def main() -> None:
         )
     except PathRefused as exc:
         fail("config refused", code=exc.code)
+    if args.command == "notes":
+        listing = list_notes(args.repo, found, args.files, args.keys, args.kinds)
+        counts = {
+            "files": len(listing["files"]),
+            "in_scope": listing["in_scope"],
+            "over_cap": listing["over_cap"],
+        }
+        ok(listing, counts=counts)
     result = check(
         args.repo,
         found,

@@ -7,8 +7,8 @@ instead of parsing prose.
 
 Always present: `category`, `operation` (the tool name), `field` (or null),
 `retryable`, `message` and `next_step`. Present only when they apply: `value`,
-`existing_project`, `created_by_this_confirmation`, `required_access` and
-`suggestions`. An optional key given as `None` is left out; `False` and an
+`existing_project`, `created_by_this_confirmation`, `required_access`,
+`suggestions`, and the `key` and `context` of the string an error is about. An optional key given as `None` is left out; `False` and an
 empty list are kept.
 """
 
@@ -37,6 +37,10 @@ REQUIRED_ACCESS_PROJECT = (
     "project access (team member, project maintainer or organization administrator)"
 )
 REQUIRED_ACCESS_ORG_PLAN = "organization plan"
+# editing strings also allows a team manager
+REQUIRED_ACCESS_MAINTAINER = (
+    "project maintainer, team manager or organization administrator"
+)
 
 
 def error_object(
@@ -52,6 +56,8 @@ def error_object(
     created_by_this_confirmation: Optional[bool] = None,
     required_access: Optional[str] = None,
     suggestions: Optional[List[str]] = None,
+    key: Optional[str] = None,
+    context: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build the error object of one failed call."""
     if category not in CATEGORIES:
@@ -70,6 +76,8 @@ def error_object(
         "created_by_this_confirmation": created_by_this_confirmation,
         "required_access": required_access,
         "suggestions": suggestions,
+        "key": key,
+        "context": context,
     }
     error.update({key: item for key, item in optional.items() if item is not None})
     return error
@@ -80,3 +88,15 @@ def tool_error(category: str, operation: str, **kwargs: Any) -> errors.ToolError
     `body` is the object itself."""
     body = {"error": error_object(category, operation, **kwargs)}
     return errors.ToolError(json.dumps(body, separators=(",", ":")), body=body)
+
+
+def resource_not_found(operation: str, field: str, slug: str) -> errors.ToolError:
+    """The `not_found` error for a resource slug that is not in the project."""
+    return tool_error(
+        "not_found",
+        operation,
+        field=field,
+        value=slug,
+        message=f"The resource {slug} was not found in the project.",
+        next_step="Check the resource slug with the user.",
+    )

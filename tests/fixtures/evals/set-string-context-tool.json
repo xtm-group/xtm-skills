@@ -1,0 +1,102 @@
+{
+  "description": "Without confirm this only previews and writes nothing. Sets translator\ninstructions and character limits on strings of a resource, found by key,\nand by context when a key is used with several contexts. It fills empty\nfields and replaces existing values; a value cannot be cleared. The first\ncall returns status (confirmation_required, or nothing_to_set when no field\nis set or replace), strings with each field set (it was empty), replace (it\nholds another value; current_instructions, cut to 200 characters, or\ncurrent_character_limit shows it) or unchanged (it already holds this\nvalue; nothing is sent), or the outcome not_found, rejected with each\nrejected key's error (a key that matches several strings needs the context\nit has in the source file, e.g. the PO msgctxt), counts of set, replace and\nunchanged per field, next_step, and, when there is something to set, a\nconfirmation_id with its expires_at. Show the user each set field with its\nnew value and each replace field with its current and new value, and wait\nfor an explicit yes, then call again with the same arguments, confirm=true\nand that confirmation_id. Never set confirm=true on your own. The\nconfirmation_id lasts 30 minutes and fits only those arguments, this caller\nand the values the preview read: if Transifex changed a previewed string\nmeanwhile, the confirmed call writes nothing and returns a conflict error;\ncall again without confirm for a new preview. The confirmed call returns\nstrings, each set, replace, unchanged, not_found or failed with its error,\nand counts; no text or limit value is returned.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "confirm": {
+        "default": false,
+        "description": "Leave false for the preview. Set true only after the user said yes to the previewed strings, with the same arguments",
+        "type": "boolean"
+      },
+      "confirmation_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The confirmation_id of the preview the user approved"
+      },
+      "organization": {
+        "description": "Transifex organization slug",
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9._-]+$",
+        "type": "string"
+      },
+      "project": {
+        "description": "Transifex project slug",
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9._-]+$",
+        "type": "string"
+      },
+      "resource": {
+        "description": "Transifex resource slug",
+        "maxLength": 255,
+        "pattern": "^[A-Za-z0-9._-]+$",
+        "type": "string"
+      },
+      "strings": {
+        "description": "The strings to update, 1 to 150, each with a key and at least one of instructions and character_limit",
+        "items": {
+          "properties": {
+            "character_limit": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Maximum length of the translation, a whole number of 1 or more; replaces any existing limit, which cannot be cleared"
+            },
+            "context": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The string's context. Omit it to match the key whatever its context; give it when the key is used with several contexts; an empty text matches only the string that has no context"
+            },
+            "instructions": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Instructions for translators, 1 to 1000 characters; replaces any existing instructions, which cannot be cleared"
+            },
+            "key": {
+              "description": "The string's key, as in the source file",
+              "type": "string"
+            }
+          },
+          "required": [
+            "key"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "organization",
+      "project",
+      "resource",
+      "strings"
+    ],
+    "type": "object"
+  }
+}

@@ -897,6 +897,66 @@ def test_a_file_two_groups_read_in_two_formats_takes_the_first(tmp_path: Path) -
     ]
 
 
+XLIFF_UNITS = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">\n'
+    '<file source-language="en" datatype="plaintext" original="a"><body>\n'
+    '<trans-unit id="g"><source>Hello {name}</source><target>%(g)s</target>'
+    "</trans-unit>\n"
+    '<trans-unit id="p"><source>%(p)s</source><target>%(p)s</target></trans-unit>\n'
+    "</body></file></xliff>\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("fmt", "source", "translation", "layout"),
+    [
+        (
+            "KEYVALUEJSON",
+            "l/en.json",
+            "l/fr.json",
+            '{\n"g": "%(g)s",\n"p": "%(p)s"\n}\n',
+        ),
+        (
+            "STRUCTURED_JSON",
+            "l/en.json",
+            "l/fr.json",
+            '{\n"g": {\n"string": "%(g)s"\n},\n'
+            '"p": {\n"context": "c",\n"string": "%(p)s"\n}\n}\n',
+        ),
+        ("YAML_GENERIC", "l/en.yml", "l/fr.yml", 'g: "%(g)s"\np: "%(p)s"\n'),
+        ("YML", "l/en.yml", "l/fr.yml", '%(lang)s:\n  g: "%(g)s"\n  p: "%(p)s"\n'),
+        (
+            "ANDROID",
+            "res/values/strings.xml",
+            "res/values-fr/strings.xml",
+            '<resources>\n<string name="g">%(g)s</string>\n'
+            '<string name="p">%(p)s</string>\n</resources>\n',
+        ),
+        ("XLIFF", "l/en.xlf", "l/fr.xlf", XLIFF_UNITS),
+    ],
+    ids=["keyvalue-json", "structured-json", "yaml", "yml", "android", "xliff"],
+)
+def test_a_finding_names_the_line_that_holds_its_excerpt(
+    tmp_path: Path, fmt: str, source: str, translation: str, layout: str
+) -> None:
+    plural = "{n, plural, one {# article} othr {# articles}}"
+    tx = TX_JSON.format(name="a", fmt=fmt).replace("src/locales/en.json", source)
+    tx = tx.replace("src/locales/<lang>.json", translation.replace("fr", "<lang>"))
+    texts = {
+        source: layout % {"lang": "en", "g": "Hello {name}", "p": plural},
+        translation: layout % {"lang": "fr", "g": "Bonjour {nom}", "p": plural},
+    }
+    repo = _tree(tmp_path, {".tx/config": tx, **texts})
+    findings = _check(repo, "--framework", "react-intl")["findings"]
+    assert {f["rule"] for f in findings} >= {
+        "variable-not-in-source",
+        "plural-category-unknown",
+    }
+    for found in findings:
+        assert found["excerpt"] in texts[found["file"]].split("\n")[found["line"] - 1]
+
+
 def test_a_config_that_does_not_parse_is_an_error_in_the_result(
     tmp_path: Path,
 ) -> None:

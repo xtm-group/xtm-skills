@@ -22,6 +22,7 @@ from locale_entries import (
     ParseError,
     child_key,
     index_key,
+    whole_limit,
 )
 from textfile import read_and_parse
 
@@ -32,6 +33,8 @@ _SPACE = " \t\r\n"
 _END_OF_SCALAR = ",]} \t\r\n"
 _DECODER = json.JSONDecoder()
 _SURROGATE = re.compile("[\ud800-\udfff]")
+# a `character_limit` that holds no limit: 0, null or an empty text
+_EMPTY_LIMITS = (("scalar", "0"), ("scalar", "null"), ("string", ""))
 
 
 @dataclass
@@ -127,46 +130,70 @@ class _Scanner:
                 return node
 
 
-_Leaf = Tuple[str, _Node, Optional[str], Optional[str]]  # key, node, context, note
-
-
-def _walk_keyvalue(node: _Node, key: str, leaves: List[_Leaf]) -> None:
+def _walk_keyvalue(
+    node: _Node, key: str, scanner: _Scanner, entries: List[Entry]
+) -> None:
     if node.kind == "string":
-        leaves.append((key, node, None, None))
+        entries.append(Entry(key, node.raw, line=scanner.lines.line(node.start)))
     elif node.kind == "object":
         for name, _, child in node.entries:
-            _walk_keyvalue(child, child_key(key, name), leaves)
+            _walk_keyvalue(child, child_key(key, name), scanner, entries)
     elif node.kind == "array":
         for position, child in enumerate(node.items):
-            _walk_keyvalue(child, index_key(key, position), leaves)
+            _walk_keyvalue(child, index_key(key, position), scanner, entries)
 
 
-def _walk_structured(node: _Node, key: str, leaves: List[_Leaf]) -> None:
+def _walk_structured(
+    node: _Node, key: str, scanner: _Scanner, entries: List[Entry]
+) -> None:
     if node.kind == "array":
         for position, child in enumerate(node.items):
-            _walk_structured(child, index_key(key, position), leaves)
+            _walk_structured(child, index_key(key, position), scanner, entries)
         return
     if node.kind != "object":
         return
     leaf: Optional[_Node] = None
     context: Optional[str] = None
     note: Optional[str] = None
+    limit: Optional[int] = None
+    bad_limit: Optional[str] = None
+    bad_note = False
     for name, _, child in node.entries:
         if name == "string" and child.kind == "string":
             leaf = child
         elif name == "context" and child.kind == "string":
             context = child.text
-        elif name == "developer_comment" and child.kind == "string":
-            note = child.text or None
+        elif name == "developer_comment":
+            note = child.text or None  # no text when the child is no string
+            written = scanner.text[child.start : child.end]
+            bad_note = child.kind != "string" and written != "null"
+        elif name == "character_limit":
+            scalar = child.kind == "scalar"
+            written = scanner.text[child.start : child.end] if scalar else child.raw
+            limit = whole_limit(written) if scalar else None
+            if limit is None and (child.kind, written) not in _EMPTY_LIMITS:
+                bad_limit = f"{child.kind} {written}"
     if leaf is not None and key:
-        leaves.append((key, leaf, context, note))
+        entries.append(
+            Entry(
+                key,
+                leaf.raw,
+                line=scanner.lines.line(leaf.start),
+                context=context,
+                note=note,
+                limit=limit,
+                bad_limit=bad_limit,
+                bad_note=bad_note,
+                first_line=scanner.lines.line(node.start),
+            )
+        )
         return
     for name, _, child in node.entries:
-        _walk_structured(child, child_key(key, name), leaves)
+        _walk_structured(child, child_key(key, name), scanner, entries)
 
 
-def _leaves(text: str, fmt: str, lines: LineIndex) -> List[_Leaf]:
-    """The string leaves of the file, or `ParseError` when it does not parse."""
+def parse_text(text: str, fmt: str) -> List[Entry]:
+    """Parse decoded `text` as `fmt` (`KEYVALUEJSON` or `STRUCTURED_JSON`)."""
     if fmt not in (KEYVALUE, STRUCTURED):
         raise ValueError(f"not a JSON format: {fmt!r}")
     try:
@@ -179,8 +206,9 @@ def _leaves(text: str, fmt: str, lines: LineIndex) -> List[_Leaf]:
         raise ParseError("the file is nested too deeply", 1) from None
     if not isinstance(root, dict):
         raise ParseError("the file must hold a JSON object", 1)
+    lines = LineIndex(text)
     scanner = _Scanner(text, lines)
-    leaves: List[_Leaf] = []
+    entries: List[Entry] = []
     try:
         tree = scanner.value()
         if scanner.duplicates:
@@ -193,19 +221,10 @@ def _leaves(text: str, fmt: str, lines: LineIndex) -> List[_Leaf]:
                 rule="duplicate-key",
             )
         walk = _walk_keyvalue if fmt == KEYVALUE else _walk_structured
-        walk(tree, "", leaves)
+        walk(tree, "", scanner, entries)
     except RecursionError:
         raise ParseError("the file is nested too deeply", 1) from None
-    return leaves
-
-
-def parse_text(text: str, fmt: str) -> List[Entry]:
-    """Parse decoded `text` as `fmt` (`KEYVALUEJSON` or `STRUCTURED_JSON`)."""
-    lines = LineIndex(text)
-    return [
-        Entry(key, node.raw, line=lines.line(node.start), context=context, note=note)
-        for key, node, context, note in _leaves(text, fmt, lines)
-    ]
+    return entries
 
 
 def parse(path: Union[str, "Path"], fmt: str) -> List[Entry]:

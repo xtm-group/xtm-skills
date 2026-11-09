@@ -167,6 +167,7 @@ class _Item:
     line: int
     parts: List[Tuple[Optional[str], xml_reader.Element]]  # form, element
     note: Optional[str] = None
+    fixed: bool = False  # `translatable="false"`
 
 
 def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
@@ -233,13 +234,13 @@ def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
         owner = context or None
         if element.tag == "string":
             items.append(
-                _Item(key, STRING, owner, element.line, [(None, element)], note)
+                _Item(key, STRING, owner, element.line, [(None, element)], note, fixed)
             )
         elif element.tag == "plurals":
             parts = [
                 (item.attrs.get("quantity"), item) for item in element.find_all("item")
             ]
-            items.append(_Item(key, PLURAL, owner, element.line, parts, note))
+            items.append(_Item(key, PLURAL, owner, element.line, parts, note, fixed))
         else:
             for position, item in enumerate(element.find_all("item")):
                 if not texts[id(item)]:
@@ -252,6 +253,7 @@ def _items(document: xml_reader.XmlDocument, source: bool) -> List[_Item]:
                         item.line,
                         [(None, item)],
                         note,
+                        fixed,
                     )
                 )
     return items
@@ -275,6 +277,7 @@ def parse_text(text: str, source: bool = False) -> List[Entry]:
                     line=item.line,
                     context=item.context,
                     note=item.note,
+                    translatable=not item.fixed,
                 )
             )
         else:
@@ -285,6 +288,7 @@ def parse_text(text: str, source: bool = False) -> List[Entry]:
                     line=item.line,
                     context=item.context,
                     note=item.note,
+                    translatable=not item.fixed,
                 )
             )
     return entries
