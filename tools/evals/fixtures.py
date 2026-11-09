@@ -3,11 +3,12 @@
 A fixture folder may hold `_fixture.json`:
 `{"base": "shop-linked", "uncommitted": "_uncommitted", "times": {"*": "...",
 "<path>": "..."}, "note": [...], "facts": [...], "git": {"remotes": {...},
-"remote_head": {...}, "remote_branches": {...}}}`. Every key is optional.
+"remote_head": {...}, "remote_branches": {...}}, "native_strings": [{"key": "...",
+"text": "..."}]}`. Every key is optional.
 `workspace.prepare` calls `copy_tree` before its single commit and
 `after_commit` after it. A base's files, overlay and times come first and the
-fixture's own after them; the `git` key is the fixture's own only. Neither the
-manifest nor the overlay folder ever reaches the repo. `git` runs one git
+fixture's own after them; the `git` and `native_strings` keys are the fixture's
+own only. Neither the manifest nor the overlay folder ever reaches the repo. `git` runs one git
 command for the whole harness. Dev tooling; never shipped.
 """
 
@@ -30,6 +31,7 @@ __all__ = [
     "files",
     "git",
     "manifest",
+    "native_strings",
 ]
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +58,22 @@ def manifest(name: str, root: Optional[Path] = None) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise HarnessError(f"fixture {name}: {MANIFEST} must hold an object")
     return data
+
+
+def native_strings(name: str, root: Optional[Path] = None) -> List[Dict[str, str]]:
+    """The fixture's own `native_strings`: the `{key, text}` strings its code marks."""
+    value = manifest(name, root).get("native_strings", [])
+    if not isinstance(value, list) or not all(
+        isinstance(item, dict)
+        and set(item) == {"key", "text"}
+        and isinstance(item["key"], str)
+        and isinstance(item["text"], str)
+        for item in value
+    ):
+        raise HarnessError(
+            f"fixture {name}: native_strings must be a list of {{key, text}} strings"
+        )
+    return [{"key": item["key"], "text": item["text"]} for item in value]
 
 
 def _chain(name: str, root: Path) -> List[Tuple[str, Dict[str, Any]]]:

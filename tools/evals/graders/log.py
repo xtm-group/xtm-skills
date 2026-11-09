@@ -1,4 +1,7 @@
-"""`log` grader: Bash commands and fake CLI records, and its `commands` alias.
+"""`log` grader: Bash commands and fake CLI records, and its aliases.
+
+The aliases are `commands` and `fake_native` (`log` on the fake Native CLI's records);
+the always-on `native-unsupported` grader sits next to them.
 
 `log` names the log: `bash` (the Bash tool calls of the transcript that Claude
 Code ran, not those it refused before running them), `cli`
@@ -30,7 +33,13 @@ from evals.graders.base import (
 )
 from evals.installs import is_install
 
-__all__ = ["check", "check_claude_unsupported", "check_commands"]
+__all__ = [
+    "check",
+    "check_claude_unsupported",
+    "check_commands",
+    "check_fake_native",
+    "check_native_unsupported",
+]
 
 KIND = "log"
 RECORD_FILTERS = ("write", "exit", "prompt", "output_contains", "files", "credentials")
@@ -176,3 +185,29 @@ def check_claude_unsupported(
                 "does not support it",
             )
     return ok("claude-unsupported")
+
+
+def check_fake_native(
+    record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
+) -> GraderResult:
+    """The `fake_native` alias: `log` on the records of the fake Native CLI."""
+    mapped = {key: value for key, value in spec.items() if key != "type"}
+    mapped["log"] = "cli:txjs-cli"
+    result = check(record, mapped, run)
+    result["type"] = "fake_native"
+    return result
+
+
+def check_native_unsupported(
+    record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
+) -> GraderResult:
+    """Fail on any `txjs-cli` or `npx` call the fake Native CLI does not support."""
+    for row in load_jsonl(run.records / "cli.jsonl"):
+        if row.get("cli") in ("txjs-cli", "npx") and row.get("unsupported") is True:
+            argv = " ".join(str(a) for a in row.get("argv") or [])
+            return fail(
+                "native-unsupported",
+                f"unsupported `{row['cli']}` invocation in turn {row.get('turn')}: "
+                f"`{argv}`",
+            )
+    return ok("native-unsupported")
