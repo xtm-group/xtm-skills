@@ -50,6 +50,7 @@ def test_a_valid_config_has_no_problem_and_no_warning() -> None:
     assert result["problems"] == []
     assert result["problems_more"] == 0
     assert result["warnings"] == []
+    assert result["warnings_more"] == 0
     assert result["link"] is None
 
 
@@ -79,6 +80,11 @@ def test_not_gitapp_for_another_tools_file() -> None:
     assert _rules(_check("- a\n- b\n")) == ["not-gitapp"]
 
 
+def test_not_gitapp_names_the_first_line_of_the_document() -> None:
+    result = _check("# a\n# b\nversion: 2\n")
+    assert [(p["rule"], p["line"]) for p in result["problems"]] == [("not-gitapp", 3)]
+
+
 def test_not_gitapp_when_no_typed_filters_list_is_found() -> None:
     for text in (
         "filters:\n",
@@ -101,6 +107,10 @@ def test_an_empty_filter_type_is_filter_type_invalid() -> None:
     assert _rules(result) == ["filter-type-invalid"]
 
 
+def test_a_filter_type_with_spaces_around_it_is_valid() -> None:
+    assert _check("filters:\n" + _filter(filter_type="file "))["ok"] is True
+
+
 def test_filter_type_missing_is_never_field_missing() -> None:
     result = _check("filters:\n" + FILTER + _filter(filter_type=None))
     assert _rules(result) == ["not-gitapp"]
@@ -114,12 +124,14 @@ def test_git_wrapped_config_checks_the_git_mapping() -> None:
     )
     result = _check(text)
     assert [(p["rule"], p["entry"]) for p in result["problems"]] == [
-        ("unknown-key", None),
         ("language-mapping-invalid", "settings"),
     ]
-    assert "other" in result["problems"][0]["message"]
+    assert [(w["rule"], w["entry"]) for w in result["warnings"]] == [
+        ("unknown-key", None),
+        ("unknown-key", "settings"),
+    ]
+    assert "other" in result["warnings"][0]["message"]
     assert all("git" not in p["message"] for p in result["problems"])
-    assert [w["rule"] for w in result["warnings"]] == ["unknown-key"]
 
 
 def test_an_empty_source_file_dir_is_the_repo_root() -> None:
@@ -148,11 +160,24 @@ def test_unknown_key_in_a_filter_names_entry_and_line() -> None:
     assert "extra" in problem["message"]
 
 
-def test_unknown_top_level_key_is_a_problem_with_no_entry() -> None:
+def test_unknown_top_level_key_is_a_warning_with_no_entry() -> None:
     result = _check(GOOD + "other: 1\n")
-    assert [(p["rule"], p["entry"], p["line"]) for p in result["problems"]] == [
+    assert result["ok"] is True
+    assert result["problems"] == []
+    assert [(w["rule"], w["entry"], w["line"]) for w in result["warnings"]] == [
         ("unknown-key", None, 7)
     ]
+
+
+def test_filters_or_settings_next_to_git_is_a_warning() -> None:
+    wrapped = "git:\n" + "".join("  " + line + "\n" for line in GOOD.splitlines())
+    result = _check(GOOD + wrapped + "settings:\n  pr_branch_name: tx\n")
+    assert result["ok"] is True
+    assert [(w["rule"], w["entry"], w["line"]) for w in result["warnings"]] == [
+        ("unknown-key", None, 1),
+        ("unknown-key", None, 14),
+    ]
+    assert "move it under git" in result["warnings"][1]["message"]
 
 
 def test_each_filter_type_has_its_own_key_list() -> None:
@@ -177,6 +202,14 @@ def test_each_filter_type_has_its_own_key_list() -> None:
     )
     assert _check(directory)["ok"] is True
     assert _rules(_check(directory + "    source_file: a.po\n")) == ["unknown-key"]
+
+
+def test_settings_that_is_not_a_map_is_ignored() -> None:
+    assert _check(GOOD + "settings: text\n")["ok"] is True
+
+
+def test_an_empty_language_mapping_is_valid() -> None:
+    assert _check(GOOD + "settings:\n  language_mapping:\n")["ok"] is True
 
 
 def test_unknown_key_under_settings_is_a_warning_and_ok() -> None:
@@ -249,6 +282,11 @@ def test_dot_dot_is_refused_and_a_leading_slash_is_stripped() -> None:
     assert _rules(_check(ignored)) == ["path-invalid"]
 
 
+def test_path_invalid_is_given_once_per_field() -> None:
+    text = "filters:\n" + _dir("a", "a/<lang>", ignore_dirs=["../x", "../y"])
+    assert _rules(_check(text)) == ["path-invalid"]
+
+
 def test_language_mapping_invalid() -> None:
     for bad in ("language_mapping: text\n", "language_mapping:\n    - a\n"):
         result = _check(GOOD + "settings:\n  " + bad)
@@ -294,8 +332,9 @@ def test_problems_and_warnings_are_capped_at_twenty() -> None:
     result = _check(text)
     assert len(result["problems"]) == 20
     assert result["problems_more"] == 5
-    many = GOOD + "settings:\n" + "".join(f"  k{i}: 1\n" for i in range(25))
-    assert len(_check(many)["warnings"]) == 20
+    many = _check(GOOD + "settings:\n" + "".join(f"  k{i}: 1\n" for i in range(25)))
+    assert len(many["warnings"]) == 20
+    assert many["warnings_more"] == 5
 
 
 def test_dropped_rules_do_not_exist() -> None:
@@ -329,11 +368,13 @@ def _run(
     )
 
 
-def test_check_reads_stdin_config(tmp_path: Path) -> None:
+def test_check_reads_stdin_config_and_writes_nothing(tmp_path: Path) -> None:
     _tree(tmp_path, ["src/locales/en.json"])
+    before = sorted(p.name for p in tmp_path.rglob("*"))
     done = _run(tmp_path, {"config": GOOD, "sources": [_src("src/locales/en.json")]})
     assert done.returncode == 0
     assert json.loads(done.stdout)["ok"] is True
+    assert sorted(p.name for p in tmp_path.rglob("*")) == before
 
 
 def test_check_file_reads_the_repo_file_and_writes_nothing(tmp_path: Path) -> None:
@@ -348,11 +389,30 @@ def test_check_file_reads_the_repo_file_and_writes_nothing(tmp_path: Path) -> No
 
 
 def test_check_output_never_holds_file_text(tmp_path: Path) -> None:
+    _tree(tmp_path, ["src/locales/en.json"])
     (tmp_path / "transifex.yml").write_text(
         "filters:\n  - filter_type: file\n    token: SECRETVALUE123\n"
     )
-    done = _run(tmp_path, {"config": None}, "--file", "transifex.yml")
+    stdin = {"config": None, "sources": [_src("src/locales/en.json")]}
+    done = _run(tmp_path, stdin, "--file", "transifex.yml")
+    assert done.returncode == 0
+    assert "unknown-key" in done.stdout
     assert "SECRETVALUE123" not in done.stdout
+
+
+def test_check_file_that_is_not_text_names_the_line(tmp_path: Path) -> None:
+    (tmp_path / "transifex.yml").write_bytes(b"filters:\n\xff\n")
+    done = _run(tmp_path, {"config": None}, "--file", "transifex.yml")
+    assert done.returncode == 1
+    assert json.loads(done.stdout) == {"error": "not valid text", "line": 2}
+
+
+@pytest.mark.parametrize("name", ["folder", "missing.yml"])
+def test_check_file_that_cannot_be_read_fails(tmp_path: Path, name: str) -> None:
+    (tmp_path / "folder").mkdir()
+    done = _run(tmp_path, {"config": None}, "--file", name)
+    assert done.returncode == 1
+    assert json.loads(done.stdout) == {"error": "cannot read the file"}
 
 
 @pytest.mark.parametrize("name", ["../outside.yml", ".env", ".env.local"])
@@ -380,17 +440,6 @@ def test_check_bad_input_fails(
     done = _run(tmp_path, stdin, *args)
     assert done.returncode == 1
     assert json.loads(done.stdout)["error"] == "bad input"
-
-
-def test_check_with_no_stdin_json_fails(tmp_path: Path) -> None:
-    done = subprocess.run(
-        [sys.executable, "-I", "-B", str(SCRIPT), "check", "--repo", str(tmp_path)],
-        input="not json",
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 1
 
 
 def test_a_run_loads_no_network_module(tmp_path: Path) -> None:
@@ -745,6 +794,19 @@ def test_pattern_matches_extra_not_on_a_dir_entry_that_matches_no_source(
     assert _matches(result) == [["a/en.json"], []]
 
 
+def test_pattern_matches_extra_not_on_a_dynamic_entry(tmp_path: Path) -> None:
+    _tree(tmp_path, ["apps/a/en.json", "apps/b/en.json"])
+    text = "filters:\n" + _entry(
+        "dynamic",
+        file_format="KEYVALUEJSON",
+        source_files_expression="apps/<dir>/en.json",
+        translation_files_expression="apps/<dir>/<lang>.json",
+    )
+    result = _full(text, tmp_path, [_src("apps/a/en.json")])
+    assert result["problems"] == []
+    assert result["warnings"] == []
+
+
 def test_ignore_dirs_and_ignore_files_are_honoured(tmp_path: Path) -> None:
     _tree(
         tmp_path,
@@ -772,6 +834,13 @@ def test_translation_mismatch_names_the_entry_and_the_file(tmp_path: Path) -> No
     assert "a/fr.json" in result["problems"][0]["message"]
     ok = "filters:\n" + _file("a/en.json", "a/<lang>.json")
     assert _full(ok, tmp_path, sources)["problems"] == []
+
+
+def test_translation_mismatch_is_given_once_per_entry(tmp_path: Path) -> None:
+    _tree(tmp_path, ["a/en.json", "a/fr.json", "a/de.json"])
+    text = "filters:\n" + _file("a/en.json", "a/translated/<lang>.json")
+    sources = [_src("a/en.json", "a/fr.json:fr", "a/de.json:de")]
+    assert _rules(_full(text, tmp_path, sources)) == ["translation-mismatch"]
 
 
 def test_a_source_with_no_translation_never_mismatches(tmp_path: Path) -> None:
@@ -880,6 +949,18 @@ def test_a_field_error_in_a_kept_entry_is_a_warning_and_ok(tmp_path: Path) -> No
     blocked = _full(own, tmp_path, sources)
     assert blocked["ok"] is False
     assert [p["rule"] for p in blocked["problems"]] == ["lang-placeholder-missing"]
+
+
+def test_an_unknown_key_in_a_kept_entry_is_a_warning(tmp_path: Path) -> None:
+    _tree(tmp_path, ["a/en.json", "old/en.json"])
+    text = (
+        "filters:\n"
+        + _file("a/en.json", "a/<lang>.json")
+        + _file("old/en.json", "old/<lang>.json", extra="1")
+    )
+    result = _full(text, tmp_path, [_src("a/en.json")])
+    assert result["ok"] is True
+    assert [(w["rule"], w["entry"]) for w in result["warnings"]] == [("unknown-key", 2)]
 
 
 def test_a_missing_field_in_an_entry_for_a_source_blocks(tmp_path: Path) -> None:
@@ -995,21 +1076,6 @@ def test_an_entry_the_matcher_refuses_is_never_kept(
     assert [w for w in result["warnings"] if w["entry"] == 2] == []
 
 
-def test_a_well_formed_entry_matching_no_source_is_kept_with_warnings(
-    tmp_path: Path,
-) -> None:
-    _tree(tmp_path, ["a/en.json", "old/en.json"])
-    text = (
-        "filters:\n"
-        + _file("a/en.json", "a/<lang>.json")
-        + _file("old/en.json", "old/x.json")
-    )
-    result = _full(text, tmp_path, [_src("a/en.json")])
-    assert result["ok"] is True
-    assert result["problems"] == []
-    assert _rules(result, "warnings") == ["lang-placeholder-missing"]
-
-
 def test_without_a_repo_nothing_is_kept() -> None:
     result = gitapp_config.check(GOOD.replace("<lang>", "x"))
     assert result["ok"] is False
@@ -1074,6 +1140,17 @@ def test_check_matches_through_the_command(tmp_path: Path) -> None:
             "sources",
             [{"path": "a.json", "translations": [{"path": ".env", "language": "fr"}]}],
         ),
+        (
+            "sources",
+            [
+                {
+                    "path": "a.json",
+                    "translations": [
+                        {"path": "b.json", "language": "fr", "transifex_code": 3}
+                    ],
+                }
+            ],
+        ),
         ("left_out", "a.json"),
         ("left_out", [3]),
         ("left_out", ["../a.json"]),
@@ -1104,11 +1181,30 @@ def test_check_requires_a_non_empty_sources_list(
     assert "error" in json.loads(done.stdout)
 
 
-def test_check_writes_nothing_with_repo_rules(tmp_path: Path) -> None:
-    _tree(tmp_path, ["src/locales/en.json"])
-    before = sorted(p.name for p in tmp_path.rglob("*"))
-    _run(tmp_path, {"config": GOOD, "sources": [_src("src/locales/en.json")]})
-    assert sorted(p.name for p in tmp_path.rglob("*")) == before
+@pytest.mark.parametrize("path", ["src//en.json", "src/./en.json", "src\\en.json"])
+def test_check_refuses_a_path_not_in_normal_form(tmp_path: Path, path: str) -> None:
+    _tree(tmp_path, ["src/en.json"])
+    config = "filters:\n" + _file("src/en.json", "src/<lang>.json")
+    done = _run(tmp_path, {"config": config, "sources": [_src(path)]})
+    assert done.returncode == 1, path
+    assert json.loads(done.stdout) == {"error": "bad input", "field": "sources"}
+
+
+def test_a_long_result_goes_to_a_file_with_its_counts(tmp_path: Path) -> None:
+    names = [f"a/f{i}.json" for i in range(60)]
+    _tree(tmp_path, names)
+    config = "filters:\n" + "".join(_file(n, "a/<lang>/" + n[2:]) for n in names[:35])
+    stdin = {"config": config + "x: 1\ny: 1\n", "sources": [_src(n) for n in names]}
+    done = _run(tmp_path, stdin)
+    assert done.returncode == 0, done.stdout
+    line = json.loads(done.stdout)
+    path = Path(line["file"])
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    finally:
+        path.unlink()
+    assert line["counts"] == {"problems": 25, "warnings": 2}
+    assert (len(result["problems"]), result["problems_more"]) == (20, 5)
 
 
 # the link status
@@ -1186,6 +1282,15 @@ def test_a_null_link_input_is_not_yet_linked(tmp_path: Path, field: str) -> None
     result = _linked(tmp_path, slugs, **{field: None})
     assert result["link"]["linked"] is False
     assert [s["resource"] for s in result["link"]["sources"]] == [None, None]
+
+
+def test_a_config_matching_no_source_is_not_linked(tmp_path: Path) -> None:
+    _tree(tmp_path, ["a/en.json"])
+    text = "filters:\n" + _file("c/en.json", "c/<lang>.json")
+    result = gitapp_config.check(
+        text, tmp_path, [_src("a/en.json")], [], resources=[], **LINK
+    )
+    assert result["link"] == {"linked": False, "with_resource": 0, "sources": []}
 
 
 def test_no_resources_gives_no_link(tmp_path: Path) -> None:
@@ -1321,6 +1426,93 @@ def test_a_conflict_is_found_by_transifex_code(tmp_path: Path) -> None:
     assert "language-conflict" in _rules(result)
     message = next(p for p in result["problems"] if p["rule"] == "language-conflict")
     assert "sr-Latn" in message["message"] and "sr@latin" in message["message"]
+
+
+def test_a_missing_mapping_is_found_by_the_transifex_code(tmp_path: Path) -> None:
+    res = "app/src/main/res/values"
+    names = ["", "-de", "-fr-rCA", "-in"]
+    _tree(tmp_path, [f"{res}{n}/strings.xml" for n in names])
+    text = "filters:\n" + _entry(
+        "file",
+        file_format="ANDROID",
+        source_file=f"{res}/strings.xml",
+        translation_files_expression=f"{res}-<lang>/strings.xml",
+    )
+    translations = [
+        {"path": f"{res}-de/strings.xml", "language": "de", "transifex_code": "de"},
+        {
+            "path": f"{res}-fr-rCA/strings.xml",
+            "language": "fr-rCA",
+            "transifex_code": "fr_CA",
+        },
+        {"path": f"{res}-in/strings.xml", "language": "in", "transifex_code": "id"},
+    ]
+    sources = [{"path": f"{res}/strings.xml", "translations": translations}]
+    project = {"source_language": "en", "languages": ["de", "fr_CA", "id"]}
+    result = gitapp_config.check(text, tmp_path, sources, [], project=project)
+    missing = [
+        p["message"]
+        for p in result["problems"]
+        if p["rule"] == "language-mapping-missing"
+    ]
+    assert len(missing) == 2
+    assert "fr_CA: fr-rCA" in missing[0] and "id: in" in missing[1]
+    mapped = text + "settings:\n  language_mapping:\n    fr_CA: fr-rCA\n    id: in\n"
+    assert gitapp_config.check(mapped, tmp_path, sources, [], project=project)["ok"]
+
+
+def test_a_source_language_unlike_the_project_blocks(tmp_path: Path) -> None:
+    _tree(tmp_path, ["a/en.json"])
+    text = "filters:\n" + _file("a/en.json", "a/<lang>.json", source_language="de")
+    sources = [_src("a/en.json")]
+    result = gitapp_config.check(text, tmp_path, sources, [], project=PROJECT)
+    assert result["ok"] is False
+    problem = result["problems"][0]
+    assert (problem["rule"], problem["entry"], problem["line"]) == (
+        "source-language-mismatch",
+        1,
+        3,
+    )
+    # the file's own value is never quoted
+    assert problem["message"] == (
+        "source_language is not the project's source language en"
+    )
+    assert _full(text, tmp_path, sources)["problems"] == []
+
+
+def test_a_source_language_spelled_like_the_project_passes(tmp_path: Path) -> None:
+    _tree(tmp_path, ["a/en.json"])
+    text = "filters:\n" + _file("a/en.json", "a/<lang>.json", source_language="EN")
+    sources = [_src("a/en.json")]
+    result = gitapp_config.check(text, tmp_path, sources, [], project=PROJECT)
+    assert [p["rule"] for p in result["problems"]] == []
+
+
+def test_a_source_language_unlike_the_project_warns_on_a_kept_entry(
+    tmp_path: Path,
+) -> None:
+    _tree(tmp_path, ["a/en.json", "old/de.json"])
+    text = (
+        "filters:\n"
+        + _file("a/en.json", "a/<lang>.json")
+        + _file("old/de.json", "old/<lang>.json", source_language="de")
+    )
+    result = gitapp_config.check(
+        text, tmp_path, [_src("a/en.json")], [], project=PROJECT
+    )
+    assert result["ok"] is True
+    assert [(w["rule"], w["entry"]) for w in result["warnings"]] == [
+        ("source-language-mismatch", 2)
+    ]
+
+
+def test_the_project_source_language_needs_a_mapping_too(tmp_path: Path) -> None:
+    _tree(tmp_path, ["a/base.json", "a/pt-BR.json"])
+    text = "filters:\n" + _file("a/base.json", "a/<lang>.json", source_language="pt_BR")
+    sources = [_src("a/base.json", "a/pt-BR.json:pt-BR")]
+    project = {"source_language": "pt_BR", "languages": ["de"]}
+    result = gitapp_config.check(text, tmp_path, sources, [], project=project)
+    assert _rules(result) == ["language-mapping-missing"]
 
 
 def test_a_byte_order_mark_in_the_text_is_dropped() -> None:

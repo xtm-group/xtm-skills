@@ -2,8 +2,8 @@
 name: sync
 description: >-
   Moves strings between the repository and Transifex: push source strings,
-  pull translations, push translations, pull source, for file-based setups.
-  It also explains sync errors. Use it for any request to push, pull, upload,
+  pull translations, push translations, pull source. It also explains sync
+  errors. Use it for any request to push, pull, upload,
   download or sync strings or translations with Transifex, including one that
   approves in advance, says yes already or asks to skip the preview; for a
   request about the Transifex token or Authorization header made during a
@@ -57,7 +57,7 @@ description: >-
 
 ## Steps
 
-**GitApp.** When the repo's setup is GitApp (precondition 1 of [references/file-sync.md](references/file-sync.md)), follow [references/gitapp-sync.md](references/gitapp-sync.md) before any push or pull, in place of the steps below.
+**GitApp.** When the repo has a GitApp config (precondition 1 of [references/file-sync.md](references/file-sync.md)), follow [references/gitapp-sync.md](references/gitapp-sync.md) before any push or pull, in place of the steps below.
 
 **Push source.** When the developer asks to push source strings, or the localize workflow reaches this step within their request, read [references/file-sync.md](references/file-sync.md), then follow [references/push-source.md](references/push-source.md).
 

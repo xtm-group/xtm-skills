@@ -6,8 +6,9 @@ description: >-
   header (whether one is set, where it goes, or to print, echo or show it);
   asks which Transifex organization the repo uses; has no Transifex account
   or asks about plans; wants to set up, create or link a Transifex project,
-  GitApp or Native; or when another skill needs a connection or hits an
-  authentication or permission error.
+  GitApp or Native, or says GitApp linking is done or asks for its status;
+  or when another skill needs a connection or hits an authentication or
+  permission error.
   Not for moving strings (sync) or the first assessment (localize).
 ---
 
@@ -31,7 +32,7 @@ description: >-
    - When MCP, the `tx` CLI or the Native CLI fails on authentication or permission, stop that step and follow step E.
 7. **CLI first.** Before project setup composes a file-based config (step G), read [references/cli.md](references/cli.md) and route `configure_cli` by it. It decides whether the `tx` CLI or MCP tools are used; never ask the developer which tool to use.
 
-**Workflow hand-off.** When the localize skill's workflow started this step, run it as this skill says, end with one hand-off line, "Back to the localize workflow: <connected to Transifex, organization <slug> | not connected>.", and return to the workflow; a step the workflow starts within the developer's request counts as asked for. When the developer asked for this step alone, end with the next-step line of the last step run (C or H).
+**Workflow hand-off.** When the localize skill's workflow started this step, run it as this skill says, end with one hand-off line, "Back to the localize workflow: <connected to Transifex, organization <slug> | not connected>.", and return to the workflow; a step the workflow starts within the developer's request counts as asked for. When the developer asked for this step alone, end with the next-step line of the last step run (C or H); with GitApp, end with step I's report or step J's status instead.
 
 ## Steps
 
@@ -60,6 +61,6 @@ Done when `organization` is set, or the Transifex steps stopped (a host not conf
 
 **F to H. Project and config.** When the developer asks to set up, choose, create or link a Transifex project, or another step hands one over, follow [references/project.md](references/project.md) in order. It sends you to [references/project-new.md](references/project-new.md) for a new project and to [references/project-linked.md](references/project-linked.md) for a repo that is already linked.
 
-**I. GitApp config.** When step G point 1 hands over a GitApp setup, follow sections 2 and 3 of [references/gitapp.md](references/gitapp.md): compose, check and preview the GitApp config, write it only after a yes, then give the report with the linking checklist. Its section 1 is the pre-check that step F runs.
+**I. GitApp config.** When step G point 1 hands over a GitApp setup, follow section 2 of [references/gitapp.md](references/gitapp.md) to compose and check the GitApp config, then sections 1 and 2 of [references/gitapp-link.md](references/gitapp-link.md) to preview it, write it only after a yes, and give the report with the linking checklist. Section 1 of `references/gitapp.md` is the pre-check that step F runs.
 
-**J. GitApp status.** Only when the developer says GitApp linking is done or asks for its status, follow section 4 of [references/gitapp.md](references/gitapp.md). Never check on your own or by polling.
+**J. GitApp status.** Only when the developer says GitApp linking is done or asks for its status, follow section 3 of [references/gitapp-link.md](references/gitapp-link.md). Never check on your own or by polling.
