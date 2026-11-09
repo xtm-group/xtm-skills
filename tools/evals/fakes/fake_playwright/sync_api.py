@@ -13,7 +13,8 @@ height]`, or none): a text item's text (its `split` parts
 as adjacent blocks, as table cells), `hidden` with `shown: false`; a field's
 label, its value (`hidden`) and, with no value, its placeholder, after a
 `field` block when its `type` is `email` or `password`, or its `autocomplete`,
-`name` or id makes it a card field (as the reader); a `media` or `image`
+`name` or id makes it one by the capture script's own patterns (then with no
+placeholder, as the reader); a `media` or `image`
 item gives no block, as the reader reads no pixels. `locator(path)` finds that item unless it is unlocatable. A
 page's `late_items` join it after its first screenshot, and its `moves_to`
 URL is navigated to on `wait_for_timeout`, through the `route` handler, which
@@ -88,15 +89,29 @@ def _session() -> Optional[str]:
         return None
 
 
-def _reader() -> str:
-    """The capture script's `READ`, the one script the fake evaluates."""
+def _constant(name: str) -> ast.expr:
+    """The value assigned to `name` in the capture script, unevaluated."""
     tree = ast.parse((Path(TOOLS).parent / CAPTURE).read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "READ" for t in node.targets
+            isinstance(t, ast.Name) and t.id == name for t in node.targets
         ):
-            return str(ast.literal_eval(node.value))
-    raise Error("the capture script has no READ")
+            return node.value
+    raise Error(f"the capture script has no {name}")
+
+
+def _reader() -> str:
+    """The capture script's `READ`, the one script the fake evaluates."""
+    return str(ast.literal_eval(_constant("READ")))
+
+
+def _pattern(name: str) -> str:
+    """The pattern of the capture script's `re.compile` named `name`, so the
+    fake masks the fields the script does."""
+    value = _constant(name)
+    if not isinstance(value, ast.Call) or not value.args:
+        raise Error(f"the capture script's {name} is no pattern")
+    return str(ast.literal_eval(value.args[0]))
 
 
 class _Fake:
@@ -161,14 +176,16 @@ def _blocks(item: Item) -> List[List[Any]]:
         item.get("autocomplete", ""),
         f"{item.get('name', '')} {item['id']}",
     )
-    if (
+    masked = (
         item.get("type") in ("email", "password")
-        or re.search(r"password|email|(?:^|\s)cc-", autocomplete, re.IGNORECASE)
-        or re.search(r"card.?num|cc.?num|cvc|cvv|csc", names, re.IGNORECASE)
-    ):
+        or re.search(_pattern("_SECRET_KIND"), autocomplete, re.IGNORECASE)
+        or re.search(_pattern("_CARD_NAME"), names, re.IGNORECASE)
+    )
+    if masked:
         blocks.append(["", path, "field", None])
     blocks += [[item["label"], path, shown, box], [item["value"], path, "hidden", box]]
-    if not item["value"] and item.get("placeholder"):
+    # a masked field's placeholder is under its mask
+    if not item["value"] and item.get("placeholder") and not masked:
         blocks.append([item["placeholder"], path, shown, box])
     return blocks
 

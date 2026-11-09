@@ -20,7 +20,7 @@ Contents:
 - **Shell.** The commands here need a POSIX shell. When the host's shell isn't one (such as PowerShell or cmd), say in one line that screenshots need one, such as Git Bash, and stop.
 - **Failures.** A Transifex tool call that fails, other than the cases a step names, goes to the connect skill's step E, with the operation `upload_screenshot`.
 - **Paths.** `<python>` is rule 7's interpreter and `<skill>` this skill's base directory, as an absolute path. Quote every path with single quotes, each `'` in it written as `'\''`. When `<skill>/scripts/capture_page.py` is missing, say the screenshot steps can't run and stop.
-- **Commands as given.** Fill in every path of a command as an absolute path, with the same quoting, and run it with nothing added or changed: no `| tail`, `| head`, `2>&1`, `; true` or second command, which would also hide its exit code, even to shorten a long output (the scripts print short JSON).
+- **Commands as given.** Fill in every path of a command as an absolute path (except S9's `<file>`, a name in the run folder), with the same quoting, and run it with nothing added or changed: no `| tail`, `| head`, `2>&1`, `; true` or second command, which would also hide its exit code, even to shorten a long output (the scripts print short JSON).
 
 ## Steps
 
@@ -46,19 +46,19 @@ Contents:
 
 **S5. Screens.**
 1. Find the routes and the dev server as [Screens and the dev server](#screens-and-the-dev-server) says. The developer's URL wins. Never start or contact the dev server.
-2. Name each screen from its path: the path without its first and last `/`, each other character that isn't a letter `a`-`z` or `A`-`Z`, a digit, `.`, `_` or `-` replaced by `-`; `/` is `home`. The capture makes each name safe for Transifex and unique (`-2`, `-3` on a repeat) and prints the names it used: use those from then on.
-3. Write `capture-job.json` into the run folder: `{"base_url": "<dev-server URL>", "source_language": "<code>", "screens": [{"name": "<name>", "url": "<path>", "login": false}]}`, one entry per kept screen (at most 10), `login: true` for those the developer says need login. Add `"ignore_https_errors": true` only after a yes to the Untrusted certificate question.
+2. Name each screen from its path: the path without its first and last `/`, each other character that isn't a letter (of any script), a digit, `.`, `_` or `-` replaced by `-`; `/` is `home`. The capture makes each name safe for Transifex and unique (`-2`, `-3` on a repeat) and prints the names it used: use those from then on.
+3. Write `capture-job.json` into the run folder with the host's file tool, never through the shell: `{"base_url": "<dev-server URL>", "source_language": "<code>", "screens": [{"name": "<name>", "url": "<path>", "login": false}]}`, one entry per kept screen (at most 10), `login: true` for those the developer says need login. Add `"ignore_https_errors": true` only after a yes to the Untrusted certificate question.
 4. Show the Screens question text: the dev-server URL, the screens, the routes that need a URL with their reason, and, when a screen needs login, the sign-in line.
 5. Ask "Capture these <n> screens? yes / no. You can also drop screens, say which need sign-in, or give a URL."
-6. Added URLs, dropped screens or screens marked as needing login: update the job and ask again, also when the same message says yes. Anything but an explicit yes: capture nothing, say so, and stop.
+6. Added URLs, dropped screens or screens marked as needing login: update the job (with the host's file tool) and ask again, also when the same message says yes. Anything but an explicit yes: capture nothing, say so, and stop.
 
 **S6. Capture and match.**
 1. Run the capture command as shown. Read only its printed JSON.
-   - `error`: say "The capture couldn't run (<reason>). Nothing was uploaded.", the reason in plain words (`browser-missing`: "the local browser is missing; say install to add it again", `interrupted`: "it was stopped", anything else: "the screen list couldn't be read"), delete the run folder (`rm -rf '<folder>'`), since it may hold texts files with page text, and stop.
-   - `"base": "unreachable"` with the `reason` `untrusted-certificate` and a dev server on `localhost`, `127.0.0.1` or `[::1]`: ask the Untrusted certificate question. On an explicit yes, add `"ignore_https_errors": true` to the job and run the same capture command again; on anything else, capture nothing and stop.
-   - Any other `"base": "unreachable"`: the Not reachable text and stop.
+   - `error`: say "The capture couldn't run (<reason>). Nothing was uploaded.", the reason in plain words (`browser-missing`: "the local browser is missing; say install to add it again", `browser-launch`: "the local browser couldn't start on this machine (system libraries may be missing)", `interrupted`: "it was stopped", anything else: "the screen list couldn't be read"), delete the run folder (`rm -rf '<folder>'`), since it may hold texts files with page text, and stop. With supplied images, delete only the files the capture wrote (`rm -f '<folder>'/screen-*.png '<folder>'/texts-*.json '<folder>'/boxes-*.json '<folder>'/capture-result.json`) and go on to S9 instead of stopping.
+   - `"base": "unreachable"` with the `reason` `untrusted-certificate` and a dev server on `localhost`, `127.0.0.1` or `[::1]`: ask the Untrusted certificate question. On an explicit yes, add `"ignore_https_errors": true` to the job (with the host's file tool) and run the same capture command again; on anything else, capture nothing and stop.
+   - Any other `"base": "unreachable"`: the Not reachable text and stop; with supplied images, go on to S9.
    - `signed_in: false`: the Not signed in line for the screens whose `status` is `needs-login`.
-   - Any other screen whose `status` isn't `ok`: the Skipped line, and go on with the others. With no `ok` screen, say nothing was captured and stop.
+   - Any other screen whose `status` isn't `ok`: the Skipped line, and go on with the others. With no `ok` screen and no supplied images, say nothing was captured and stop; with supplied images, say so and go on to S9.
    - `language_mismatch: true`: the Other language text, then wait for the answer. A URL: update that screen in the job and run the capture command with `--only '<screen>'` added (a login screen opens the sign-in window again). Anything else: that screen maps nothing. Then go on.
 2. **Match.** With no `match_strings` tool on the connection, delete the texts files (`rm -f '<folder>'/texts-*.json`) and go to point 3. With no screen or supplied image whose `texts` is set, skip to point 3. Otherwise:
    - Call `match_strings` once with `organization`, `project`, `resources` (the slugs in scope, at most 50) and `files`: the `texts` (`name`, `bytes`, `sha256`) of each captured screen and supplied image, at most 10 (more: one call per 10). It changes nothing in Transifex, so ask nothing first. A tool error: the preview says the strings couldn't be matched; delete the texts files (`rm -f '<folder>'/texts-*.json`) and go to point 3.
@@ -87,14 +87,14 @@ Contents:
 
 **S9. Supplied images.**
 1. Ask which texts each image shows, as shown on it, or by key. For a key, search the source files in scope with the host's search tool, read only the matching line and take its text. Never look for the key Transifex holds: the match finds it.
-2. Copy the images into the run folder (a file name holding a comma under a name without one). Write `supplied.json` there with the host's file tool, never through the shell: `{"<file>": ["<text>", …]}`, one entry per file, `[]` for an image with no text named.
-3. Run `cd '<folder>' && <python> -I -B '<skill>/scripts/capture_page.py' images --files '<file>,<file>' --texts supplied.json`, after the capture command when screens are captured too. It prints each image's `name` (use it from then on) and `texts`. An `error`: say "The images couldn't be read (<path>: <error>). Nothing was uploaded.", delete the run folder and stop.
+2. Take at most 10 images, fewer by the `ok` screens captured in this run: one upload takes 10. Say the Over 10 line for the rest. Copy the images into the run folder (a file name holding a comma under a name without one). Write `supplied.json` there with the host's file tool, never through the shell: `{"<file>": ["<text>", …]}`, one entry per file, `[]` for an image with no text named. `<file>` is the copied file's name in the run folder, never an absolute path, the same in `supplied.json` and in point 3.
+3. Run `cd '<folder>' && <python> -I -B '<skill>/scripts/capture_page.py' images --files '<file>,<file>' --texts supplied.json`, after the capture command when screens are captured too. It prints each image's `name` (use it from then on) and `texts`. An `error`: say "The images couldn't be read (<path>: <error>). Nothing was uploaded." (`too many screens`: the Over 10 line instead), delete the run folder and stop.
 4. Then S6 point 2, with these `texts` among the `files`, and S7, where each image's line is the supplied image's.
 
 **S10. Read back, report, retry.**
 - Call `get_screenshots(organization, project, screenshot_ids)` once, with the `screenshot.id` of every result that has one, and `get_screenshots` with `name_contains` set to the name of each image marked for a read-back by name. Never upload one of those again before that check.
 - Report with the Report text of [Wording](#wording). A screenshot's mapped count is the read-back's `mapped_strings`, never a count from the results or the upload answers.
-- Retryable: an image whose upload failed with `retryable: true` or whose ticket expired, and a screenshot with strings `failed`. When there is one, ask the Retry question; on a yes, back to S7 with those images. Report what can't be retried (not in Transifex, ambiguous, permission, an upload that stopped after it was sent) with its `next_step`.
+- Retryable: an image whose upload failed with `retryable: true` or whose ticket expired. When there is one, ask the Retry question; on a yes, back to S7 with those images. Report what can't be retried (strings `failed` on a screenshot, not in Transifex, ambiguous, permission, an upload that stopped after it was sent) with its `next_step`, in plain words.
 - At the end, delete the run folder (`rm -rf '<folder>'`), unless the developer asked to keep the images; then say where they are. End with the Next step line.
 
 ## Screens and the dev server
@@ -135,6 +135,7 @@ A route with a parameter (`:id`, `[id]`, `[...slug]`, `<int:pk>`, `{id}`) needs 
   - "Need a URL from you: <route> (<reason>)", per route.
   - Over 10 screens: "Only 10 screens fit in one run; <names> can go in a later run."
   - "Email addresses and email, password and card fields are blacked out. Other details, such as names and phone numbers, stay visible, so use test data."
+  - "The text these screens show is sent to Transifex to find their strings, before I ask about the upload."
   - With a screen that needs login: "A browser window opens first: sign in there, then close it. I never see your password or session."
   - Then S5's question.
 - **Not reachable:** "The dev server at <url> isn't reachable (<reason>), so nothing was captured. Start it with `<command>`, then ask again.", `<command>` from S5, the reason in plain words: `connection-refused` "nothing is answering on that port", `timeout` "it didn't answer in time", `name-not-resolved` "the host name isn't known", `no-network` "there is no network", anything else "the browser couldn't open it".
@@ -144,10 +145,11 @@ A route with a parameter (`:id`, `[id]`, `[...slug]`, `<int:pk>`, `{id}`) needs 
 - **Other language:** "<screen> isn't shown in <source language>, the source language. Give me a URL that shows <source language> to capture it again, or I'll upload it with nothing mapped."
 - **Preview:**
   - "Screenshots for <org>/<project>:"
-  - One numbered line per image: `<n>. <name>: <to_map> strings, <marked> marked`, adding `, <m> masked` when the screen's `masks` is above 0 and ` (already in Transifex; this adds another)` when `exists` is true. A supplied image: `<n>. <name> (your image): <to_map> strings`. "string" when the count is 1.
+  - One numbered line per image: `<n>. <name>: <to_map> strings, <marked> marked`, adding `, <m> masked` when the screen's `masks` is above 0 and ` (already in Transifex; this adds another)` when `exists` is true. A supplied image: `<n>. <name> (your image, not masked): <to_map> strings`. "string" when the count is 1.
   - Below a screen with no string: "no source string found on it", or, when its strings couldn't be matched (the match tool failed or isn't on the connection), "strings couldn't be matched this time, so it uploads with none".
   - "Skipped: <name> (<reason>)", for each skipped screen and rejected image, in one line.
+  - "Each screenshot is sent by one command after your yes."
   - Then S7's question.
-- **Report:** one line per screenshot, in the preview's order: "<name>: <n> strings mapped." ("string" when `<n>` is 1), or "<name> failed: <reason>." for an image with no screenshot in Transifex, the error's `message` in plain words, without codes or ids. Then, when S10 asks it, the Retry question.
+- **Report:** one line per screenshot, in the preview's order: "<name>: <n> strings mapped." ("string" when `<n>` is 1), adding " <k> not mapped: map them to the screenshot in Transifex." when the preview's `to_map` is above `<n>` (`<k>` the difference), or "<name> failed: <reason>." for an image with no screenshot in Transifex, the error's `message` in plain words, without codes or ids. Then, when S10 asks it, the Retry question.
 - **Retry:** "Retry what failed? Each one is uploaded again as a new screenshot. I'll show a new preview first. yes / no"
 - **Next step:** "Say when you want to capture more screens, or open <project> in Transifex to see them."

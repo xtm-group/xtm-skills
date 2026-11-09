@@ -51,6 +51,7 @@ PAGE = Path(__file__).resolve().parents[2] / "fixtures" / "capture" / "page.html
         ("ana\u00ad@example.com", "ana@example.com"),
         ("ana\u200b@example.com", "ana@example.com"),
         ("\uff41\uff4e\uff41\uff20example.com", "ana@example.com"),
+        ("Write to ana.lopez@example.\ncom for help", "ana.lopez@example.com"),
     ],
     ids=[
         "plain",
@@ -59,6 +60,7 @@ PAGE = Path(__file__).resolve().parents[2] / "fixtures" / "capture" / "page.html
         "soft-hyphen",
         "zero-width",
         "full-width",
+        "broken-at-a-dot",
     ],
 )
 def test_an_email_is_found_also_when_format_characters_or_wide_forms_hide_it(
@@ -120,6 +122,43 @@ def test_import_loads_no_network_module_and_starts_no_process() -> None:
 
 
 # the page reader
+
+
+def test_the_page_reader_finds_fields_by_the_scripts_own_patterns() -> None:
+    assert f"/{capture_page._SECRET_KIND.pattern}/i" in capture_page.READ
+    assert f"/{capture_page._CARD_NAME.pattern}/i" in capture_page.READ
+
+
+class _Read:
+    """A page of one frame whose reader gives `blocks`."""
+
+    def __init__(self, blocks: List[List[Any]]) -> None:
+        self.frames = [self]
+        self.blocks = blocks
+
+    def evaluate(self, expression: str) -> Dict[str, Any]:
+        return {"lang": "en", "blocks": self.blocks}
+
+
+def test_the_pieces_of_a_block_are_items_only_when_the_block_is_one() -> None:
+    page = _Read(
+        [
+            ["Home Help", "body > *:nth-child(1)", "shown", None, False],
+            ["Help", "body > *:nth-child(1)", "part", None, False],
+            [
+                "Mail ana@example.com Help",
+                "body > *:nth-child(2)",
+                "shown",
+                None,
+                False,
+            ],
+            ["ana@example.com", "body > *:nth-child(2)", "part", None, False],
+        ]
+    )
+
+    look = capture_page._look(page)  # type: ignore[arg-type]
+
+    assert look.items == ["Home Help", "Help"]
 
 
 def test_an_email_split_over_adjacent_blocks_marks_both_of_them() -> None:
@@ -624,13 +663,16 @@ def test_card_fields_are_masked_whole_even_when_empty(
         _field("expiry", "", autocomplete="billing cc-exp"),
         _field("stripe", "", name="cardnumber"),
         _field("cvv", "123"),
+        _field("card", "4111 1111 1111 1111", name="card_no"),
+        _field("code", "", name="securityCode", placeholder="CVC"),
         _field("city", "Athens", name="city"),
     )
 
     _, result = capture([page], [_screen("pay", "/")])
 
-    assert result["screens"] == [_row("pay", masks=4, texts=1, masked={"field": 4})]
-    assert _shots(tmp_path) == [["number", "expiry", "stripe", "cvv"]]
+    assert result["screens"] == [_row("pay", masks=6, texts=1, masked={"field": 6})]
+    assert _shots(tmp_path) == [["number", "expiry", "stripe", "cvv", "card", "code"]]
+    assert "CVC" not in (_texts(1) or [])
 
 
 def test_a_closed_shadow_root_holding_a_card_field_is_found() -> None:
@@ -816,6 +858,25 @@ def test_a_sign_in_window_that_cannot_open_gives_needs_login_only(
     assert result["screens"] == [_row("home", texts=1), _row("account", "needs-login")]
 
 
+@pytest.mark.parametrize(
+    ("origin", "signed_in"), [(BASE, True), ("http://ads.example", False)]
+)
+def test_local_storage_of_the_base_origin_is_a_sign_in(
+    capture: Capture, monkeypatch: pytest.MonkeyPatch, origin: str, signed_in: bool
+) -> None:
+    stored = [{"origin": origin, "localStorage": [{"name": "token", "value": "x"}]}]
+    monkeypatch.setattr(
+        sync_api._Context,
+        "storage_state",
+        lambda self: {"cookies": [], "origins": stored},
+    )
+    pages = [_page("/account", "Account")]
+
+    _, result = capture(pages, [_screen("account", "/account", login=True)])
+
+    assert result["signed_in"] is signed_in
+
+
 def test_a_cookie_for_another_host_is_no_sign_in(
     capture: Capture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -901,7 +962,7 @@ def test_a_screen_url_not_plainly_on_the_base_is_refused_and_the_others_captured
 
 def test_screen_names_are_made_safe_and_unique(capture: Capture) -> None:
     raw = ["my page", "my-page", "My-Page", "~root", "$HOME", "\u00fcn\u00ef"]
-    raw += ["\u00e4n\u00f6", "\U0001f389", "a" * 300, "a" * 300]
+    raw += ["\u30db\u30fc\u30e0", "\U0001f389", "a" * 300, "a" * 300]
 
     _, result = capture([_page("/", "Home")], [_screen(n, "/") for n in raw])
 
@@ -911,12 +972,22 @@ def test_screen_names_are_made_safe_and_unique(capture: Capture) -> None:
         "My-Page-3",
         "root",
         "HOME",
-        "uni",
-        "ano",
+        "\u00fcn\u00ef",
+        "\u30db\u30fc\u30e0",
         "screen",
         "a" * 251,
         "a" * 249 + "-2",
     ]
+
+
+def test_a_default_port_is_the_origin_a_browser_requests() -> None:
+    # Chromium drops it from the URLs it requests
+    assert capture_page._same(
+        "https://localhost/", capture_page._origin("https://localhost:443")
+    )
+    assert capture_page._same(
+        "http://localhost/", capture_page._origin("http://localhost:80")
+    )
 
 
 def test_text_that_is_not_seen_is_masked_but_sent_nowhere(capture: Capture) -> None:
@@ -1187,6 +1258,8 @@ def test_an_only_run_replaces_or_removes_its_files_and_keeps_the_others(
     capture([_page("/", "Other"), _page("/cart", "Basket")], screens, "--only", "cart")
 
     assert (_texts(1), _texts(2)) == (["Home"], ["Basket"])
+    # an earlier match answer is never read for the new capture
+    Path("match-2.json").write_text("{}", encoding="utf-8")
 
     capture(
         [_page("/", "Other"), _page("/cart", status=500)], screens, "--only", "cart"
@@ -1346,6 +1419,74 @@ def test_an_interrupt_prints_the_screens_done_and_removes_the_one_in_progress(
     assert [(s["name"], s["image"]) for s in kept] == [("home", "screen-1.png")]
     calls = [json.loads(line)["call"] for line in (records / "cli.jsonl").open()]
     assert calls[-1] == "close"  # the browser
+
+
+# Runs the capture on the fake as on Windows, where the `/slow` page blocks.
+WINDOWS_DRIVER = """
+import sys, time
+sys.path[:0] = [sys.argv[1], sys.argv[2]]
+from playwright import sync_api
+import capture_page, script_result
+wait = sync_api._Page.wait_for_timeout
+def slow(self, timeout):
+    if self._page.get("path") == "/slow":
+        time.sleep(60)
+    wait(self, timeout)
+sync_api._Page.wait_for_timeout = slow
+capture_page.SCREEN_LIMIT_S = 1
+sys.platform = "win32"
+sys.argv = ["capture_page.py", "capture", "--job", "capture-job.json"]
+script_result.run(capture_page.main)
+"""
+
+
+def test_on_windows_a_screen_over_the_time_limit_ends_the_run_from_a_timer(
+    tmp_path: Path,
+) -> None:
+    site, records, run = tmp_path / "site", tmp_path / "records", tmp_path / "run"
+    place_playwright.place(site)
+    records.mkdir()
+    run.mkdir()
+    pages = [_page("/", "Home"), _page("/slow", "Slow"), _page("/after", "After")]
+    browser = {"base_url": BASE, "reachable": True, "pages": pages}
+    (records / "state.json").write_text(json.dumps({"browser": browser}), "utf-8")
+    screens = [
+        _screen("home", "/"),
+        _screen("slow", "/slow"),
+        _screen("after", "/after"),
+    ]
+    job = {"base_url": BASE, "source_language": "en", "screens": screens}
+    (run / JOB).write_text(json.dumps(job), encoding="utf-8")
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(tmp_path),
+        "TXEVAL_RECORDS": str(records),
+        # the cache folder on Windows, and what Python itself needs there
+        "LOCALAPPDATA": str(tmp_path / "cache"),
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+    }
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", WINDOWS_DRIVER, str(site), str(SCRIPTS)],
+        cwd=run,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert [
+        (s["name"], s["status"], s["reason"])
+        for s in json.loads(done.stdout)["screens"]
+    ] == [
+        ("home", "ok", None),
+        ("slow", "unreachable", "too-slow"),
+        ("after", "unreachable", "not-captured"),
+    ]
+    kept = json.loads((run / RESULT).read_text(encoding="utf-8"))["screens"]
+    assert [s["image"] for s in kept] == ["screen-1.png", None, None]
+    assert not (run / "screen-2.png").exists()
 
 
 # the local browser
@@ -1539,7 +1680,6 @@ def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
         ["", "field"],
         ["4111 1111 1111 1111", "hidden"],
         ["", "field"],
-        ["CVC", "shown"],
         ["Shadow: shadow@example.com", "shown"],
         ["cell.split", "shown"],
         ["@example.com", "shown"],
@@ -1563,7 +1703,6 @@ def test_every_match_in_chromium_is_masked_by_a_locator_that_finds_it(
         "Click here to continue",
         "Phone: 212\u2013555\u20130155",
         "Your name",
-        "CVC",
         "Banner",
     ]
 
@@ -1668,6 +1807,26 @@ def test_images_again_number_their_texts_files_on(run: Path) -> None:
     code, result = _images(run, "c.png", {"c.png": ["Bye"]})
 
     assert result["screens"][0]["texts"]["name"] == "texts-s2.json"
+
+
+def test_images_refuse_more_images_than_one_upload_takes(run: Path) -> None:
+    names = [f"i{n}.png" for n in range(11)]
+    for name in names:
+        (run / name).write_bytes(name.encode())
+    _images(run, ",".join(names[:6]), {name: [] for name in names[:6]})
+
+    code, result = _images(run, ",".join(names[6:]), {name: [] for name in names[6:]})
+
+    assert (code, result) == (1, {"error": "too many screens", "most": 10})
+    assert len(json.loads((run / RESULT).read_text(encoding="utf-8"))["screens"]) == 6
+
+
+def test_images_remove_an_earlier_answer_for_their_texts_file(run: Path) -> None:
+    (run / "match-s1.json").write_text("{}", encoding="utf-8")
+
+    _images(run, "a.png", {"a.png": ["Hi"]})
+
+    assert not (run / "match-s1.json").exists()
 
 
 def test_images_refuse_an_image_already_in_the_result(run: Path) -> None:
@@ -1995,7 +2154,10 @@ def captured(capture: Capture) -> Path:
     ("answer", "field"),
     [
         ("x", "match-1.json.match"),
-        ({**_answer(), "text": "x"}, "match-1.json.match"),
+        (
+            {k: v for k, v in _answer().items() if k != "over_limit"},
+            "match-1.json.match",
+        ),
         ({**_answer(), "matched": "x"}, "match-1.json.match.matched"),
         (_answer(("web", "", "")), "match-1.json.match.matched[0].key"),
         (_answer(ambiguous=["a"]), "match-1.json.match.ambiguous[0]"),
@@ -2017,6 +2179,17 @@ def test_outputs_names_the_field_of_an_answer_of_another_shape(
 
     assert (code, result) == (1, {"error": "bad input", "field": field})
     assert not (captured / "upload.json").exists()
+
+
+def test_outputs_ignores_a_field_the_answer_adds(captured: Path) -> None:
+    skipped = {"icu": 0, "placeholder_only": 0, "new": 1}
+    answer = _answer(("web", "home", ""), new="x", skipped=skipped)
+    _saved_answer(captured, 1, {"status": "done", "match": answer})
+
+    code, result = _outputs(captured)
+
+    assert (code, result["screens"][0]["match"]) == (0, "ok")
+    assert result["unmatchable"] == {"icu": 0, "placeholder_only": 0}
 
 
 @pytest.mark.parametrize(
@@ -2124,7 +2297,7 @@ def test_each_seen_text_in_chromium_has_its_box_in_the_image(
     assert [box[1] for box in boxes] == sorted(box[1] for box in boxes)
 
 
-# Pages that tried to show an email or a password past the masks (grumpy, 5 Nov).
+# Pages that try to show an email or a password past the masks.
 # Each one is masked, or the screen is discarded as unmaskable.
 ATTACKS = {
     "overflow": '<div style="width:120px;white-space:nowrap">averyveryverylongname@example.com</div>',
@@ -2191,16 +2364,26 @@ print(json.dumps(out))
 """
 
 
-@pytest.fixture(scope="module")
-def attacks(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
+# Pages whose text the image shows, though an overlay or the page's colours
+# could hide it.
+SHOWN = {
+    "dark-scheme": "<style>:root{color-scheme:dark}</style><p>Dark page</p>",
+    "decoration-below": '<div style="position:relative"><div style="position:absolute;'
+    'inset:0;background:#eee;pointer-events:none;z-index:0"></div>'
+    '<p style="position:relative;z-index:1">Over the decoration</p></div>',
+}
+
+
+def _read_pages(folder: Path, pages: Dict[str, str]) -> Dict[str, Any]:
+    """What the page reader finds in Chromium in each of `pages`, by name."""
     local = capture_page.browser()
     if not local["installed"]:
         pytest.skip("no local browser")
-    pages = tmp_path_factory.mktemp("attacks") / "pages.json"
-    pages.write_text(json.dumps(ATTACKS), encoding="utf-8")
+    file = folder / "pages.json"
+    file.write_text(json.dumps(pages), encoding="utf-8")
     env = {**os.environ, "PLAYWRIGHT_BROWSERS_PATH": local["env"] + "/ms-playwright"}
     done = subprocess.run(
-        [local["python"], "-I", "-B", "-c", ATTACK_PROBE, str(SCRIPTS), str(pages)],
+        [local["python"], "-I", "-B", "-c", ATTACK_PROBE, str(SCRIPTS), str(file)],
         env=env,
         capture_output=True,
         text=True,
@@ -2209,6 +2392,26 @@ def attacks(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
     assert done.returncode == 0, done.stderr
     result: Dict[str, Any] = json.loads(done.stdout)
     return result
+
+
+@pytest.fixture(scope="module")
+def attacks(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
+    return _read_pages(tmp_path_factory.mktemp("attacks"), ATTACKS)
+
+
+@pytest.fixture(scope="module")
+def shown(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
+    return _read_pages(tmp_path_factory.mktemp("shown"), SHOWN)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("dark-scheme", "Dark page"), ("decoration-below", "Over the decoration")],
+)
+def test_text_the_image_shows_is_an_item(
+    shown: Dict[str, Any], name: str, text: str
+) -> None:
+    assert shown[name]["items"] == [text]
 
 
 @pytest.mark.parametrize("name", sorted(ATTACKS))
@@ -2220,4 +2423,6 @@ def test_an_email_or_password_no_mask_box_covers_is_masked_or_the_screen_discard
 
     assert leaked == []
     assert seen["unmaskable"] or seen["masked"]
+    if name == "body-inline":
+        assert seen["unmaskable"]
     assert seen["stable"]

@@ -847,7 +847,7 @@ def test_the_size_limit_error_gives_the_limit_and_the_size(start: Any) -> None:
 def test_match_issues_tickets_on_a_project_without_screenshots(
     start: Any,
 ) -> None:
-    # The hub's match_strings never reads the plan: only the upload preview does.
+    # The server's match_strings never reads the plan: only the upload preview does.
     is_error, reply = _match(start({f"{FIRST}.screenshots_enabled": False}))
     assert not is_error
     assert reply["status"] == "tickets_issued"
@@ -1007,7 +1007,7 @@ def test_a_jwt_caller_gets_no_ticket(start: Any, call: Any) -> None:
     assert stub.state.read_bytes() == before
 
 
-# The matching rules the hub uses (match_texts)
+# The server's matching rules
 
 
 def _matched(sources: List[str], texts: List[str]) -> List[str]:
@@ -1028,7 +1028,7 @@ def _matched(sources: List[str], texts: List[str]) -> List[str]:
         ("{amount} €", "12 €"),
     ],
 )
-def test_the_stub_matches_as_the_hub_does(source: str, text: str) -> None:
+def test_the_stub_matches_as_the_server_does(source: str, text: str) -> None:
     assert _matched([source], [text]) == ["k0"]
 
 

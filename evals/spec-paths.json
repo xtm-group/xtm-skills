@@ -247,11 +247,17 @@
     "tools/evals/stubstate.py",
     "tools/evals/writes.py",
     "tools/evals/graders/**",
+    "tools/evals/session.py",
+    "tools/evals/fixtures.py",
+    "tools/evals/paths.py",
+    "tools/evals/matrix.py",
+    "tools/evals/installs.py",
     "evals/harness.json",
     "plugin/skills/localization-context/**",
     "plugin/skills/connect/**",
     "plugin/scripts/**",
     "evals/fixtures/screenshots-app/**",
+    "evals/fixtures/shop-linked/**",
     "evals/stub-states/screenshots*.json",
     "evals/cases/017/**"
   ]

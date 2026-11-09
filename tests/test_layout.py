@@ -398,7 +398,7 @@ def test_network_import_needs_an_allowlist_entry(
     _write(root / "scripts" / "fetch_strings.py", code)
     path = "plugin/scripts/fetch_strings.py"
     assert _hits(_findings(root), "network-import") == [path]
-    assert "fetch_strings.py" not in layout.NETWORK_ALLOWED
+    assert layout.NETWORK_ALLOWED == frozenset()
     monkeypatch.setattr(layout, "NETWORK_ALLOWED", frozenset({"fetch_strings.py"}))
     assert _hits(_findings(root), "network-import") == []
 
@@ -406,6 +406,10 @@ def test_network_import_needs_an_allowlist_entry(
 def test_other_imports_and_broken_files_are_not_network_imports(tmp_path: Path) -> None:
     root = _good_plugin(tmp_path)
     _write(root / "scripts" / "fine.py", "import json\nfrom . import socket_like\n")
+    _write(
+        root / "scripts" / "parse.py",
+        "import urllib.parse\nfrom urllib.parse import urljoin\n",
+    )
     _write(root / "scripts" / "broken.py", "def (:\n")
     assert _hits(_findings(root), "network-import") == []
 

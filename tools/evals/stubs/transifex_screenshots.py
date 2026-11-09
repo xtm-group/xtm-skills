@@ -26,12 +26,13 @@ in Transifex.
 
 A project with `screenshots_enabled: false` answers `upload_screenshot` and
 `get_screenshots` with the error of an organization plan that has no
-screenshots; `match_strings`, as the hub's, never reads the plan. A name is
+screenshots; `match_strings`, as the server's, never reads the plan. A name is
 compared and sent trimmed, a SHA-256 is read in either case, and a reference's
 optional `box` is counted in the preview's `marked`. A caller whose
 `connection.auth` is `jwt` is refused by `upload_screenshot` and
 `match_strings` before anything else is checked: their commands send
-`$TX_TOKEN` as Bearer. Both write their commands with `build_command`.
+`$TX_TOKEN` as Bearer. Both write their transfers, tickets and commands with
+the transfer tools' helpers, and `upload_screenshot` its answer too.
 
 `install` also gives the transfer route its `screenshot` kind. The route has
 checked the ticket, size and SHA-256 when it calls `_apply_screenshot`, which
@@ -63,30 +64,28 @@ import html
 import json
 import os
 import re
-import secrets
 import sys
 import unicodedata
 from collections import Counter
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from evals.stubs import errors, gate, plugin_errors, transfer_http
+from evals.stubs import errors, plugin_errors, transfer_http
 from evals.stubs.registry import Context, Registry
 from evals.stubs.transifex_transfers import (
     ABSOLUTE,
-    ISSUED_NEXT_STEP,
-    JWT_REFUSED,
     SHA256,
     SHELLS,
-    TICKET_LIFETIME,
     _check_fields,
     _check_path,
     _confirmed_entry,
     _find_project,
     _invalid,
+    _new_ticket,
+    _record,
+    _refuse_jwt,
+    _respond,
     _schema,
-    build_command,
 )
 
 _SCRIPTS = Path(__file__).resolve().parents[3] / "plugin" / "scripts"
@@ -339,7 +338,7 @@ def _check_args(args: Dict[str, Any]) -> List[Any]:
     paths: Set[str] = set()
     for index, image in enumerate(images):
         _check_image(shell, index, image)
-    # Compared and sent as the hub does: the name trimmed, the SHA-256 lowercase.
+    # Compared and sent as the server does: the name trimmed, the SHA-256 lowercase.
     images = [
         {**image, "name": image["name"].strip(), "sha256": image["sha256"].lower()}
         for image in images
@@ -422,80 +421,27 @@ def _ambiguous(ref: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _open_transfer(
-    ctx: Context,
-    kind: str,
-    args: Dict[str, Any],
-    declared: Dict[str, Any],
-    extra: Dict[str, Any],
-    now: datetime,
-) -> Tuple[str, str, str]:
-    """Write a transfer and a ticket for `declared` (name, bytes and sha256 among
-    its fields) with the ticket's `extra`, and log the ticket URL as a capability
-    that is an upload for a screenshot only. Returns the transfer id, the URL and
-    the expiry."""
-    state = ctx.state
-    ticket_id = secrets.token_urlsafe(32)
-    transfer_id = f"tr_{secrets.token_urlsafe(12)}"
-    expires_at = transfer_http.stamp(now + TICKET_LIFETIME)
-    state.setdefault("transfers", []).append(
-        {
-            "transfer_id": transfer_id,
-            "kind": kind,
-            "caller": state.get("user", {}).get("username", ""),
-            "plugin_version": None,
-            "organization": args["organization"],
-            "project": args["project"],
-            **declared,
-            "status": "awaiting_bytes",
-            "api_id": None,
-            "result": None,
-            "error": None,
-            "created_at": transfer_http.stamp(now),
-            "expires_at": expires_at,
-        }
-    )
-    state.setdefault("tickets", []).append(
-        {
-            "ticket_id": ticket_id,
-            "kind": kind,
-            "transfer_id": transfer_id,
-            "used": False,
-            "expired": False,
-            **{f: declared[f] for f in ("name", "bytes", "sha256")},
-            **extra,
-        }
-    )
-    url = ctx.capability(
-        f"{ctx.base_url}/transfers/{kind}/{ticket_id}", upload=kind == "screenshot"
-    )
-    return transfer_id, url, expires_at
-
-
 def _issue(
     ctx: Context,
     args: Dict[str, Any],
     accepted: List[Tuple[Dict[str, Any], Dict[str, List[Dict[str, Any]]]]],
 ) -> List[Dict[str, Any]]:
     """Write a transfer and a ticket per image; the entries the call returns."""
-    now = datetime.now(timezone.utc)
-    header = ctx.state["connection"].get("auth") == "api_token"
     shell = args.get("shell", "posix")
     issued = []
     for image, refs in accepted:
-        declared = {f: image[f] for f in ("name", "path", "bytes", "sha256")}
-        extra = {"format": _format(image["path"]), **refs}
-        transfer_id, url, expires_at = _open_transfer(
-            ctx, "screenshot", args, declared, extra, now
+        fields = {f: image[f] for f in ("name", "path", "bytes", "sha256")}
+        transfer = _record(ctx.state, "screenshot", args, fields, "awaiting_bytes")
+        declared = {f: image[f] for f in ("name", "bytes", "sha256")}
+        ticket = _new_ticket(
+            ctx, transfer, shell, **declared, format=_format(image["path"]), **refs
         )
         issued.append(
             {
-                "transfer_id": transfer_id,
+                "transfer_id": transfer["transfer_id"],
                 "name": image["name"],
                 "path": image["path"],
-                "ticket_url": url,
-                "command": build_command("upload", url, image["path"], shell, header),
-                "expires_at": expires_at,
+                **ticket,
             }
         )
     return issued
@@ -702,12 +648,6 @@ def _apply_texts(
     return {"match": _match_texts(items, strings)}
 
 
-def _refuse_jwt(state: Dict[str, Any], operation: str) -> None:
-    """A JWT caller gets no ticket: the command sends `$TX_TOKEN` as Bearer."""
-    if state["connection"].get("auth") == "jwt":
-        raise plugin_errors.tool_error("authentication", operation, **JWT_REFUSED)
-
-
 def upload_screenshot(ctx: Context, args: Dict[str, Any]) -> Any:
     state = ctx.state
     errors.check_connection(state)
@@ -746,16 +686,6 @@ def upload_screenshot(ctx: Context, args: Dict[str, Any]) -> Any:
                 refs["to_map" if ref["key"] in keys else "not_found"].append(ref)
         accepted.append((image, refs))
 
-    if entry is not None:
-        issued = _issue(ctx, args, accepted)
-        if issued:
-            gate.record_created(state, entry["id"], [i["transfer_id"] for i in issued])
-        return {
-            "status": "tickets_issued",
-            "images": issued,
-            "rejected": rejected,
-            "next_step": ISSUED_NEXT_STEP if issued else NOTHING_NEXT_STEP,
-        }
     summary = {
         "organization": args["organization"],
         "project": args["project"],
@@ -773,23 +703,17 @@ def upload_screenshot(ctx: Context, args: Dict[str, Any]) -> Any:
             for image, refs in accepted
         ],
     }
-    if not accepted:
-        return {
-            "status": "nothing_to_upload",
-            "summary": summary,
-            "rejected": rejected,
-            "next_step": NOTHING_NEXT_STEP,
-        }
-    user = state.get("user", {}).get("username", "")
-    confirmation_id, expires_at = gate.mint(state, OPERATION, canonical, user, ctx.turn)
-    return {
-        "status": "confirmation_required",
-        "summary": summary,
-        "rejected": rejected,
-        "confirmation_id": confirmation_id,
-        "expires_at": expires_at,
-        "next_step": PREVIEW_NEXT_STEP,
-    }
+    return _respond(
+        ctx,
+        OPERATION,
+        canonical,
+        entry,
+        rejected,
+        issue=lambda: _issue(ctx, args, accepted),
+        summary=lambda: summary,
+        key="images",
+        steps=(PREVIEW_NEXT_STEP, NOTHING_NEXT_STEP),
+    )
 
 
 def get_screenshots(ctx: Context, args: Dict[str, Any]) -> Any:
@@ -949,23 +873,14 @@ def match_strings(ctx: Context, args: Dict[str, Any]) -> Any:
                 message=f"The resource {slug} was not found in the project.",
                 next_step="Check the resource slug with the user.",
             )
-    now = datetime.now(timezone.utc)
-    header = state["connection"].get("auth") == "api_token"
     shell = args.get("shell", "posix")
     issued = []
     for file in sorted(files, key=lambda f: f["name"]):
         declared = {f: file[f] for f in ("name", "bytes", "sha256")}
-        transfer_id, url, expires_at = _open_transfer(
-            ctx, "texts", args, declared, {"resources": resources}, now
-        )
+        transfer = _record(state, "texts", args, declared, "awaiting_bytes")
+        ticket = _new_ticket(ctx, transfer, shell, **declared, resources=resources)
         issued.append(
-            {
-                "transfer_id": transfer_id,
-                "name": file["name"],
-                "ticket_url": url,
-                "command": build_command("texts", url, file["name"], shell, header),
-                "expires_at": expires_at,
-            }
+            {"transfer_id": transfer["transfer_id"], "name": file["name"], **ticket}
         )
     return {"status": "tickets_issued", "files": issued, "next_step": MATCH_NEXT_STEP}
 

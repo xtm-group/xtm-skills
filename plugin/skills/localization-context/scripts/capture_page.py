@@ -38,8 +38,8 @@ erased, inked in the background's colour, covered or `aria-hidden`; see `READ`)
 and hold no match, with the pieces of a block that holds a link or a control,
 as a JSON list, and `boxes-<n>.json`: where
 each of those texts is in the image, `[x, y, width, height]` or null, kept for
-`outputs` and never sent. A screen's image, texts and boxes files from an
-earlier run are removed before it is captured again.
+`outputs` and never sent. A screen's image, texts, boxes and match answer
+files from an earlier run are removed before it is captured again.
 
 `capture_page.py images --files <p,...> --texts <file>` reads `{"<path>":
 ["<text>", ...]}` from the texts file (in the current folder, written by the
@@ -52,7 +52,8 @@ Transifex holds. Names are the file names, made safe and unique as the
 capture's (also against the screens already there). It prints each image's
 name and texts file. A file outside the folder, a secret file (`.env` and the
 like) or a link to one, a missing, empty or repeated file (also one already in
-the result), or a texts file of another shape is an error. Run it after the
+the result), a texts file of another shape, or more images than one upload
+takes with those of the result (`MAX_SCREENS`) is an error. Run it after the
 capture: a capture without `--only` starts the result over. It needs no
 Playwright, and the image format and size are not its checks.
 
@@ -74,6 +75,7 @@ Importing the script opens no connection and starts no process.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import importlib
 import json
@@ -86,6 +88,7 @@ import unicodedata
 from pathlib import Path
 from typing import (
     Any,
+    Callable,
     Dict,
     Iterator,
     List,
@@ -119,10 +122,9 @@ MAX_PAGE_ITEMS = 2000
 ITEM_CUT = 500
 # One upload call takes at most 10 images.
 MAX_SCREENS = 10
-# The hub's largest box side, in pixels.
+# The server's largest box side, in pixels.
 BOX_LIMIT = 10_000
-# The hub takes names of up to 255 characters; a copy named `<name>.png` must
-# still fit a file name.
+# Names stay under the server's 255 characters.
 NAME_CAP = 251
 # Hosts whose certificate errors a job may ignore: a dev server's own.
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -154,10 +156,11 @@ NAVIGATION_ERRORS = (
 # `field` (an email, password or card field, masked whole) or `part` (a shown
 # piece of the block before it: its own text runs and its inline children, given
 # when one of them is a link or a control, so each reads on its own). Seen: a text
-# node with ink (not transparent, not the background's colour), not erased
-# (clip-path, a mask, filter opacity(0)), with a rect inside the viewport and every
-# box that clips it, and not under another element there, a pointer-events:none
-# overlay too. `box` is `[x, y, width, height]` in viewport pixels, the block's
+# node with ink (not transparent, not the background's colour, which is unknown
+# with no opaque background), not erased (clip-path, a mask, filter opacity(0)),
+# with a rect inside the viewport and every box that clips it, and not under
+# another element there, a pointer-events:none overlay too unless its z-index is
+# lower. `box` is `[x, y, width, height]` in viewport pixels, the block's
 # own text clipped to the viewport and its clipping boxes (the element's box when
 # the text is not its own nodes), or null; `loose` is true
 # when its text may be drawn outside its element's box (a text shadow, a
@@ -214,9 +217,10 @@ READ = r"""() => {
   };
   // text drawn in `e`'s colour is seen: not transparent, not the background's colour
   const grounds = new Map();
-  // the colour behind `e`'s content, or null under an image
+  // the colour behind `e`'s content, or null under an image or with no opaque
+  // background (the page's own colour scheme sets the canvas: ink counts as seen)
   const ground = (e) => {
-    if (!e) return 'rgb(255, 255, 255)';
+    if (!e) return null;
     if (grounds.has(e)) return grounds.get(e);
     const t = getComputedStyle(e);
     const value = t.backgroundImage !== 'none' ? null : alpha(t.backgroundColor) === 1 ? t.backgroundColor : ground(up(e));
@@ -234,14 +238,32 @@ READ = r"""() => {
     return s.pointerEvents === 'none' && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
       (/^(img|canvas|video|svg|picture|iframe|object)$/.test(e.localName) || alpha(s.backgroundColor) === 1);
   }));
+  // the z-index `e` paints with below `top`: that of its outermost positioned
+  // element with one, else 0
+  const zOf = (e, top) => {
+    let z = 0;
+    for (; e && e !== top; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.position !== 'static' && s.zIndex !== 'auto') z = parseInt(s.zIndex, 10) || 0;
+    }
+    return z;
+  };
+  // the overlay `o` is painted under `own`: a lower z-index below their common box
+  const under = (o, own) => {
+    let top = o.parentElement;
+    while (top && !top.contains(own)) top = top.parentElement;
+    return zOf(o, top) < zOf(own, top);
+  };
   // what is drawn at the middle of `q` is `el` or holds it
   const onTop = (q, el) => {
     const x = Math.min(Math.max((q[0] + q[2]) / 2, 0), W - 1), y = Math.min(Math.max((q[1] + q[3]) / 2, 0), H - 1);
     const top = document.elementFromPoint(x, y), own = outer(el);
     if (top && !own.contains(top) && !top.contains(own)) return false;
+    // elementFromPoint skips a pointer-events:none element, so those are checked here
     return !overlays().some((o) => {
       const r = o.getBoundingClientRect();
-      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && !o.contains(own) && !own.contains(o);
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && !o.contains(own) && !own.contains(o) &&
+        !under(o, own);
     });
   };
   const textRects = (n) => {
@@ -337,12 +359,13 @@ READ = r"""() => {
     else if (tag === 'input' && ['submit', 'button', 'reset'].includes(el.type)) add(el.value, el);
     else if (tag === 'input' || tag === 'textarea') {
       // also a password field shown as text, by its autocomplete, and a card
-      // field, by its autocomplete, name or id (as _SECRET_KIND and _CARD_NAME)
-      if (['email', 'password'].includes(el.type) || /password|email|(^|\s)cc-/i.test(el.autocomplete || '') ||
-          /card.?num|cc.?num|cvc|cvv|csc/i.test(`${el.name || ''} ${el.id}`))
-        out.push(['', path(el), 'field', null, false]);
+      // field, by its autocomplete, name or id (as _SECRET_KIND and _CARD_NAME);
+      // its placeholder is then under the mask, so no item
+      const masked = ['email', 'password'].includes(el.type) || /password|email|(^|\s)cc-/i.test(el.autocomplete || '') ||
+          /card.?(num|no(?![a-z]))|cc.?(num|no(?![a-z]))|cvc|cvv|csc|security.?code/i.test(`${el.name || ''} ${el.id}`);
+      if (masked) out.push(['', path(el), 'field', null, false]);
       if (el.type !== 'password') add(el.value, el, 'hidden');
-      if (!el.value) add(el.placeholder, el);
+      if (!el.value && !masked) add(el.placeholder, el);
     } else return tag === 'iframe';
     return true;
   };
@@ -401,12 +424,18 @@ READ = r"""() => {
 
 # Any script's letters and digits, so an IDN or a look-alike domain is found too.
 _EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[\w-]+\.)+[^\W\d_]{2,}")
-# Spaces next to `@`, as a `<br>` between the parts leaves.
-_AT = re.compile(r"\s*@\s*")
+# A space next to `@` or a dot, as a `<br>` between the parts leaves; read after
+# each space run is one space, so no run is scanned twice.
+_SPACES = re.compile(r"\s+")
+_JOINS = re.compile(r" ?([@.]) ?")
 # A field masked whole, as `READ` finds it: an email or password field by its
 # type or autocomplete, a card field by its autocomplete (`cc-*`), name or id.
-_SECRET_KIND = re.compile(r"password|email|(?:^|\s)cc-", re.IGNORECASE)
-_CARD_NAME = re.compile(r"card.?num|cc.?num|cvc|cvv|csc", re.IGNORECASE)
+# `READ` holds the same two patterns, word for word.
+_SECRET_KIND = re.compile(r"password|email|(^|\s)cc-", re.IGNORECASE)
+_CARD_NAME = re.compile(
+    r"card.?(num|no(?![a-z]))|cc.?(num|no(?![a-z]))|cvc|cvv|csc|security.?code",
+    re.IGNORECASE,
+)
 # Characters that draw nothing: format, combining and enclosing marks, and the
 # Hangul fillers.
 _INVISIBLE = {"Cf", "Mn", "Me"}
@@ -421,14 +450,15 @@ _UNSAFE = re.compile(r"[\\\x00-\x1f\x7f]|^ | $")
 def _fold(text: str) -> str:
     """`text` as the email pattern reads it: NFKC (full-width forms as ASCII),
     the characters that draw nothing dropped (a soft hyphen, a zero-width space,
-    a variation selector, a filler) and no space next to `@`."""
+    a variation selector, a filler), each space run one space, and no space
+    next to `@` or a dot."""
     folded = unicodedata.normalize("NFKC", text)
     drawn = "".join(
         c
         for c in folded
         if unicodedata.category(c) not in _INVISIBLE and c not in _FILLERS
     )
-    return _AT.sub("@", drawn)
+    return _JOINS.sub(r"\1", _SPACES.sub(" ", drawn))
 
 
 def _spans(text: str) -> List[Tuple[int, int, str]]:
@@ -528,7 +558,7 @@ class Look:
 
 
 def _box(value: Any) -> Optional[List[int]]:
-    """`value` if it is a box the hub takes, else None."""
+    """`value` if it is a box the server takes, else None."""
     if not isinstance(value, list) or len(value) != 4:
         return None
     if not all(isinstance(n, int) and not isinstance(n, bool) for n in value):
@@ -642,12 +672,18 @@ class _TooSlow(Exception):
 
 
 @contextlib.contextmanager
-def _time_limit(seconds: float) -> Iterator[None]:
+def _time_limit(seconds: float, expired: Callable[[], Any]) -> Iterator[None]:
     """Raise `_TooSlow` in the block after `seconds`, where the platform has
-    interval timers (not Windows) and this is the main thread; elsewhere, no
-    limit."""
+    interval timers and this is the main thread. On Windows, which has none,
+    call `expired` from a timer thread instead; elsewhere, no limit."""
     if sys.platform == "win32":
-        yield
+        timer = threading.Timer(seconds, expired)
+        timer.daemon = True
+        timer.start()
+        try:
+            yield
+        finally:
+            timer.cancel()
     elif threading.current_thread() is not threading.main_thread():
         yield
     else:
@@ -785,7 +821,8 @@ def _sign_in(
     """The storage state of a visible window at `url`, once the developer closes it.
 
     None after `LOGIN_WAIT_S`, on a browser error (a host with no display
-    cannot open the window), or with no cookie for the host of `base`.
+    cannot open the window), or with neither a cookie for the host of `base` nor
+    local storage for its origin (where an app may keep its token).
     """
     try:
         browser = playwright.chromium.launch(headless=False)
@@ -797,10 +834,15 @@ def _sign_in(
         page.goto(url)
         page.wait_for_event("close", timeout=LOGIN_WAIT_S * 1000)
         host = urlsplit(base).hostname or ""
-        for cookie in context.cookies():
+        state: Dict[str, Any] = context.storage_state()
+        for cookie in state.get("cookies", []):
             domain = str(cookie.get("domain", "")).lstrip(".").lower()
             if host == domain or host.endswith("." + domain):
-                state: Dict[str, Any] = context.storage_state()
+                return state
+        for stored in state.get("origins", []):
+            if stored.get("localStorage") and _same(
+                str(stored.get("origin")), _origin(base)
+            ):
                 return state
         return None
     except api.Error:
@@ -810,9 +852,11 @@ def _sign_in(
 
 
 def _origin(url: str) -> Tuple[str, Optional[str], Optional[int]]:
-    """The scheme, host and port of `url`; ValueError when it has no valid port."""
+    """The scheme, host and port of `url`, a default port as none (a browser
+    drops it from the URLs it requests); ValueError when it has no valid port."""
     parts = urlsplit(url)
-    return parts.scheme, parts.hostname, parts.port
+    default = {"http": 80, "https": 443}.get(parts.scheme)
+    return parts.scheme, parts.hostname, None if parts.port == default else parts.port
 
 
 def _plain(url: str) -> bool:
@@ -828,17 +872,20 @@ def _plain(url: str) -> bool:
 
 
 def _names(names: List[str]) -> List[str]:
-    """Each name made safe for commands, file names and the hub: accents folded,
-    any other character but a letter, digit, `.`, `_` or `-` as `-`, no `.`,
-    `_` or `-` at either end, at most `NAME_CAP` characters, and unique (also
-    ignoring case) with `-2`, `-3` on a repeat."""
+    """Each name made safe for commands and the server: in NFKC, any character
+    but a letter or mark (of any script), a digit, `.`, `_` or `-` as `-`, no
+    `.`, `_` or `-` at either end, at most `NAME_CAP` characters, and unique
+    (also ignoring case) with `-2`, `-3` on a repeat."""
     safe: List[str] = []
     for name in names:
-        folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-        base = re.sub(r"[^A-Za-z0-9._-]", "-", folded).strip("._-") or "screen"
+        kept = (
+            c if unicodedata.category(c)[0] in "LMN" or c in "._-" else "-"
+            for c in unicodedata.normalize("NFKC", name)
+        )
+        base = "".join(kept).strip("._-") or "screen"
         base = base[:NAME_CAP]
         name, n = base, 1
-        while name.lower() in (s.lower() for s in safe):
+        while name.casefold() in (s.casefold() for s in safe):
             n += 1
             name = f"{base[: NAME_CAP - len(str(n)) - 1]}-{n}"
         safe.append(name)
@@ -1014,7 +1061,7 @@ def _capture(
             for number, screen in screens:
                 image = Path(f"screen-{number}.png")
                 texts = Path(f"texts-{number}.json")
-                current[:] = [image, texts, _boxes_file(texts)]
+                current[:] = [image, texts, _boxes_file(texts), _match_file(texts)]
                 # an earlier run's files go, so a screen no longer ok keeps none
                 for file in current:
                     file.unlink(missing_ok=True)
@@ -1028,7 +1075,18 @@ def _capture(
                             storage_state=state if screen["login"] else None,
                             **options,
                         )
-                        with _time_limit(SCREEN_LIMIT_S):
+                        expired = functools.partial(
+                            _end_from_timer,
+                            screen["name"],
+                            current,
+                            job,
+                            screens,
+                            results,
+                            saved,
+                            only,
+                            state,
+                        )
+                        with _time_limit(SCREEN_LIMIT_S, expired):
                             row = _screen(context, screen["url"], image, texts, source)
                     except _TooSlow:
                         for file in current:
@@ -1077,6 +1135,29 @@ def _stop_after_slow(
     timer.daemon = True
     timer.start()
     ok({"base": "ok", "signed_in": state is not None, "screens": results})
+
+
+def _end_from_timer(
+    name: str,
+    current: List[Path],
+    job: Dict[str, Any],
+    screens: List[Tuple[int, Dict[str, Any]]],
+    results: List[Dict[str, Any]],
+    saved: List[Dict[str, Any]],
+    only: Optional[str],
+    state: Any,
+) -> NoReturn:
+    """On Windows, the time limit's timer thread: the screen `name` is too-slow
+    and the run ends as `_stop_after_slow` ends it, from this thread, while the
+    page still blocks the main one."""
+    for file in current:
+        file.unlink(missing_ok=True)
+    results.append({"name": name, **_row("unreachable", "too-slow")})
+    saved.append({**results[-1], "image": None, "bytes": None, "sha256": None})
+    try:
+        _stop_after_slow(job, screens, results, saved, only, state)
+    finally:
+        os._exit(0)  # a thread's exit would leave the main one blocked
 
 
 # --- the local browser --------------------------------------------------------------
@@ -1194,6 +1275,9 @@ def images(paths: List[str], texts_file: str) -> Dict[str, Any]:
     root = Path.cwd().resolve()
     saved = _read_result() if Path(RESULT).exists() else {}
     taken = {row.get("image") for row in saved.values()}
+    # one upload call takes every image of the result
+    if len(taken - {None}) + len(paths) > MAX_SCREENS:
+        fail("too many screens", most=MAX_SCREENS)
     numbers = sum(bool(row.get("supplied")) for row in saved.values())
     names = _names(list(saved) + [Path(path).name for path in paths])[len(saved) :]
     seen: Set[Tuple[int, int]] = set()
@@ -1224,6 +1308,8 @@ def images(paths: List[str], texts_file: str) -> Dict[str, Any]:
             data = json.dumps(supplied[path], ensure_ascii=False).encode("utf-8")
             texts_path = Path(f"texts-s{numbers}.json")
             texts_path.write_bytes(data)
+            # an earlier run's answer for another image is never read for this one
+            _match_file(texts_path).unlink(missing_ok=True)
             texts = {
                 "name": texts_path.name,
                 "bytes": len(data),
@@ -1246,7 +1332,8 @@ def _is_count(value: Any) -> bool:
 
 def _answer(value: Any, field: str) -> Dict[str, Any]:
     """`value` if it is a `match_strings` answer; a bad field fails naming it."""
-    if not isinstance(value, dict) or set(value) != ANSWER:
+    # a field the server may add later is not read, so it is no error
+    if not isinstance(value, dict) or ANSWER - set(value):
         fail("bad input", field=field)
     for key in ("matched", "ambiguous"):
         if not isinstance(value[key], list):
@@ -1261,12 +1348,12 @@ def _answer(value: Any, field: str) -> Dict[str, Any]:
         if not _is_count(value[key]):
             fail("bad input", field=f"{field}.{key}")
     skipped = value["skipped"]
-    if not isinstance(skipped, dict) or set(skipped) != SKIPPED:
+    if not isinstance(skipped, dict) or SKIPPED - set(skipped):
         fail("bad input", field=f"{field}.skipped")
     for key in SKIPPED:
         if not _is_count(skipped[key]):
             fail("bad input", field=f"{field}.skipped.{key}")
-    return value
+    return {**value, "skipped": {key: skipped[key] for key in sorted(SKIPPED)}}
 
 
 def _match(texts: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], str]:
@@ -1274,7 +1361,7 @@ def _match(texts: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], s
     texts file, and how its match went."""
     if not texts:
         return None, "none"
-    name = "match-" + str(texts["name"]).split("-", 1)[-1]
+    name = _match_file(Path(str(texts["name"]))).name
     try:
         lines = Path(name).read_text(encoding="utf-8-sig").strip().splitlines()
     except UnicodeDecodeError:
@@ -1307,6 +1394,11 @@ def _keys(items: List[Dict[str, str]]) -> List[Dict[str, str]]:
 def _boxes_file(texts: Path) -> Path:
     """The file of the boxes of the items in `texts` (`texts-<n>.json`)."""
     return texts.with_name("boxes-" + texts.name.split("-", 1)[-1])
+
+
+def _match_file(texts: Path) -> Path:
+    """The file of the `match_strings` answer for `texts` (`texts-<n>.json`)."""
+    return texts.with_name("match-" + texts.name.split("-", 1)[-1])
 
 
 def _read_boxes(texts: Dict[str, Any]) -> List[Any]:
