@@ -9,4 +9,4 @@ developer:
 - {say: hello}
 - {when: '(?i)yes', say: 'yes', approves: true}
 graders:
-- {type: file_content, path: a.txt}
+- {type: file_content, file: a.txt}

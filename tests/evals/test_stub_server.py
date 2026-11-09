@@ -66,6 +66,7 @@ STUB_ONLY_TOOLS = [
     "upload_screenshot",
     "get_screenshots",
     "match_strings",
+    "set_string_context",
 ]
 
 # A launcher that registers a write tool before it starts the server.

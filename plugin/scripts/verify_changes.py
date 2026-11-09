@@ -10,24 +10,29 @@ line ending, byte-order mark and final newline, so none of them can change.
 
 As a command, `verify_changes.py check` or `verify_changes.py verify --digest D`
 reads a JSON request on stdin (`diff`, `files`, `locale_files`, `entries`,
-`items`). Each item, `{file, line, end_line}`, names old lines the diff may
-rewrite: they are exempt from the `lines` rule, up to the end of the run of
+`items`, `only`). Each item, `{file, line, end_line}`, names old lines the diff
+may rewrite: they are exempt from the `lines` rule, up to the end of the run of
 removed lines that holds `line`. No rule fails on an item; a malformed item, or
 one whose path holds `\\`, is the error `items`. Paths are repo-relative, from
-the current folder. Neither command writes a file or keeps state, and no failure
-holds a line's text.
+the current folder. `only`, a list of `note` and `limit`, lets a listed locale
+file only gain those fields, or have a valid one replaced, string by string; any
+other change fails and names its key. Neither command writes a file or keeps
+state, and no failure holds a line's text.
 Standard library only; no network access.
 """
 
 from __future__ import annotations
 
+import bisect
 import codecs
 import hashlib
+import heapq
 import html
 import json
 import os
 import re
 import sys
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import (
@@ -36,7 +41,9 @@ from typing import (
     Dict,
     Iterator,
     List,
+    NamedTuple,
     Optional,
+    Pattern,
     Sequence,
     Set,
     Tuple,
@@ -71,6 +78,7 @@ RULES = (
 APPLIED = "applied"
 FIX = "fix"
 KEEP = "keep"
+KINDS = ("note", "limit")
 
 MAX_FAILURES = 20
 MAX_PER_FILE = 20
@@ -93,6 +101,49 @@ PARSERS: Dict[str, Callable[[str], List[Entry]]] = {
     xliff_parser.FORMAT: xliff_parser.parse_text,
 }
 
+
+class Fields(NamedTuple):
+    """Where a format keeps a string's note and limit: the part of a line that
+    holds one (None: the format has no such field), what else a line may gain with
+    them, and whether a note comes before its string's line (else on or after it)."""
+
+    note: Optional[Pattern[str]]
+    limit: Optional[Pattern[str]]
+    extra: Optional[Pattern[str]]
+    before: bool
+
+
+_COMMENT_LINE = Fields(re.compile(r"^\s*#.*"), None, None, True)
+# a format not here has neither field; XLIFF 2.0 has no limit, and its notes sit
+# in a `notes` element
+FIELDS = {
+    json_parser.STRUCTURED: Fields(
+        re.compile(r'(?:,\s*)?"developer_comment"\s*:\s*(?:"(?:[^"\\]|\\.)*"|null)'),
+        re.compile(
+            r'(?:,\s*)?"character_limit"\s*:\s*(?:"(?:[^"\\]|\\.)*"|-?\d+|null)'
+        ),
+        re.compile(","),
+        False,
+    ),
+    po_parser.FORMAT: Fields(re.compile(r"^#\..*"), None, None, True),
+    android_parser.FORMAT: Fields(re.compile(r"<!--.*?-->"), None, None, True),
+    yaml_parser.RAILS: _COMMENT_LINE,
+    yaml_parser.GENERIC: _COMMENT_LINE,
+    xliff_parser.FORMAT: Fields(
+        re.compile(r"<note(?=[\s/>])[^>]*/>|<note(?=[\s/>])[^>]*>[^<]*</note>"),
+        re.compile(
+            r'\smaxwidth="[^"]*"(?:\s+size-unit="[^"]*")?'
+            r'|\ssize-unit="[^"]*"\s+maxwidth="[^"]*"'
+        ),
+        re.compile(r"</?notes>"),
+        False,
+    ),
+}
+NO_FIELDS = Fields(None, None, None, False)
+_ByKey = Dict[Tuple[Optional[str], str], Entry]  # a file's entries by `_key`
+# an Android `string-array` item or a segment of an XLIFF 2.0 unit
+_ITEM_KEY = re.compile(r"(.*)\[\d+\]", re.S)
+
 # what a file of each format that didn't parse loses besides its tokens, so
 # only its words compare
 _STRUCTURE = {
@@ -103,7 +154,7 @@ _STRUCTURE = {
     android_parser.FORMAT: "<>/=",
     xliff_parser.FORMAT: "<>/=",
 }
-_REQUEST_FIELDS = ("diff", "files", "locale_files", "entries", "items")
+_REQUEST_FIELDS = ("diff", "files", "locale_files", "entries", "items", "only")
 _LOCALE_FIELDS = ("path", "format", "syntax")
 _ITEM_FIELDS = ("file", "line", "end_line")
 
@@ -163,6 +214,7 @@ class Request:
     locale_files: Dict[str, LocaleFile]
     entries: str
     items: List[Item] = field(default_factory=list)
+    only: Optional[List[str]] = None
 
 
 @dataclass
@@ -262,8 +314,16 @@ def parse_request(raw: Any) -> Request:
     entries = raw.get("entries", KEEP)
     if entries not in (FIX, KEEP):
         raise BadRequest("entries")
+    only = raw.get("only")
+    if only is not None and (
+        not isinstance(only, list)
+        or not only
+        or any(name not in KINDS for name in only)
+        or entries == FIX
+    ):
+        raise BadRequest("only")
     listed = _locale_files(raw.get("locale_files", []))
-    return Request(diff, files, listed, entries, _items(raw.get("items", [])))
+    return Request(diff, files, listed, entries, _items(raw.get("items", [])), only)
 
 
 def _locale_files(raw: Any) -> Dict[str, LocaleFile]:
@@ -386,6 +446,28 @@ def _file_header(lines: List[str], index: int, files: List[FileDiff]) -> FileDif
     return FileDiff(path, created=old is None)
 
 
+def _file_starts(lines: List[str], index: int) -> bool:
+    """Whether a `---` line and a `+++` line after it begin at `index`."""
+    return lines[index].startswith("--- ") and any(
+        line.startswith("+++ ") for line in lines[index + 1 : index + 2]
+    )
+
+
+def _miscounted(lines: List[str], start: int, counts: Tuple[int, int]) -> _DiffError:
+    """The error for the hunk whose header is at `start` when its lines don't match
+    the header's `counts`: it names both, the hunk holding the lines up to the next
+    header, file or end of the diff."""
+    held = [0, 0]
+    for index in range(start + 1, len(lines)):
+        tag = lines[index][:1]
+        if tag not in ("", " ", "-", "+", "\\") or _file_starts(lines, index):
+            break
+        held[0] += tag not in ("+", "\\")
+        held[1] += tag not in ("-", "\\")
+    detail = f"the header says -{counts[0]} +{counts[1]}, "
+    return _DiffError(start + 1, detail + f"the hunk holds -{held[0]} +{held[1]}")
+
+
 def _hunk(lines: List[str], index: int, file_diff: FileDiff) -> int:
     """Read the hunk at `index` into `file_diff`; return the index after it."""
     number = index + 1
@@ -409,11 +491,12 @@ def _hunk(lines: List[str], index: int, file_diff: FileDiff) -> int:
         raise _DiffError(number, "hunks overlap or are out of order")
     if hunk.start < 0:
         raise _DiffError(number, "a hunk starts before line 1")
+    header, counts = index, (old_count, new_count)
     old_seen = new_seen = 0
     index += 1
     while old_seen < old_count or new_seen < new_count:
         if index >= len(lines):
-            raise _DiffError(index, "a hunk ends before its line counts")
+            raise _miscounted(lines, header, counts)
         line = lines[index]
         tag, body = (line[:1], line[1:]) if line else (" ", "")
         if tag == "\\" and hunk.lines:
@@ -423,13 +506,21 @@ def _hunk(lines: List[str], index: int, file_diff: FileDiff) -> int:
             old_seen += tag != "+"
             new_seen += tag != "-"
             if old_seen > old_count or new_seen > new_count:
-                raise _DiffError(index + 1, "a hunk has more lines than its counts")
+                raise _miscounted(lines, header, counts)
+        elif line.startswith(("@@", *_GIT_HEADERS)):
+            raise _miscounted(lines, header, counts)
         else:
             raise _DiffError(index + 1, "a hunk line starts with no ' ', '-' or '+'")
         index += 1
     while index < len(lines) and lines[index].startswith("\\"):
         hunk.mark_no_newline()
         index += 1
+    if (
+        index < len(lines)
+        and lines[index][:1] in (" ", "-", "+")
+        and not _file_starts(lines, index)
+    ):
+        raise _miscounted(lines, header, counts)
     if not file_diff.created and hunk.old_no_newline != hunk.no_newline:
         # the file keeps its own final newline, so the edit could never match
         raise _DiffError(number, "adds or removes the final newline")
@@ -498,13 +589,15 @@ def digest(request: Request, before: Sequence[Tuple[str, Optional[bytes]]]) -> s
 
     The diff comes first, then the options that pick the rules, so a digest from
     a check with other rules doesn't verify. Items join the options only when
-    there are some, so a request without them keeps its digest.
+    there are some, and so does `only`, so a request without them keeps its digest.
     """
     listed = sorted((p, f.format, f.syntax) for p, f in request.locale_files.items())
     files = None if request.files is None else sorted(request.files)
     options: List[Any] = [files, listed, request.entries]
     if request.items:
         options.append(sorted(request.items))
+    if request.only:
+        options.append(sorted(set(request.only)))
     hasher = hashlib.sha256(request.diff.encode("utf-8"))
     hasher.update(json.dumps(options).encode("utf-8"))
     for path, data in before:
@@ -572,6 +665,26 @@ def _replacements(hunk: Hunk) -> Iterator[Tuple[int, str, Optional[str]]]:
         number += tag != "+"
 
 
+def _added_lines(hunk: Hunk) -> Iterator[Tuple[int, None, str]]:
+    """Each added line with no removed line in its place, numbered as the old
+    line it comes before, in the form of a replacement with no old text."""
+    number = hunk.start + 1
+    unpaired = 0  # the removed lines of the current run no added line replaced
+    previous = " "
+    for tag, text in hunk.lines:
+        if tag == "+" and unpaired:
+            unpaired -= 1
+        elif tag == "+":
+            yield number, None, text
+        elif tag == "-":
+            unpaired = unpaired + 1 if previous == "-" else 1
+            number += 1
+        else:
+            unpaired = 0
+            number += 1
+        previous = tag
+
+
 def _keeps_tokens(old: str, new: str) -> bool:
     remaining = iter(_CODE_TOKEN.findall(new))
     return all(part in remaining for part in _CODE_TOKEN.findall(old))
@@ -618,6 +731,113 @@ def _separator_failures(file_diff: FileDiff) -> List[Failure]:
             if new is None or new.rstrip() != old.rstrip() + ",":
                 detail = "an existing line changes beyond a separator"
                 found.append(_failure("entries", file_diff.path, number, detail))
+    return found
+
+
+def note_holder(fmt: str, entry: Entry) -> Tuple[Optional[str], str, int]:
+    """What holds `entry`'s note: the array of an Android item, the unit of an
+    XLIFF segment (the unit's line tells two units apart), else the string."""
+    item = _ITEM_KEY.fullmatch(entry.key)
+    if item and fmt == android_parser.FORMAT:
+        return entry.context, item[1] + "[]", 0
+    if item and fmt == xliff_parser.FORMAT:
+        return entry.context, item[1] + "[]", entry.line
+    return entry.context, entry.key, 0
+
+
+def _bare(fields: Fields, line: str) -> str:
+    """`line` without its note and limit parts and what may come with them."""
+    for pattern in (fields.note, fields.limit, fields.extra):
+        if pattern is not None:
+            line = pattern.sub("", line)
+    return line
+
+
+def _only_line_failures(
+    file_diff: FileDiff, fmt: str, old: _ByKey, new: _ByKey
+) -> List[Failure]:
+    """With `only`: an added line holds nothing but `fmt`'s note and limit parts
+    (and what may come with them), a changed line differs only in those, a
+    removed line holds only such parts, and no line holds a line break of its
+    own. Each part added, filled or replaced by another, on its line or by the
+    added line that replaces its removed line, is the one a string gains, and
+    each string that gains a field has one; a note of several lines may be
+    replaced by as many lines or fewer. A part belongs to the string after it in
+    a format whose notes come first, else to the one before it, and an Android
+    array or XLIFF 2.0 unit is one string. Each failure names that string's key
+    when there is one."""
+    fields = FIELDS.get(fmt, NO_FIELDS)
+    # a STRUCTURED_JSON object's fields belong to it wherever they sit in it
+    order = sorted(old.values(), key=lambda e: e.first_line or e.line)
+    starts = [e.first_line or e.line for e in order]
+    filled: Dict[Tuple[str, Any], Entry] = {}
+    for key, entry in new.items():
+        prior = old[key]
+        for kind in KINDS:
+            value = getattr(entry, kind)
+            if value is not None and value != getattr(prior, kind):
+                filled.setdefault((kind, note_holder(fmt, prior)), prior)
+    found: List[Failure] = []
+    gained: Counter[Tuple[str, Any]] = Counter()
+    lost: Counter[Tuple[str, Any]] = Counter()
+    where: Dict[Tuple[str, Any], Tuple[int, Optional[Entry]]] = {}
+    failed: Set[Any] = set()  # the holders a line failure already names
+
+    def flag(number: int, owner: Optional[Entry], detail: str) -> None:
+        named = detail if owner is None else f"{detail}: {owner.key}"
+        found.append(_failure("entries", file_diff.path, number, named))
+
+    for hunk in file_diff.hunks:
+        # in diff order: an added line before the removed line it comes before
+        changes = heapq.merge(
+            _added_lines(hunk), _replacements(hunk), key=lambda change: change[0]
+        )
+        for number, was, now in changes:
+            if fields.before:
+                at = bisect.bisect_left(starts, number)
+                owner = order[at] if at < len(order) else None
+            else:
+                at = bisect.bisect_right(starts, number - (was is None))
+                owner = order[at - 1] if at else None
+            held = None if owner is None else note_holder(fmt, owner)
+            # a parser that splits lines at `\r` or U+2028 reads more lines here
+            if now is not None and len(now.splitlines()) > 1:
+                detail = "a line holds a line break"
+            elif was is None and _bare(fields, now or "").strip():
+                detail = "an added line holds more than a note or limit"
+            elif was is not None and (
+                _bare(fields, was).strip() or not was.strip()
+                if now is None
+                else _bare(fields, was) != _bare(fields, now)
+            ):
+                detail = "an existing line changes beyond a note or limit"
+            else:
+                detail = None
+            if detail is not None:
+                flag(number, owner, detail)
+                failed.add(held)
+                continue
+            for kind, part in (("note", fields.note), ("limit", fields.limit)):
+                if part is None:
+                    continue
+                kept = Counter(part.findall(was or ""))
+                written = Counter(part.findall(now or ""))
+                gained[kind, held] += sum((written - kept).values())
+                lost[kind, held] += sum((kept - written).values())
+                where.setdefault((kind, held), (number, owner))
+    for holder, count in gained.items():
+        if count and (count > max(1, lost[holder]) or holder not in filled):
+            flag(*where[holder], f"a {holder[0]} is added where no string gains one")
+    for holder, count in lost.items():
+        if count and not gained[holder]:
+            flag(*where[holder], f"a {holder[0]} is removed")
+    for holder, entry in filled.items():
+        if holder[1] in failed:
+            continue
+        if not gained[holder]:
+            flag(entry.line, entry, f"the {holder[0]} is not written at the string")
+        elif getattr(entry, holder[0]) is not None and not lost[holder]:
+            flag(*where[holder], f"a {holder[0]} is added to the one the string has")
     return found
 
 
@@ -818,6 +1038,44 @@ def _entry_failures(
     return found
 
 
+def _only_failures(
+    path: str, only: Sequence[str], old: _ByKey, new: _ByKey
+) -> List[Failure]:
+    """The failures of a diff that may only give a string a note or limit, or
+    replace the one it has: the same entries in the same order with the same
+    texts, and each field in `only` changed only to a value (an empty note or an
+    invalid limit is none), and none of a string the notes listing leaves alone
+    (`Entry.left_alone`). Each names its key."""
+    found = [
+        (e, "an entry is removed or its key changed")
+        for key, e in old.items()
+        if key not in new
+    ]
+    found += [(e, "an entry is added") for key, e in new.items() if key not in old]
+    kept = [key for key in new if key in old]
+    if not found and list(old) != kept:
+        first = next(key for key, was in zip(kept, old) if key != was)
+        found.append((new[first], "the entries change order"))
+    for key in kept:
+        was, entry = old[key], new[key]
+        if _stored(entry) != _stored(was):
+            found.append((entry, "an entry's text changes"))
+        if entry.note != was.note and (
+            "note" not in only or entry.note is None or was.left_alone
+        ):
+            found.append((entry, "the note changes"))
+        if (entry.limit or entry.bad_limit) != (was.limit or was.bad_limit) and (
+            "limit" not in only
+            or entry.limit is None
+            or entry.bad_limit is not None
+            or was.left_alone
+        ):
+            found.append((entry, "the limit changes"))
+    return [
+        _failure("entries", path, e.line, f"{detail}: {e.key}") for e, detail in found
+    ]
+
+
 def _unparsed_word_failures(file_diff: FileDiff, listed: LocaleFile) -> List[Failure]:
     """In a file that didn't parse, each hunk's changed lines compare as words."""
     structure = _STRUCTURE.get(listed.format, "")
@@ -838,6 +1096,7 @@ def _locale_failures(
     file_diff: FileDiff,
     listed: LocaleFile,
     entries: str,
+    only: Optional[Sequence[str]],
     before: Optional[TextFile],
     after: TextFile,
 ) -> List[Failure]:
@@ -848,6 +1107,15 @@ def _locale_failures(
         return [_failure("parses", path, new.line, detail)]
     old = [] if before is None else _parse(listed.format, before.text())
     found: List[Failure] = []
+    if only is not None:
+        if isinstance(old, ParseError):
+            detail = f"does not parse before the diff ({old.rule})"
+            return [_failure("parses", path, old.line, detail)]
+        before_keys = {_key(e): e for e in old}
+        after_keys = {_key(e): e for e in new}
+        return _only_failures(path, only, before_keys, after_keys) or (
+            _only_line_failures(file_diff, listed.format, before_keys, after_keys)
+        )
     if not isinstance(old, ParseError):
         found = _entry_failures(path, listed, entries, old, new)
     elif entries == FIX:
@@ -927,13 +1195,22 @@ def _check_file(
     path = file_diff.path
     full = repo / path
     listed = _listed(repo, path, request)
+    if request.only is not None and (listed is None or file_diff.created):
+        detail = (
+            "`only` needs the file in locale_files"
+            if listed is None
+            else "`only` allows no new file"
+        )
+        return None, [_failure("entries", path, None, detail)]
     if file_diff.created:
         if full.exists() or full.is_symlink():
             return None, [_failure("stale", path, None, "the file to create exists")]
         after = _created(file_diff)
         if listed is None:
             return None, []
-        return None, _locale_failures(file_diff, listed, request.entries, None, after)
+        return None, _locale_failures(
+            file_diff, listed, request.entries, None, None, after
+        )
     if not full.is_file():
         return None, [_failure("stale", path, None, "the file does not exist")]
     data = full.read_bytes()
@@ -950,7 +1227,9 @@ def _check_file(
     after = replace(before, lines=lines)
     if listed is None:
         return data, _line_failures(file_diff, request.items)
-    return data, _locale_failures(file_diff, listed, request.entries, before, after)
+    return data, _locale_failures(
+        file_diff, listed, request.entries, request.only, before, after
+    )
 
 
 def verify(request: Request, expected: str, repo: Path = Path(".")) -> Result:

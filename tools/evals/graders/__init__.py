@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, Mapping
 from evals.graders import (
     approval,
     fake_tx,
+    file_content,
     files,
     log,
     plugins,
@@ -29,6 +30,7 @@ Check = Callable[[Mapping[str, Any], Mapping[str, Any], Run], GraderResult]
 
 GRADERS: Dict[str, Check] = {
     "files": files.check,
+    "file_content": file_content.check,
     "stub_calls": stub_calls.check,
     "stub_state": stub_state.check,
     "log": log.check,

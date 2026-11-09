@@ -12,7 +12,8 @@ Code version other than the pinned one as an error. Every run has a cost cap:
 `--max-cost-usd`, or `max_cost_usd` in `evals/harness.json`; once it is spent,
 the remaining runs are errors and none starts. `--affected-base REF` adds the
 specs that what changed since REF can affect (`evals/spec-paths.json`); with
-none affected it prints `skipped` and exits 0, and it needs `ANTHROPIC_API_KEY`.
+none affected it prints `skipped` and exits 0. Without `--list`, a run that starts
+a case needs `ANTHROPIC_API_KEY` exported: the runs have no other login.
 `--deadline-minutes N` bounds the whole run: a session ends as `timeout` when it
 passes, and the cases not started are errors, so the report is written before a
 CI job timeout cuts the run off.
@@ -21,7 +22,7 @@ When `GITHUB_STEP_SUMMARY` is set, a one-line result is appended to it.
 Prints one compact JSON value (at most 4 KB) on stdout, progress on stderr, and
 writes `evals/runs/<utc>/report.json`. Exit code: 0 when every
 run passed (pending allowed), 1 when any run failed or errored (or, with
-`--release`, is pending), 2 when validation or selection failed or no cap is
+`--release`, is pending), 2 when validation or selection failed or no cap or key is
 set (nothing ran). Dev tooling; never shipped.
 """
 
@@ -270,8 +271,6 @@ def main(
             _emit(out, {"exit_code": 0, "skipped": reason})
             _step_summary(environ, f"Evals: skipped (exit 0). {reason}")
             return 0
-        if not environ.get("ANTHROPIC_API_KEY") and not args.list_only:
-            return _stop(out, "ANTHROPIC_API_KEY is not set")
         args.specs = [*args.specs, *affected]
 
     selection = {
@@ -305,6 +304,11 @@ def main(
         )
         return 0
 
+    # the runs get a clean environment and no login but this key; a shell variable
+    # that is set and not exported is not in `environ`, and every run says "Not logged in"
+    starts = args.run_pending or any(c["status"] != "pending" for c in selected)
+    if starts and not environ.get("ANTHROPIC_API_KEY"):
+        return _stop(out, "ANTHROPIC_API_KEY is not set (or not exported)")
     try:
         settings = _load_harness(root)
     except ValueError as err:

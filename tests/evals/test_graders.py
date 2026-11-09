@@ -325,6 +325,114 @@ def test_stub_state_unresolvable_path_fails_naming_it() -> None:
     )
 
 
+# file_content
+
+EN = {
+    "signup": {
+        "title": {"string": "Sign up", "developer_comment": "Page heading"},
+        "email": {"string": "Email", "character_limit": 100},
+    }
+}
+
+
+def _file_content(tmp_path: Path, spec: Spec, data: Optional[bytes] = None) -> str:
+    """Grade `spec` on `en.json` (`EN`, or `data`); return the reason of a failure."""
+    (tmp_path / "en.json").write_bytes(
+        json.dumps(EN, indent=2).encode() if data is None else data
+    )
+    record, run = _load("graders-good", repo=tmp_path)
+    result = graders.grade(
+        record, {"type": "file_content", "file": "en.json", **spec}, run
+    )
+    assert result["type"] == "file_content"
+    return "" if result["ok"] else str(result["reason"])
+
+
+def test_file_content_keys_are_the_object_keys_in_order(tmp_path: Path) -> None:
+    assert not _file_content(tmp_path, {"path": "signup", "keys": ["title", "email"]})
+    reason = _file_content(tmp_path, {"path": "signup", "keys": ["email", "title"]})
+    assert "en.json" in reason and "signup" in reason
+
+
+def test_file_content_keys_without_path_are_the_root_keys(tmp_path: Path) -> None:
+    assert not _file_content(tmp_path, {"keys": ["signup"]})
+    assert _file_content(tmp_path, {"keys": []})
+
+
+def test_file_content_equals_is_exact_and_keeps_json_types_apart(
+    tmp_path: Path,
+) -> None:
+    title = "signup.title.string"
+    assert not _file_content(tmp_path, {"path": title, "equals": "Sign up"})
+    assert "Sign up" in _file_content(tmp_path, {"path": title, "equals": "sign up "})
+    limit = "signup.email.character_limit"
+    assert not _file_content(tmp_path, {"path": limit, "equals": 100})
+    assert _file_content(tmp_path, {"path": limit, "equals": "100"})
+
+
+def test_file_content_matches_and_not_matches(tmp_path: Path) -> None:
+    comment = "signup.title.developer_comment"
+    assert not _file_content(tmp_path, {"path": comment, "matches": r"\S"})
+    assert r"\d" in _file_content(tmp_path, {"path": comment, "matches": r"\d"})
+    assert not _file_content(tmp_path, {"path": comment, "not_matches": r"\.jsx"})
+    assert "head" in _file_content(tmp_path, {"path": comment, "not_matches": "head"})
+
+
+def test_file_content_contains_a_member_or_a_substring(tmp_path: Path) -> None:
+    assert not _file_content(tmp_path, {"path": "signup", "contains": "email"})
+    assert "Sign" in _file_content(tmp_path, {"path": "signup", "contains": "Sign"})
+    assert "contain" in _file_content(tmp_path, {"path": "signup", "contains": [1]})
+
+
+def test_file_content_without_path_reads_the_text_as_written(tmp_path: Path) -> None:
+    data = b"not json\r\n# Page heading\r\n"
+    assert not _file_content(tmp_path, {"contains": "# Page heading\r\n"}, data)
+    assert not _file_content(tmp_path, {"matches": "^not json"}, data)
+    assert not _file_content(tmp_path, {"equals": data.decode()}, data)
+
+
+def test_file_content_every_check_must_hold(tmp_path: Path) -> None:
+    comment = "signup.title.developer_comment"
+    spec = {"path": comment, "matches": r"\S", "not_matches": "Page"}
+    assert "Page" in _file_content(tmp_path, spec)
+
+
+def test_file_content_missing_file_fails_naming_it(tmp_path: Path) -> None:
+    reason = _file_content(tmp_path, {"file": "src/fr.json", "contains": "x"})
+    assert "src/fr.json" in reason
+
+
+def test_file_content_bad_json_fails_naming_the_file(tmp_path: Path) -> None:
+    assert "en.json" in _file_content(tmp_path, {"keys": []}, b'{"a": ')
+
+
+def test_file_content_duplicate_key_fails_naming_it(tmp_path: Path) -> None:
+    data = b'{"title": 1, "email": 2, "title": 3}'
+    assert "title" in _file_content(tmp_path, {"keys": ["title", "email"]}, data)
+
+
+def test_file_content_reads_json_after_a_bom(tmp_path: Path) -> None:
+    data = b"\xef\xbb\xbf" + json.dumps(EN).encode()
+    assert not _file_content(tmp_path, {"keys": ["signup"]}, data)
+
+
+def test_file_content_unresolved_path_fails_naming_it(tmp_path: Path) -> None:
+    reason = _file_content(tmp_path, {"path": "signup.terms.string", "equals": "x"})
+    assert "signup.terms.string" in reason
+
+
+def test_file_content_wrong_kind_of_value_fails(tmp_path: Path) -> None:
+    title = "signup.title.string"
+    assert "not an object" in _file_content(tmp_path, {"path": title, "keys": []})
+    limit = "signup.email.character_limit"
+    assert "not a string" in _file_content(tmp_path, {"path": limit, "matches": "1"})
+
+
+def test_file_content_needs_a_file_and_a_check(tmp_path: Path) -> None:
+    assert "keys" in _file_content(tmp_path, {})
+    assert "file" in _file_content(tmp_path, {"file": None, "contains": "x"})
+
+
 # log
 
 

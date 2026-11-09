@@ -67,6 +67,13 @@ def same_json(wanted: Any, actual: Any) -> bool:
     return bool(wanted == actual)
 
 
+def contains(value: Any, item: Any) -> bool:
+    """Whether `item` is a substring of a string, a member of a list or a key of an object."""
+    if isinstance(value, (str, dict)):
+        return isinstance(item, str) and item in value
+    return isinstance(value, list) and item in value
+
+
 def load_jsonl(path: Path) -> List[Dict[str, Any]]:
     """The rows of a JSON-lines file; a missing file or a bad line is skipped."""
     try:

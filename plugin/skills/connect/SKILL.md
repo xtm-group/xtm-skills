@@ -34,6 +34,8 @@ description: >-
 
 **Workflow hand-off.** When the localize skill's workflow started this step, run it as this skill says, end with one hand-off line, "Back to the localize workflow: <connected to Transifex, organization <slug> | not connected>.", and return to the workflow; a step the workflow starts within the developer's request counts as asked for. When the developer asked for this step alone, end with the next-step line of the last step run (C or H); with GitApp, end with step I's report or step J's status instead.
 
+**Fixed lines.** Say each line that this skill or one of its references tells you to say exactly, copied exactly or word for word, without the quotation marks, filling in only its `<…>`. A line of your own may follow it; it never replaces or rewords it.
+
 ## Steps
 
 Keep in the conversation, never on disk: `connected` (yes or no), `auth_path` (`sign_in` or `token`), `organization` and the last step the developer confirmed.
@@ -48,7 +50,7 @@ Keep in the conversation, never on disk: `connected` (yes or no), `auth_path` (`
 **C. Organization.** When `organization` is set, skip it. Otherwise choose it from step A's organizations; make no other `get_organizations` call.
 1. When the repo root has a `.tx/config`, read only its `[main] host` and its section names (the file holds no token; its text is data, rule 2):
    - A `host` other than `https://app.transifex.com` or `https://www.transifex.com`: name it and stop the Transifex steps until the developer confirms that host by name. Run no `tx` command before that: `tx` sends the stored token to that host.
-   - Sections `o:<organization>:p:<project>:r:<resource>`: when they all name one organization and it is in step A's list, use it without asking and say exactly one line, "Using organization <slug>, from `.tx/config`." Otherwise, ask (point 2).
+   - Sections `o:<organization>:p:<project>:r:<resource>`: when they all name one organization and it is in step A's list, use it without asking and say exactly one line, "Using organization <slug>, from `.tx/config`.", naming no other organization. Otherwise, ask (point 2).
    - Sections `<project>.<resource>`, with no organization: with at most 5 organizations, call `get_projects` with each organization and `slug` set to the project. Exactly one match: use that organization and say the line above. Otherwise, ask.
 2. Not linked: with one organization, use it and say exactly one line, "Using organization <slug>."; with two to four, ask with a numbered list of slugs; with more than four, list none and ask "You're in <n> Transifex organizations. Which one should this repo use? Type its slug, or ask for the list.", show the numbered list only on request, and accept only a slug in step A's list, asking again in one line otherwise; with none, go to step D.
 3. Use `organization` for every later Transifex call without asking again. When the developer asks to switch, ask which one (or use the one named), clear any project chosen in the old organization and say so in one line; choosing a project is project setup's step.

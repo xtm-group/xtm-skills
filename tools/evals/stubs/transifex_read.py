@@ -51,11 +51,7 @@ def _words(text: str) -> int:
 
 def _resource(state: Dict[str, Any], args: Dict[str, Any]) -> Dict[str, Any]:
     project = errors.find_project(state, args["organization"], args["project"])
-    for resource in project.get("resources", []):
-        if resource.get("slug") == args["resource"]:
-            found: Dict[str, Any] = resource
-            return found
-    raise LookupError(f"resource {args['resource']} not found")
+    return errors.find_resource(project, args["resource"])
 
 
 def _modified(project: Dict[str, Any]) -> str:

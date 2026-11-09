@@ -5,5 +5,6 @@
   {"args": ["check", "--repo", "tests/fixtures/locale/repo-ok", "--files", "src/locales/de.json", "./src/locales/xx.json"], "expect": "ok"},
   {"args": ["check", "--repo", "tests/fixtures/locale/repo-ok", "--source-language", "xx-nope"], "expect": "error"},
   {"args": ["check", "--repo", "txfake-missing"], "expect": "error"},
-  {"args": ["check", "--bogus"], "expect": "error"}
+  {"args": ["check", "--bogus"], "expect": "error"},
+  {"args": ["notes", "--repo", "tests/fixtures/locale/repo-ok", "--files", "src/locales/en.json"], "expect": "ok"}
 ]

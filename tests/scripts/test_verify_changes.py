@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import json_parser
 import pytest
+from test_locale_notes import PO_HEAD
 from verify_changes import BadRequest, check, parse_request, verify, words
 
 REPO = Path(__file__).resolve().parents[2]
@@ -79,6 +80,7 @@ def request(
     locale_files: Optional[List[Dict[str, str]]] = None,
     entries: str = "fix",
     items: Optional[List[Dict[str, Any]]] = None,
+    only: Optional[List[str]] = None,
 ) -> Result:
     raw: Result = {
         "diff": diff,
@@ -88,6 +90,8 @@ def request(
     }
     if items is not None:
         raw["items"] = items
+    if only is not None:
+        raw["only"] = only
     return raw
 
 
@@ -181,6 +185,29 @@ def test_a_created_file_passes(repo: Path) -> None:
 
 
 # check: each core rule fails on one mutation
+
+
+HEADED = f"--- a/{DE}\n+++ b/{DE}\n"
+
+
+@pytest.mark.parametrize(
+    ("hunks", "said"),
+    [
+        ("@@ -1,3 +1,4 @@\n a\n-b\n+c\n+d\n", "-3 +4, the hunk holds -2 +3"),
+        ("@@ -1,2 +1,2 @@\n a\n-b\n+c\n+d\n", "-2 +2, the hunk holds -2 +3"),
+        ("@@ -1,2 +1,2 @@\n a\n-b\n+c\n x\n", "-2 +2, the hunk holds -3 +3"),
+        (
+            "@@ -1,2 +1,3 @@\n a\n-b\n+c\n@@ -9 +9 @@\n-x\n+y\n",
+            "-2 +3, the hunk holds -2 +2",
+        ),
+    ],
+    ids=["ends-early", "new-side-longer", "old-side-longer", "next-header"],
+)
+def test_a_hunk_whose_lines_do_not_match_its_header_names_both_counts(
+    repo: Path, hunks: str, said: str
+) -> None:
+    result = run_check(repo, HEADED + hunks)
+    assert result["failures"][0]["detail"].endswith(said)
 
 
 @pytest.mark.parametrize(
@@ -811,6 +838,10 @@ def test_verify_reverses_a_hunk_after_one_that_added_a_line(repo: Path) -> None:
         ({"diff": 3}, "diff"),
         ({"diff": "x", "files": [3]}, "files"),
         ({"diff": "x", "entries": "all"}, "entries"),
+        ({"diff": "x", "only": "note"}, "only"),
+        ({"diff": "x", "only": []}, "only"),
+        ({"diff": "x", "only": ["text"]}, "only"),
+        ({"diff": "x", "only": ["note"], "entries": "fix"}, "only"),
         (
             {"diff": "x", "locale_files": [{"path": DE, "format": "CSV"}]},
             "locale_files",
@@ -988,3 +1019,769 @@ def test_a_category_fix_in_an_xliff_target_with_an_interpolation_passes(
     diff, _ = change(repo, path, "oen {", "one {")
     locale = [{"path": path, "format": "XLIFF", "syntax": "icu"}]
     assert run_check(repo, diff, locale_files=locale)["ok"] is True
+
+
+# the `only` option: a diff that only gives strings a note or a limit
+
+STRUCTURED: Dict[str, str] = {"path": EN, "format": "STRUCTURED_JSON"}
+BASE = (
+    '{\n  "a": {\n    "string": "A",\n    "developer_comment": "old",\n'
+    '    "character_limit": 5\n  },\n  "b": {\n    "string": "B"\n  }\n}\n'
+)
+
+
+def run_only(
+    repo: Path,
+    path: str,
+    fmt: str,
+    before: str,
+    after: str,
+    only: Tuple[str, ...] = ("note", "limit"),
+) -> Result:
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    write(repo / path, before)
+    locale = [{"path": path, "format": fmt}]
+    diff = diff_of(path, before, after)
+    return run_check(repo, diff, locale_files=locale, entries="keep", only=list(only))
+
+
+def first_failure(result: Result) -> Tuple[str, Optional[str]]:
+    """The rule of the first failure and the key its detail ends with, if any."""
+    assert result["ok"] is False, result
+    found = result["failures"][0]
+    _, named, key = found["detail"].rpartition(": ")
+    return found["rule"], key if named else None
+
+
+ANDROID_BEFORE = '<resources>\n    <string name="a">A</string>\n</resources>\n'
+XLIFF_BEFORE = (
+    '<xliff version="1.2">\n<file original="f">\n<body>\n'
+    '<trans-unit id="a">\n<source>A</source>\n</trans-unit>\n'
+    "</body>\n</file>\n</xliff>\n"
+)
+PO_BEFORE = PO_HEAD + '\n#: a.py:1\nmsgid "A"\nmsgstr ""\n'
+XLIFF20_BEFORE = (
+    '<xliff version="2.0" xmlns="urn:oasis:names:tc:xliff:document:2.0" srcLang="en">'
+    '\n<file id="f">\n<unit id="a">\n<segment>\n<source>A</source>\n</segment>\n'
+    "</unit>\n</file>\n</xliff>\n"
+)
+XLIFF20_SEGMENTS = XLIFF20_BEFORE.replace(
+    "</segment>\n", "</segment>\n<segment>\n<source>B</source>\n</segment>\n"
+)
+ARRAY_BEFORE = (
+    '<resources>\n    <string-array name="a">\n        <item>A</item>\n'
+    "        <item>B</item>\n    </string-array>\n</resources>\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "fmt", "before", "after"),
+    [
+        (
+            EN,
+            "STRUCTURED_JSON",
+            BASE,
+            BASE.replace(
+                '"string": "B"\n',
+                '"string": "B",\n    "developer_comment": "new",\n'
+                '    "character_limit": 9\n',
+            ),
+        ),
+        ("a.po", "PO", PO_BEFORE, PO_BEFORE.replace("#:", "#. new\n#:")),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_BEFORE,
+            XLIFF_BEFORE.replace('"a">', '"a" maxwidth="9" size-unit="char">'),
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_BEFORE,
+            XLIFF_BEFORE.replace(
+                "</source>\n", '</source>\n<note from="developer">new</note>\n'
+            ),
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF20_BEFORE,
+            XLIFF20_BEFORE.replace(
+                "<segment>", "<notes>\n<note>new</note>\n</notes>\n<segment>"
+            ),
+        ),
+        (
+            "res/values/strings.xml",
+            "ANDROID",
+            ANDROID_BEFORE,
+            ANDROID_BEFORE.replace("    <string", "    <!-- new -->\n    <string"),
+        ),
+        (
+            "a.yml",
+            "YAML_GENERIC",
+            "en:\n  a: A\n",
+            "en:\n  # new\n  a: A\n",
+        ),
+        (
+            "res/values/strings.xml",
+            "ANDROID",
+            ARRAY_BEFORE,
+            ARRAY_BEFORE.replace("    <string", "    <!-- new -->\n    <string"),
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF20_SEGMENTS,
+            XLIFF20_SEGMENTS.replace(
+                "<segment>", "<notes>\n<note>new</note>\n</notes>\n<segment>", 1
+            ),
+        ),
+    ],
+    ids=[
+        "json-insert",
+        "po",
+        "xliff-limit",
+        "xliff",
+        "xliff-2.0",
+        "android",
+        "yaml",
+        "android-array",
+        "xliff-2.0-segments",
+    ],
+)
+def test_only_passes_a_note_or_limit_given_to_a_string_with_none(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    assert run_only(repo, path, fmt, before, after)["ok"] is True
+
+
+# two strings, the second holding an empty field: filled in place, it is the
+# second string's wherever it sits
+JSON_PAIR = '{\n  "z": {\n    "string": "Z"\n  },\n  "a": {\n%s\n  }\n}\n'
+XLIFF_PAIR = XLIFF_BEFORE.replace(
+    "<trans-unit", '<trans-unit id="z">\n<source>Z</source>\n</trans-unit>\n<trans-unit'
+)
+PO_PAIR = (
+    PO_HEAD
+    + '\n#: a.py:1\nmsgid "Z"\nmsgstr ""\n\n#.\n#: a.py:2\nmsgid "A"\nmsgstr ""\n'
+)
+ANDROID_PAIR = (
+    '<resources>\n    <string name="z">Z</string>\n    <!---->\n'
+    '    <string name="a">A</string>\n</resources>\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "fmt", "before", "after"),
+    [
+        (
+            EN,
+            "STRUCTURED_JSON",
+            JSON_PAIR % '    "developer_comment": "",\n    "string": "A"',
+            JSON_PAIR % '    "developer_comment": "new",\n    "string": "A"',
+        ),
+        (
+            EN,
+            "STRUCTURED_JSON",
+            JSON_PAIR % '    "character_limit": null,\n    "string": "A"',
+            JSON_PAIR % '    "character_limit": 9,\n    "string": "A"',
+        ),
+        (
+            EN,
+            "STRUCTURED_JSON",
+            JSON_PAIR % '    "string": "A",\n    "developer_comment": ""',
+            JSON_PAIR % '    "string": "A",\n    "developer_comment": "new"',
+        ),
+        (
+            EN,
+            "STRUCTURED_JSON",
+            JSON_PAIR % '    "string": "A",\n    "character_limit": null',
+            JSON_PAIR % '    "string": "A",\n    "character_limit": 9',
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            '{"a": {"string": "A", "developer_comment": "", "character_limit": 0}}\n',
+            '{"a": {"string": "A", "developer_comment": "new", "character_limit": 8}}\n',
+        ),
+        (
+            EN,
+            "STRUCTURED_JSON",
+            JSON_PAIR % '    "developer_comment": null,\n    "string": "A"',
+            JSON_PAIR % '    "developer_comment": "new",\n    "string": "A"',
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            '{"a": {"string": "A", "developer_comment": null, "character_limit": null}}\n',
+            '{"a": {"string": "A", "developer_comment": "new", "character_limit": 8}}\n',
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_PAIR.replace("<source>A", "<note></note>\n<source>A"),
+            XLIFF_PAIR.replace("<source>A", "<note>new</note>\n<source>A"),
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_PAIR.replace("A</source>", "A</source>\n<note/>"),
+            XLIFF_PAIR.replace("A</source>", "A</source>\n<note>new</note>"),
+        ),
+        ("a.po", "PO", PO_PAIR, PO_PAIR.replace("#.\n", "#. new\n")),
+        (
+            "res/values/strings.xml",
+            "ANDROID",
+            ANDROID_PAIR,
+            ANDROID_PAIR.replace("<!---->", "<!-- new -->"),
+        ),
+        (
+            "a.yml",
+            "YAML_GENERIC",
+            "en:\n  z: Z\n  #\n  a: A\n",
+            "en:\n  z: Z\n  # new\n  a: A\n",
+        ),
+    ],
+    ids=[
+        "json-note-above",
+        "json-limit-above",
+        "json-note-below",
+        "json-limit-below",
+        "json-inline",
+        "json-note-null-own-line",
+        "json-inline-null",
+        "xliff-note-before",
+        "xliff-note-after",
+        "po",
+        "android",
+        "yaml",
+    ],
+)
+def test_only_passes_an_empty_field_filled_where_it_sits(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    assert run_only(repo, path, fmt, before, after)["ok"] is True
+
+
+PO_NOTED = PO_BEFORE.replace("#:", "#. old\n#:")
+XLIFF_NOTED = XLIFF_BEFORE.replace("</source>", "</source><note>old</note>")
+XLIFF_LIMITED = XLIFF_BEFORE.replace('"a">', '"a" maxwidth="9" size-unit="char">')
+INLINE = '{"a": {"string": "A", "developer_comment": "old", "character_limit": 5}}\n'
+PO_TWO_LINES = PO_BEFORE.replace("#:", "#. one\n#. two\n#:")
+
+
+@pytest.mark.parametrize(
+    ("path", "fmt", "before", "after"),
+    [
+        (EN, "STRUCTURED_JSON", BASE, BASE.replace('"old"', '"new"')),
+        (EN, "STRUCTURED_JSON", BASE, BASE.replace("5", "6")),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            INLINE,
+            INLINE.replace('"old"', '"new"').replace("5", "6"),
+        ),
+        (
+            EN,
+            "STRUCTURED_JSON",
+            JSON_PAIR % '    "developer_comment": "old",\n    "string": "A"',
+            JSON_PAIR % '    "developer_comment": "new",\n    "string": "A"',
+        ),
+        ("a.po", "PO", PO_NOTED, PO_NOTED.replace("old", "new")),
+        (
+            "res/values/strings.xml",
+            "ANDROID",
+            ANDROID_BEFORE.replace("    <string", "    <!-- old -->\n    <string"),
+            ANDROID_BEFORE.replace("    <string", "    <!-- new -->\n    <string"),
+        ),
+        ("a.yml", "YAML_GENERIC", "en:\n  # old\n  a: A\n", "en:\n  # new\n  a: A\n"),
+        ("a.xlf", "XLIFF", XLIFF_NOTED, XLIFF_NOTED.replace("old", "new")),
+        ("a.xlf", "XLIFF", XLIFF_LIMITED, XLIFF_LIMITED.replace("9", "12")),
+        ("a.po", "PO", PO_TWO_LINES, PO_TWO_LINES.replace("#. one\n#. two", "#. new")),
+        (
+            "a.yml",
+            "YAML_GENERIC",
+            "en:\n  # one\n  # two\n  a: A\n",
+            "en:\n  # new\n  a: A\n",
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            INLINE,
+            INLINE.replace(
+                ', "developer_comment": "old"', ',  "developer_comment": "new"'
+            ),
+        ),
+    ],
+    ids=[
+        "json-note",
+        "json-limit",
+        "json-inline-both",
+        "json-second-string",
+        "po",
+        "android",
+        "yaml",
+        "xliff-note",
+        "xliff-limit",
+        "po-two-lines-by-one",
+        "yaml-two-lines-by-one",
+        "json-after-two-spaces",
+    ],
+)
+def test_only_passes_a_note_or_limit_replaced_by_another_for_the_same_string(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    assert run_only(repo, path, fmt, before, after)["ok"] is True
+
+
+XLIFF_GROUP = XLIFF_BEFORE.replace("<body>\n", '<body>\n<group id="g">\n').replace(
+    "</body>", "</group>\n</body>"
+)
+ONE_STRING = '{"a": {"string": "A"}}\n'
+
+
+@pytest.mark.parametrize(
+    ("path", "fmt", "before", "after", "key"),
+    [
+        (
+            EN,
+            "STRUCTURED_JSON",
+            ONE_STRING,
+            '{"a": {"string": "A", "developer_comment": "n", "evil": "x"}}\n',
+            "a",
+        ),
+        (
+            EN,
+            "STRUCTURED_JSON",
+            BASE,
+            BASE.replace('"B"\n', '"B",\n    "developer_comment": "n"\n').replace(
+                '{\n  "a"', '{ \n  "a"', 1
+            ),
+            None,
+        ),
+        (
+            "a.po",
+            "PO",
+            PO_BEFORE,
+            PO_BEFORE.replace("#:", "#. n\n#:").replace("UTF-8", "ASCII"),
+            "A",
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_BEFORE,
+            XLIFF_BEFORE.replace("</source>", "</source><note>n</note>").replace(
+                '"f"', '"g"'
+            ),
+            None,
+        ),
+        (
+            "res/values/strings.xml",
+            "ANDROID",
+            ANDROID_BEFORE,
+            ANDROID_BEFORE.replace(
+                "    <string", "    <!-- n -->\n    <string"
+            ).replace("<resources>", '<resources x="1">'),
+            "a",
+        ),
+        ("a.yml", "YAML_GENERIC", "en:\n  a: A\n", "en: \n  # n\n  a: A\n", "en.a"),
+        (
+            EN,
+            "STRUCTURED_JSON",
+            BASE,
+            BASE.replace(
+                '"string": "B"\n',
+                '"string": "B",\n    "developer_comment": "n",\n    "evil": "x"\n',
+            ),
+            "b",
+        ),
+        ("a.po", "PO", PO_BEFORE, PO_BEFORE.replace("#:", "#. n\n#, fuzzy\n#:"), "A"),
+        (
+            "a.po",
+            "PO",
+            PO_BEFORE,
+            PO_BEFORE.replace(
+                'UTF-8\\n"\n', 'UTF-8\\n"\n"Plural-Forms: nplurals=1; plural=0;\\n"\n'
+            ).replace("#:", "#. n\n#:"),
+            "A",
+        ),
+        (
+            "a.po",
+            "PO",
+            PO_BEFORE,
+            PO_BEFORE.replace("#: a.py:1\n", "#. n\n#: a.py:1\n#: evil.py:9\n"),
+            "A",
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_BEFORE,
+            XLIFF_BEFORE.replace(
+                "</source>\n",
+                "</source>\n<note>n</note>\n<context-group><context "
+                'context-type="x">evil</context></context-group>\n',
+            ),
+            "a",
+        ),
+        (
+            "res/values/strings.xml",
+            "ANDROID",
+            ANDROID_BEFORE,
+            ANDROID_BEFORE.replace(
+                "    <string",
+                '    <!-- n -->\n    <item type="id" name="evil"/>\n    <string',
+            ),
+            "a",
+        ),
+        (
+            "a.json",
+            "KEYVALUEJSON",
+            '{\n  "a": "A"\n}\n',
+            '{\n  "a": "A",\n  "meta": {"count": 5}\n}\n',
+            "a",
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            ONE_STRING,
+            '{"a": {"string": "A", "developer_comment": 5}}\n',
+            "a",
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            ONE_STRING,
+            '{"a": {"string": "A", "developer_comment": null}}\n',
+            "a",
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            '{\n  "a": {"string": "A"}\n}\n',
+            '{\n  "developer_comment": "n",\n  "a": {"string": "A"}\n}\n',
+            None,
+        ),
+        (
+            "a.po",
+            "PO",
+            PO_BEFORE,
+            PO_BEFORE.replace("#:", "#. n\n#:") + "\n#. orphan\n",
+            None,
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_BEFORE.replace("<body>", "<header><note>old</note></header>\n<body>"),
+            XLIFF_BEFORE.replace("<body>", "<header><note>new</note></header>\n<body>"),
+            None,
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_GROUP,
+            XLIFF_GROUP.replace('"g">', '"g" maxwidth="9" size-unit="char">'),
+            None,
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF20_BEFORE,
+            XLIFF20_BEFORE.replace('"a">', '"a" maxwidth="9" size-unit="char">'),
+            "a",
+        ),
+        (
+            "a.po",
+            "PO",
+            PO_BEFORE,
+            PO_BEFORE.replace("#:", '#. n\rmsgid "Injected"\rmsgstr ""\n#:'),
+            "A",
+        ),
+        (
+            "a.yml",
+            "YAML_GENERIC",
+            "en:\n  a: A\n",
+            "en:\n  # n\r  b: B\n  a: A\n",
+            "en.a",
+        ),
+        (
+            "a.xlf",
+            "XLIFF",
+            XLIFF_BEFORE,
+            XLIFF_BEFORE.replace(
+                "<source>", "<note><source>Injected</source></note>\n<source>"
+            ),
+            "a",
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            '{"a": {"string": "A", "developer_comment": ""}}\n',
+            ONE_STRING,
+            "a",
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            '{"a": {"string": "A", "character_limit": 0}}\n',
+            ONE_STRING,
+            "a",
+        ),
+    ],
+    ids=[
+        "json-member",
+        "json-space",
+        "po-header",
+        "xliff-file",
+        "android-root",
+        "yaml",
+        "json-member-own-line",
+        "po-flag-own-line",
+        "po-header-own-line",
+        "po-reference-own-line",
+        "xliff-element-own-line",
+        "android-element-own-line",
+        "keyvalue-no-field",
+        "json-note-number",
+        "json-note-null",
+        "json-note-outside-a-string",
+        "po-note-outside-an-entry",
+        "xliff-header-note",
+        "xliff-group-limit",
+        "xliff-2.0-limit",
+        "po-line-break",
+        "yaml-line-break",
+        "xliff-markup-in-a-note",
+        "json-empty-note-removed",
+        "json-empty-limit-removed",
+    ],
+)
+def test_only_refuses_any_other_line_naming_the_nearest_key(
+    repo: Path, path: str, fmt: str, before: str, after: str, key: Optional[str]
+) -> None:
+    result = run_only(repo, path, fmt, before, after)
+    assert first_failure(result) == ("entries", key)
+
+
+B_NOTE = '"string": "B",\n    "developer_comment": "new"\n'
+SWAPPED = (
+    '{\n  "b": {\n    "string": "B"\n  },\n  "a": {\n    "string": "A",\n'
+    '    "developer_comment": "old",\n    "character_limit": 5\n  }\n}\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("after", "key"),
+    [
+        (BASE.replace('"string": "B"\n', '"string": "B2"\n'), "b"),
+        (BASE.replace('"old"', '""'), "a"),
+        (BASE.replace('"old"', "null"), "a"),
+        (BASE.replace('    "developer_comment": "old",\n', ""), "a"),
+        (BASE.replace('"character_limit": 5', '"character_limit": 0'), "a"),
+        (BASE.replace('"character_limit": 5', '"character_limit": null'), "a"),
+        (BASE.replace('"character_limit": 5', '"character_limit": 2147483648'), "a"),
+        (BASE.replace('"character_limit": 5', '"character_limit": "5"'), "a"),
+        (
+            BASE.replace('    "developer_comment": "old",\n', "").replace(
+                '"string": "B"\n', B_NOTE
+            ),
+            "a",
+        ),
+        (SWAPPED, "b"),
+        (BASE.replace("  }\n}\n", '  },\n  "c": {"string": "C"}\n}\n'), "c"),
+        (BASE.replace(',\n  "b": {\n    "string": "B"\n  }', ""), "b"),
+    ],
+    ids=[
+        "value",
+        "note-emptied",
+        "note-nulled",
+        "note-removed",
+        "limit-zero",
+        "limit-nulled",
+        "limit-too-large",
+        "limit-text",
+        "note-moved-to-another-string",
+        "key-order",
+        "entry-added",
+        "entry-removed",
+    ],
+)
+def test_only_fails_any_other_change_naming_the_key(
+    repo: Path, after: str, key: str
+) -> None:
+    result = run_only(repo, EN, "STRUCTURED_JSON", BASE, after)
+    assert first_failure(result) == ("entries", key)
+
+
+HELD = '{"a": {"string": "A", "character_limit": %s}}\n'
+XLIFF_HELD = XLIFF_BEFORE.replace('"a">', '"a" maxwidth="9" size-unit="%s">')
+
+
+@pytest.mark.parametrize(
+    ("path", "fmt", "before", "after"),
+    [
+        ("a.json", "STRUCTURED_JSON", HELD % "null", HELD % "-5"),
+        ("a.json", "STRUCTURED_JSON", HELD % '"40"', HELD % "25"),
+        ("a.xlf", "XLIFF", XLIFF_BEFORE, XLIFF_HELD % "pixel"),
+        ("a.xlf", "XLIFF", XLIFF_HELD % "pixel", XLIFF_HELD % "char"),
+    ],
+    ids=[
+        "json-negative-added",
+        "json-text-overwritten",
+        "xliff-pixel-added",
+        "xliff-pixel-overwritten",
+    ],
+)
+def test_only_fails_a_limit_that_is_not_valid_added_or_overwritten(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    result = run_only(repo, path, fmt, before, after)
+    assert first_failure(result) == ("entries", "a")
+
+
+LEFT_ALONE = '{"a": {"string": "A", %s}}\n'
+ANDROID_FIXED = ANDROID_BEFORE.replace('"a"', '"a" translatable="false"')
+
+
+@pytest.mark.parametrize(
+    ("path", "fmt", "before", "after"),
+    [
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            LEFT_ALONE % '"character_limit": "40"',
+            LEFT_ALONE % '"character_limit": "40", "developer_comment": "n"',
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            LEFT_ALONE % '"developer_comment": 42',
+            LEFT_ALONE % '"developer_comment": 42, "character_limit": 9',
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            LEFT_ALONE % '"developer_comment": ["x"]',
+            LEFT_ALONE % '"developer_comment": ["x"], "character_limit": 9',
+        ),
+        (
+            "res/values/strings.xml",
+            "ANDROID",
+            ANDROID_FIXED,
+            ANDROID_FIXED.replace("    <string", "    <!-- n -->\n    <string"),
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            LEFT_ALONE % '"character_limit": "40"',
+            LEFT_ALONE % '"character_limit": "41"',
+        ),
+        (
+            "a.json",
+            "STRUCTURED_JSON",
+            LEFT_ALONE % '"developer_comment": 42',
+            LEFT_ALONE % '"developer_comment": "n"',
+        ),
+        (
+            "res/values/strings.xml",
+            "ANDROID",
+            ANDROID_FIXED.replace("    <string", "    <!-- old -->\n    <string"),
+            ANDROID_FIXED.replace("    <string", "    <!-- new -->\n    <string"),
+        ),
+    ],
+    ids=[
+        "bad-limit-gains-note",
+        "bad-note-gains-limit",
+        "bad-note-list",
+        "android-fixed",
+        "bad-limit-replaced",
+        "bad-note-replaced",
+        "android-fixed-replaced",
+    ],
+)
+def test_only_fails_a_note_or_limit_changed_on_a_string_the_listing_leaves_alone(
+    repo: Path, path: str, fmt: str, before: str, after: str
+) -> None:
+    result = run_only(repo, path, fmt, before, after)
+    assert first_failure(result) == ("entries", "a")
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        PO_NOTED.replace("#. old\n", "#. old\n#. new\n"),
+        PO_NOTED.replace("#. old\n", "#. new\n#. more\n"),
+    ],
+    ids=["added-beside-the-old", "replaced-by-two"],
+)
+def test_only_fails_a_note_that_is_duplicated(repo: Path, after: str) -> None:
+    result = run_only(repo, "a.po", "PO", PO_NOTED, after)
+    assert first_failure(result) == ("entries", "A")
+
+
+def test_only_fails_a_field_it_does_not_allow(repo: Path) -> None:
+    after = BASE.replace('"string": "B"\n', B_NOTE)
+    result = run_only(repo, EN, "STRUCTURED_JSON", BASE, after, only=("limit",))
+    assert first_failure(result) == ("entries", "b")
+
+
+def test_only_names_a_line_failure_once(repo: Path) -> None:
+    after = '{"a": {"developer_comment": "n", "string": "A"}}\n'
+    result = run_only(repo, "a.json", "STRUCTURED_JSON", ONE_STRING, after)
+    assert [f["detail"] for f in result["failures"]] == [
+        "an existing line changes beyond a note or limit: a"
+    ]
+
+
+def test_only_gives_the_same_digest_in_any_order(repo: Path) -> None:
+    after = BASE.replace('"string": "B"\n', B_NOTE)
+    write(repo / EN, BASE)
+    diff = diff_of(EN, BASE, after)
+    digests = {
+        run_check(
+            repo, diff, locale_files=[STRUCTURED], entries="keep", only=list(only)
+        )["digest"]
+        for only in (["note", "limit"], ["limit", "note", "note"])
+    }
+    assert len(digests) == 1
+
+
+def test_only_fails_a_result_that_does_not_parse(repo: Path) -> None:
+    result = run_only(repo, EN, "STRUCTURED_JSON", BASE, BASE.replace('"B"', '"B",,'))
+    assert rules(result) == ["parses"]
+
+
+def test_only_fails_a_file_that_did_not_parse_before(repo: Path) -> None:
+    broken = BASE.replace('"B"', '"B",,')
+    result = run_only(repo, EN, "STRUCTURED_JSON", broken, BASE)
+    assert rules(result) == ["parses"]
+
+
+def test_only_fails_a_file_not_in_locale_files_naming_its_path(repo: Path) -> None:
+    diff, _ = change(repo, APP, "shop", "store")
+    result = run_check(repo, diff, entries="keep", only=["note"])
+    assert failed(result) == [("entries", APP, None)]
+
+
+def test_only_fails_a_created_locale_file(repo: Path) -> None:
+    locale = [{"path": "a.json", "format": "STRUCTURED_JSON"}]
+    diff = diff_of("a.json", None, "{}\n")
+    result = run_check(repo, diff, locale_files=locale, entries="keep", only=["note"])
+    assert failed(result) == [("entries", "a.json", None)]
+
+
+def test_verify_carries_an_only_check_to_the_written_files(repo: Path) -> None:
+    after = BASE.replace('"string": "B"\n', B_NOTE)
+    write(repo / EN, BASE)
+    diff = diff_of(EN, BASE, after)
+    options: Dict[str, Any] = {
+        "locale_files": [STRUCTURED],
+        "entries": "keep",
+        "only": ["note"],
+    }
+    checked = run_check(repo, diff, **options)
+    assert (
+        checked["digest"]
+        != run_check(repo, diff, **{**options, "only": ["note", "limit"]})["digest"]
+    )
+    write(repo / EN, after)
+    assert run_verify(repo, diff, checked["digest"], **options) == {"ok": True}

@@ -385,13 +385,16 @@ def _download_schema() -> Dict[str, Any]:
 # Checks of the call itself
 
 
-def _invalid(operation: str, field: str, message: str) -> errors.ToolError:
+def _invalid(
+    operation: str, field: str, message: str, **extra: Any
+) -> errors.ToolError:
     return plugin_errors.tool_error(
         "validation",
         operation,
         field=field,
         message=message,
         next_step="Correct the argument and call again.",
+        **extra,
     )
 
 

@@ -1,0 +1,22 @@
+{
+  "signup": {
+    "title": {
+      "string": "Create your account",
+      "developer_comment": "Heading of the sign-up form."
+    },
+    "email": {
+      "string": "Email address",
+      "developer_comment": "Label of the email field.",
+      "character_limit": 100
+    },
+    "username": {
+      "string": "Username"
+    },
+    "submit": {
+      "string": "Create account"
+    },
+    "terms": {
+      "string": "I accept the terms of service"
+    }
+  }
+}

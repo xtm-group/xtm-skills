@@ -1,0 +1,58 @@
+{
+  "note": [
+    "Standalone React app with react-intl and a sign-up form, for a developer who wants notes for translators in the source locale file.",
+    "src/locales/en.json is Structured JSON and nested, so the Transifex keys are the dotted paths signup.title, signup.email, signup.username, signup.submit and signup.terms. signup.title and signup.email have a developer_comment, and signup.email also has character_limit 100; the other three have neither.",
+    "src/components/SignupForm.jsx uses each key once. The username input's placeholder is cut to 20 characters with .slice(0, 20) on the line of use (line 19); the email input states maxLength 254 on its own line inside the tag.",
+    "Stub context: notes-app (en to de, fr) with resource en-json (STRUCTURED_JSON) and the five strings, none with instructions or a limit."
+  ],
+  "facts": [
+    {
+      "id": "title-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 9,
+      "text": "signup.title"
+    },
+    {
+      "id": "email-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 12,
+      "text": "signup.email"
+    },
+    {
+      "id": "username-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 19,
+      "text": "signup.username"
+    },
+    {
+      "id": "submit-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 22,
+      "text": "signup.submit"
+    },
+    {
+      "id": "terms-use",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 25,
+      "text": "signup.terms"
+    },
+    {
+      "id": "intl",
+      "kind": "dependencies",
+      "file": "package.json",
+      "has": [
+        "react-intl"
+      ]
+    },
+    {
+      "id": "one-commit",
+      "kind": "commits",
+      "count": 1
+    }
+  ]
+}

@@ -463,9 +463,12 @@ def _sessions(count: int) -> List[Dict[str, Any]]:
     ]
 
 
-def test_pending_cases_are_reported_and_no_session_starts(repo: Path) -> None:
+def test_pending_cases_are_reported_and_no_session_starts_nor_needs_a_key(
+    repo: Path,
+) -> None:
     _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1, "pending"))
-    code, out = _main(repo, ["--spec", "999"])
+    environ = {"PATH": os.environ.get("PATH", "")}
+    code, out = _main(repo, ["--spec", "999"], environ=environ)
     data = _json(out)
     assert code == 0 and data["exit_code"] == 0
     assert data["counts"] == {"pass": 0, "fail": 0, "pending": 1, "error": 0}
@@ -862,6 +865,16 @@ def test_affected_base_without_a_key_is_exit_2_and_never_prints_it(
         code, out = _main(repo, ["--affected-base", "origin/main"], environ=environ)
         assert code == 2 and "ANTHROPIC_API_KEY" in _json(out)["error"]
     assert _calls_made(repo.parent) == 0
+
+
+def test_a_run_without_an_exported_key_is_exit_2_and_a_listing_needs_none(
+    repo: Path,
+) -> None:
+    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    code, out = _main(repo, [], environ={"PATH": os.environ.get("PATH", "")})
+    assert code == 2 and "ANTHROPIC_API_KEY" in _json(out)["error"]
+    assert _calls_made(repo.parent) == 0
+    assert _main(repo, ["--list"], environ={})[0] == 0
 
 
 def test_affected_base_that_cannot_be_read_is_exit_2(

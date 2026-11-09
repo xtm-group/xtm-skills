@@ -886,3 +886,20 @@ def test_two_strings_may_share_a_key_only_with_different_contexts() -> None:
     strings.append({"key": "hello", "source": "Hello again"})
     # No context is the context "".
     assert _fields(state) == [f"{STRINGS}[2].key", f"{STRINGS}[3].key"]
+
+
+def test_a_string_may_carry_instructions_and_a_limit_or_a_null_limit() -> None:
+    state = _state()
+    strings = state["organizations"][0]["projects"][0]["resources"][0]["strings"]
+    strings[0].update({"instructions": "A greeting", "character_limit": 20})
+    strings.append({"key": "bye", "source": "Bye", "character_limit": None})
+    assert stubstate.validate(state) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("instructions", 5), ("character_limit", "20"), ("character_limit", True)],
+)
+def test_bad_instructions_or_limit_names_the_field(field: str, value: Any) -> None:
+    state = stubstate.set_path(_state(), f"{STRINGS}[0].{field}", value)
+    assert _fields(state) == [f"{STRINGS}[0].{field}"]

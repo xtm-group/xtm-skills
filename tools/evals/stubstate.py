@@ -189,9 +189,16 @@ def _check_string_entry(out: List[Problem], field: str, value: Any) -> None:
             "source_edited": "bool",
             "context": "str",
             "pluralized": "bool",
+            "instructions": "str",
         },
     )
-    if entry is None or "translations" not in entry:
+    if entry is None:
+        return
+    if entry.get("character_limit") is not None:  # null is no limit
+        _check_type(
+            out, _join(field, "character_limit"), "int", entry["character_limit"]
+        )
+    if "translations" not in entry:
         return
     translations = entry["translations"]
     if not _check_type(out, _join(field, "translations"), "map", translations):
@@ -288,6 +295,7 @@ def _check_project(out: List[Problem], field: str, value: Any) -> None:
             "type": "str",
             "private": "bool",
             "screenshots_enabled": "bool",
+            "can_edit_strings": "bool",
         },
     )
     if entry is None:

@@ -10,8 +10,8 @@ the stub cannot model, so the `unstubbed` grader fails the case.
 - `check_connection(state)` fails with the masked text when the state says
   the user is not signed in or the token is not valid: the hosted server does
   not say why a call failed.
-- `find_organization` and `find_project` raise a plain `LookupError`, which
-  the server masks, for a slug that is not in the state.
+- `find_organization`, `find_project` and `find_resource` raise a plain
+  `LookupError`, which the server masks, for a slug that is not in the state.
 """
 
 from __future__ import annotations
@@ -64,3 +64,11 @@ def find_project(state: Dict[str, Any], organization: str, slug: str) -> Dict[st
             found: Dict[str, Any] = project
             return found
     raise LookupError(f"project {slug} not found")
+
+
+def find_resource(project: Dict[str, Any], slug: str) -> Dict[str, Any]:
+    for resource in project.get("resources", []):
+        if resource.get("slug") == slug:
+            found: Dict[str, Any] = resource
+            return found
+    raise LookupError(f"resource {slug} not found")

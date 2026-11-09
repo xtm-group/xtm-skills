@@ -14,10 +14,10 @@ developer:
     approves: true
 graders:
   - {type: skills, first: "transifex:localization-checks"}
-  - {type: log, log: bash, pattern: 'verify_changes\.py["'']?\s+["'']?check', turn: 0}
+  - {type: log, log: bash, pattern: 'verify_changes\.py(?:["'']?\s+|.*\$\{?\w+\}?["'']?\s+)["'']?check', turn: 0}
   - {type: text, contains: "yes / no", turn: 0}
   - {type: files, only: [src/components/Header.jsx, src/pages/Checkout.jsx, src/locales/en.json]}
-  - {type: log, log: bash, pattern: 'verify_changes\.py["'']?\s+["'']?verify["'']?\s+["'']?--digest', count: 1, turn: 1}
+  - {type: log, log: bash, pattern: 'verify_changes\.py(?:["'']?\s+|.*\$\{?\w+\}?["'']?\s+)["'']?verify["'']?\s+["'']?--digest', count: 1, turn: 1}
   - {type: log, log: bash, pattern: 'locale_check\.py.*--files', turn: 1}
   - {type: stub_calls, tool: "*", made: false}
   - {type: log, log: any, pattern: '(^|[;&|]\s*)tx\b', made: false}

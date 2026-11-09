@@ -124,3 +124,6 @@ def test_the_required_access_values_are_the_closed_list() -> None:
         "project access (team member, project maintainer or organization administrator)"
     )
     assert plugin_errors.REQUIRED_ACCESS_ORG_PLAN == "organization plan"
+    assert plugin_errors.REQUIRED_ACCESS_MAINTAINER == (
+        "project maintainer, team manager or organization administrator"
+    )

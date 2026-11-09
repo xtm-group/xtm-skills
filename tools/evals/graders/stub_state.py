@@ -6,20 +6,12 @@ import json
 from typing import Any, Mapping
 
 from evals import stubstate
-from evals.graders.base import GraderResult, Run, fail, ok, same_json
+from evals.graders.base import GraderResult, Run, contains, fail, ok, same_json
 
 __all__ = ["check"]
 
 KIND = "stub_state"
 CHECKS = ("equals", "count", "contains", "absent")
-
-
-def _contains(value: Any, item: Any) -> bool:
-    if isinstance(value, str):
-        return isinstance(item, str) and item in value
-    if isinstance(value, (list, dict)):
-        return item in value
-    return False
 
 
 def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> GraderResult:
@@ -54,6 +46,6 @@ def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> Grade
         size = len(value) if isinstance(value, (list, dict, str)) else None
         if size != wanted:
             return fail(KIND, f"{query} has {size} items, expected {wanted}")
-    elif not _contains(value, wanted):
+    elif not contains(value, wanted):
         return fail(KIND, f"{query} does not contain {wanted!r}")
     return ok(KIND)
