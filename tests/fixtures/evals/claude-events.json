@@ -237,6 +237,21 @@
     },
     "session_id": "00000000-0000-4000-8000-000000000001"
   },
+  "user_tool_refused": {
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "content": "<tool_use_error>allowed_domains cannot widen network access in this session: the configured sandbox allowlist is the whole allowlist here (a managed-domains-only or strictAllowlist policy, or a confined evaluation run). Remove allowed_domains and use a host the configured allowlist already covers.</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "toolu_01Example"
+        }
+      ]
+    },
+    "session_id": "00000000-0000-4000-8000-000000000001"
+  },
   "result_success": {
     "duration_api_ms": 11198,
     "stop_reason": "end_turn",

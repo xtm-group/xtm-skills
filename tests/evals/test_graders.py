@@ -527,6 +527,14 @@ def test_commands_alias_equals_log(
     assert aliased["type"] == "commands"
 
 
+def test_log_bash_skips_a_command_claude_code_refused() -> None:
+    record, run = _load("graders-good")
+    uses = record["turns"][0]["tool_uses"]
+    uses.append({**copy.deepcopy(uses[1]), "refused": True})
+    spec = {"type": "log", "log": "bash", "pattern": "^ls", "count": 1}
+    assert graders.grade(record, spec, run)["ok"]
+
+
 def test_commands_alias_takes_install_and_count() -> None:
     spec = {"type": "commands", "source": "bash", "install": True, "count": 2}
     assert _grade("graders-bad", spec)["ok"]
