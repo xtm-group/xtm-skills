@@ -342,6 +342,20 @@
     "tools/evals/graders/secrets.py",
     "tools/evals/graders/stub_state.py"
   ],
+  "015": [
+    "tools/evals/stubs/**",
+    "tools/evals/fakes/**",
+    "plugin/skills/sync/SKILL.md",
+    "plugin/skills/sync/references/native.md",
+    "plugin/skills/sync/references/file-sync.md",
+    "plugin/scripts/presence.py",
+    "evals/fixtures/native-react-marked/**",
+    "evals/fixtures/notes-unlocalized/**",
+    "evals/fixtures/notes-native/**",
+    "evals/stub-states/native-sync-*.json",
+    "evals/stub-states/notes-native.json",
+    "evals/cases/015/**"
+  ],
   "017": [
     "tools/evals/stubs/**",
     "tools/evals/fakes/**",

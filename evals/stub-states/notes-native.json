@@ -1,0 +1,46 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": true,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "user": {
+    "username": "eval-user"
+  },
+  "organizations": [
+    {
+      "slug": "eval-org",
+      "name": "Eval Org",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "repo",
+          "name": "Notes",
+          "access": true,
+          "source_language": "en",
+          "type": "native",
+          "private": true,
+          "languages": [
+            "de",
+            "fr"
+          ],
+          "settings": {
+            "tm_fillup": false,
+            "mt_fillup": false,
+            "ai_fillup": false
+          },
+          "resources": [
+            {
+              "slug": "repo",
+              "name": "Notes",
+              "i18n_format": "FILELESS",
+              "updated": "2025-12-31T00:00:00Z",
+              "strings": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
