@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional
 
-from evals.stubs import errors
+from evals.stubs import errors, plugin_errors
 from evals.stubs.registry import Context, Handler, Registry
 
 CREATED = "2026-01-01T00:00:00Z"
@@ -140,16 +140,41 @@ def get_projects(ctx: Context, args: Dict[str, Any]) -> Any:
 
 
 def get_project(ctx: Context, args: Dict[str, Any]) -> Any:
-    project = errors.find_project(ctx.state, args["organization"], args["project"])
+    name = args["project"]
+    try:
+        project = errors.find_project(ctx.state, args["organization"], name)
+    except LookupError:
+        raise plugin_errors.tool_error(
+            "not_found",
+            "get_project",
+            field="project",
+            value=name,
+            message=(
+                f"Project {name} was not found in {args['organization']}, "
+                "or the caller cannot see it."
+            ),
+            next_step="Check the identifier with the user.",
+        ) from None
+    if not project.get("access", True):
+        raise plugin_errors.tool_error(
+            "permission",
+            "get_project",
+            field="project",
+            value=name,
+            message=f"The caller has no access to project {name}.",
+            next_step="Tell the user which access is missing; do not retry.",
+            required_access=plugin_errors.REQUIRED_ACCESS_PROJECT,
+        )
     settings = project.get("settings", {})
     return {
         "slug": project["slug"],
         "name": project["name"],
         "source_language": project.get("source_language", "en"),
         "description": project.get("description"),
+        "type": project.get("type", "file_based"),
         "translation_memory_fillup": settings.get("tm_fillup", False),
         "machine_translation_fillup": settings.get("mt_fillup", False),
-        "ai_fillup": settings.get("ai_fillup", False),
+        "ai_fillup": settings.get("ai_fillup"),
         "organization": args["organization"],
         "datetime_created": CREATED,
         "datetime_modified": _modified(project),

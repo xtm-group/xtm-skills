@@ -608,6 +608,12 @@ def test_project_type_private_and_ai_fillup_are_accepted() -> None:
     assert stubstate.validate(state) == []
 
 
+def test_ai_fillup_may_be_null() -> None:
+    state = _state()
+    state["organizations"][0]["projects"][0]["settings"]["ai_fillup"] = None
+    assert stubstate.validate(state) == []
+
+
 def test_known_languages_and_confirmations_are_accepted() -> None:
     state = _state()
     state["known_languages"] = ["en", "fr", "pt_BR"]

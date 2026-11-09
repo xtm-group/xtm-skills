@@ -361,6 +361,20 @@ def test_a_confirmed_call_creates_the_private_file_based_project(
     }
     assert stubstate.validate(client.read_state()) == []
 
+    read = client.call_json(
+        "get_project", {"organization": "eval-org", "project": "shop-app"}
+    )
+    assert read[0] is False
+    assert read[1]["type"] == "file_based"
+    assert read[1]["source_language"] == "en"
+    assert read[1]["translation_memory_fillup"] is False
+    assert read[1]["machine_translation_fillup"] is False
+    assert read[1]["ai_fillup"] is None
+    languages = client.call_json(
+        "get_languages", {"organization": "eval-org", "project": "shop-app"}
+    )
+    assert languages == (False, ["de", "fr"])
+
 
 def test_the_confirmation_records_the_slug_it_created(make_client: Any) -> None:
     client = make_client()
@@ -659,3 +673,105 @@ def test_a_plain_text_failure_is_still_logged_as_text(
     run = Run(run_dir=tmp_path, records=tmp_path)
     spec = {"tool": "create_project", "error_contains": "Error calling tool"}
     assert stub_calls.check({}, spec, run)["ok"] is True
+
+
+# get_project
+
+
+def _get_project(client: ProjectStub, project: str) -> Tuple[bool, Any]:
+    return client.call_json(
+        "get_project", {"organization": "eval-org", "project": project}
+    )
+
+
+def test_get_project_reads_the_type_and_the_three_settings(make_client: Any) -> None:
+    state = _state()
+    project = _projects(state)[0]
+    project["type"] = "native"
+    project["settings"] = {"tm_fillup": False, "mt_fillup": True}
+    client = make_client(state)
+
+    is_error, data = _get_project(client, "old-app")
+
+    assert is_error is False
+    assert data["type"] == "native"
+    assert data["translation_memory_fillup"] is False
+    assert data["machine_translation_fillup"] is True
+    assert data["ai_fillup"] is None
+
+
+def test_get_project_result_has_exactly_these_keys(make_client: Any) -> None:
+    is_error, data = _get_project(make_client(), "old-app")
+
+    assert is_error is False
+    assert set(data) == {
+        "slug",
+        "name",
+        "source_language",
+        "description",
+        "type",
+        "translation_memory_fillup",
+        "machine_translation_fillup",
+        "ai_fillup",
+        "organization",
+        "datetime_created",
+        "datetime_modified",
+    }
+
+
+def test_get_project_reads_an_explicit_ai_fillup(make_client: Any) -> None:
+    state = _state()
+    _projects(state)[0]["settings"] = {"ai_fillup": False}
+    client = make_client(state)
+
+    assert _get_project(client, "old-app")[1]["ai_fillup"] is False
+
+
+def test_get_project_without_a_type_is_file_based(make_client: Any) -> None:
+    assert _get_project(make_client(), "old-app")[1]["type"] == "file_based"
+
+
+def test_get_project_keeps_its_permission_and_not_found_errors(
+    make_client: Any,
+) -> None:
+    state = _state()
+    _projects(state)[0]["access"] = False
+    client = make_client(state)
+
+    denied = _get_project(client, "old-app")
+    missing = _get_project(client, "nope")
+
+    assert _error(denied)["category"] == "permission"
+    assert _error(denied)["field"] == "project"
+    assert _error(missing)["category"] == "not_found"
+    assert _error(missing)["field"] == "project"
+
+
+def test_get_project_in_an_unknown_organization_is_not_found_naming_the_project(
+    make_client: Any,
+) -> None:
+    client = make_client()
+
+    reply = client.call_json(
+        "get_project", {"organization": "nope", "project": "old-app"}
+    )
+
+    error = _error(reply)
+    assert error["category"] == "not_found"
+    assert error["field"] == "project"
+    assert error["value"] == "old-app"
+    assert error["message"] == (
+        "Project old-app was not found in nope, or the caller cannot see it."
+    )
+    assert error["next_step"] == "Check the identifier with the user."
+
+
+def test_get_project_permission_message_and_access(make_client: Any) -> None:
+    state = _state()
+    _projects(state)[0]["access"] = False
+
+    error = _error(_get_project(make_client(state), "old-app"))
+
+    assert error["message"] == "The caller has no access to project old-app."
+    assert error["next_step"] == "Tell the user which access is missing; do not retry."
+    assert error["required_access"].startswith("project access")

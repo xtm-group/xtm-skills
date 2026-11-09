@@ -791,7 +791,8 @@ def test_get_project_returns_details(make_stub: Any) -> None:
     assert data["description"] is None
     assert data["translation_memory_fillup"] is True
     assert data["machine_translation_fillup"] is False
-    assert data["ai_fillup"] is False
+    assert data["ai_fillup"] is None
+    assert data["type"] == "file_based"
     assert "datetime_created" in data and "datetime_modified" in data
 
 
@@ -869,9 +870,9 @@ def test_overview_filters_and_truncates(make_stub: Any) -> None:
 
 def test_unknown_slug_is_a_masked_error(make_stub: Any) -> None:
     stub = make_stub()
-    result = stub.call("get_project", {"organization": "eval-org", "project": "nope"})
+    result = stub.call("get_resources", {"organization": "eval-org", "project": "nope"})
     assert result["isError"] is True
-    assert _text(result) == "Error calling tool 'get_project'"
+    assert _text(result) == "Error calling tool 'get_resources'"
     assert stub.log_lines()[0]["outcome"] == "error"
     result = stub.call("get_resources", {"organization": "nope", "project": "p"})
     assert _text(result) == "Error calling tool 'get_resources'"

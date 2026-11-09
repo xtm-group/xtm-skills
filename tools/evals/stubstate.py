@@ -316,6 +316,8 @@ def _check_project(out: List[Problem], field: str, value: Any) -> None:
         name = _join(field, "settings")
         if _check_type(out, name, "map", settings):
             for key, setting in settings.items():
+                if key == "ai_fillup" and setting is None:
+                    continue
                 _check_type(out, _join(name, str(key)), "bool", setting)
     if "resources" in entry:
         _check_list(out, _join(field, "resources"), entry["resources"], _check_resource)
