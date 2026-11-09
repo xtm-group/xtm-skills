@@ -505,8 +505,9 @@ def test_a_failing_case_exits_1_naming_grader_reason_and_transcript(
         repo / "evals/cases/999/EV-999-01.yaml",
         _case_yaml(1, grader="{type: files, none: true}"),
     )
-    calls = _sessions(1)
-    calls[0]["write"] = {"notes.md": "hi\n"}
+    calls = _sessions(2)
+    for call in calls:
+        call["write"] = {"notes.md": "hi\n"}
     code, out = _main(repo, ["--spec", "999"], calls)
     data = _json(out)
     assert code == 1 and data["exit_code"] == 1
@@ -515,7 +516,26 @@ def test_a_failing_case_exits_1_naming_grader_reason_and_transcript(
     assert bad["grader"] == "files"
     assert "notes.md" in bad["reason"]
     assert (repo / bad["transcript"]).is_file()
-    assert bad["cost_usd"] == pytest.approx(0.01)
+    assert bad["cost_usd"] == pytest.approx(0.02)
+    assert _calls_made(repo.parent) == 2
+
+
+@needs_sandbox
+def test_a_case_that_fails_once_and_then_passes_is_a_pass_on_retry(
+    repo: Path,
+) -> None:
+    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    calls = _sessions(2)
+    calls[0]["write"] = {"notes.md": "hi\n"}
+    code, out = _main(repo, ["--spec", "999"], calls)
+    data = _json(out)
+    assert code == 0
+    assert data["counts"] == {"pass": 1, "fail": 0, "pending": 0, "error": 0}
+    assert data["passed_on_retry"] == ["EV-999-01 -"]
+    run = json.loads((repo / data["report"]).read_text(encoding="utf-8"))["runs"][0]
+    assert "notes.md" in run["first_try"]["reason"]
+    assert (repo / run["first_try"]["transcript"]).is_file()
+    assert run["cost_usd"] == pytest.approx(0.02)
 
 
 def test_selectors_pick_the_cases(repo: Path) -> None:
@@ -740,17 +760,18 @@ def test_a_two_prompt_case_is_one_row_naming_the_failing_prompt(repo: Path) -> N
         "graders:\n  - {type: files, none: true}\n"
     )
     _put(repo / "evals/cases/999/EV-999-01.yaml", case)
-    calls = _sessions(2)
+    calls = _sessions(4)
     calls[1]["write"] = {"notes.md": "hi\n"}
+    calls[3]["write"] = {"notes.md": "hi\n"}
     code, out = _main(repo, ["--spec", "999"], calls)
     data = _json(out)
     assert code == 1
     assert data["counts"]["fail"] == 1 and len(data["not_passed"]) == 1
     bad = data["not_passed"][0]
     assert bad["reason"].startswith("prompt 2")
-    assert bad["transcript"].endswith("EV-999-01/-/p2/transcript.jsonl")
+    assert bad["transcript"].endswith("EV-999-01-retry/-/p2/transcript.jsonl")
     assert (repo / bad["transcript"]).is_file()
-    assert bad["cost_usd"] == pytest.approx(0.02)
+    assert bad["cost_usd"] == pytest.approx(0.04)
 
 
 @needs_sandbox

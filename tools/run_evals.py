@@ -5,7 +5,12 @@
         [--json PATH] [--list] [--affected-base REF] [--deadline-minutes N]
 
 Each selector may repeat: values of one selector OR, different selectors AND;
-with none, every case runs. Each case runs once per path, with no retry. Pending
+with none, every case runs. Each case runs once per path; a run that fails
+(not one that errors) runs once more, and only a second fail counts: the row is
+the second run's, with the first's grader, reason and transcript in
+`first_try`, and the report lists a case that passed the second time under
+`passed_on_retry`. A model's wording and commands vary between runs, so one
+fail alone is not a regression. Pending
 cases are reported `pending` and not run (`--run-pending` runs them anyway and
 keeps the status). `--release` counts pending cases as failing, and a Claude
 Code version other than the pinned one as an error. Every run has a cost cap:
@@ -166,7 +171,6 @@ def _execute(
     case: Mapping[str, Any],
     path: str,
     run_dir: Path,
-    base: str,
     settings: Mapping[str, Any],
     left: float,
     root: Path,
@@ -175,6 +179,7 @@ def _execute(
     options: Mapping[str, Any],
 ) -> report.Row:
     """Run one case on one path and return its report row."""
+    base = run_dir.relative_to(root).as_posix()
     if not money.can_start(left):
         return report.row(
             case,
@@ -344,20 +349,31 @@ def main(
                     harness_error="run deadline reached",
                 )
             else:
-                run_dir = folder / str(case["id"]) / path
-                base = run_dir.relative_to(root).as_posix()
+                options = {"release": args.release, "run_pending": args.run_pending}
                 row = _execute(
                     case,
                     path,
-                    run_dir,
-                    base,
+                    folder / str(case["id"]) / path,
                     settings,
                     money.left(cap, spent),
                     root,
                     environ,
                     claude,
-                    {"release": args.release, "run_pending": args.run_pending},
+                    options,
                 )
+                if row["status"] == "fail":
+                    again = _execute(
+                        case,
+                        path,
+                        folder / f"{case['id']}-retry" / path,
+                        settings,
+                        money.left(cap, spent + float(row["cost_usd"])),
+                        root,
+                        environ,
+                        claude,
+                        options,
+                    )
+                    row = report.retried(row, again)
             spent += float(row["cost_usd"])
             rows.append(row)
             sys.stderr.write(
