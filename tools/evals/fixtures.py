@@ -63,15 +63,19 @@ def manifest(name: str, root: Optional[Path] = None) -> Dict[str, Any]:
 def native_strings(name: str, root: Optional[Path] = None) -> List[Dict[str, str]]:
     """The fixture's own `native_strings`: the `{key, text}` strings its code marks."""
     value = manifest(name, root).get("native_strings", [])
-    if not isinstance(value, list) or not all(
-        isinstance(item, dict)
-        and set(item) == {"key", "text"}
-        and isinstance(item["key"], str)
-        and isinstance(item["text"], str)
-        for item in value
+    if (
+        not isinstance(value, list)
+        or not all(
+            isinstance(item, dict)
+            and set(item) == {"key", "text"}
+            and isinstance(item["key"], str)
+            and isinstance(item["text"], str)
+            for item in value
+        )
+        or len({item["key"] for item in value}) != len(value)
     ):
         raise HarnessError(
-            f"fixture {name}: native_strings must be a list of {{key, text}} strings"
+            f"fixture {name}: native_strings must be a list of {{key, text}} strings with unique keys"
         )
     return [{"key": item["key"], "text": item["text"]} for item in value]
 

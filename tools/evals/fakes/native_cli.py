@@ -95,7 +95,7 @@ def _push_args(args: Sequence[str]) -> Tuple[str, bool]:
     for arg in args:
         if arg == "--fake":
             fake = True
-        elif arg == "--no-color":
+        elif arg in PUSH_OPTIONS:
             continue
         elif arg.startswith("-"):
             raise Unsupported(f"push option {arg.partition('=')[0]}")
@@ -121,6 +121,8 @@ def _pull_args(args: Sequence[str]) -> Tuple[str, str]:
             raise Unsupported(f"pull argument {name}")
         if dest in found:
             raise Unsupported(f"pull option {name} given twice")
+        if eq and not given:
+            raise Unsupported(f"pull option {name} has an empty value")
         if not eq:
             if index >= len(args):
                 raise Unsupported(f"pull option {name} needs a value")
@@ -143,7 +145,40 @@ def _count_files(pattern: str) -> int:
             if p.suffix in EXTENSIONS and "node_modules" not in p.parts
         ]
         return len(found)
-    return sum(1 for p in Path().glob(pattern) if p.is_file())
+    if path.is_absolute():
+        raise Unsupported("an absolute push pattern")
+    files = {
+        p for option in _braces(pattern) for p in Path().glob(option) if p.is_file()
+    }
+    return len(files)
+
+
+def _braces(pattern: str) -> List[str]:
+    """The patterns a `{a,b}` group stands for, one level at a time."""
+    start = pattern.find("{")
+    if start < 0:
+        return [pattern]
+    depth = 0
+    cuts = [start]
+    for index in range(start, len(pattern)):
+        char = pattern[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                cuts.append(index)
+                break
+        elif char == "," and depth == 1:
+            cuts.append(index)
+    else:
+        return [pattern]
+    head, tail = pattern[:start], pattern[cuts[-1] + 1 :]
+    return [
+        expanded
+        for first, last in zip(cuts, cuts[1:])
+        for expanded in _braces(head + pattern[first + 1 : last] + tail)
+    ]
 
 
 def _strings(settings: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -207,6 +242,7 @@ def _push(
         if entry is None:
             entry = {"key": item["key"], "translations": {}}
             resource["strings"].append(entry)
+            held[item["key"]] = entry
         if entry.get("source") != item["text"]:
             entry["source"] = item["text"]
             entry["updated"] = now
@@ -240,7 +276,10 @@ def _pull(
     # the bytes of `JSON.stringify`: minified, raw UTF-8, no final newline
     data = json.dumps(pulled, separators=(",", ":"), ensure_ascii=False)
     (Path(target) / f"{locale}.json").write_bytes(data.encode("utf-8"))
-    files.append((Path(target) / f"{locale}.json").as_posix())
+    written = Path(os.path.relpath(Path(target) / f"{locale}.json"))
+    files.append(
+        written.as_posix() if ".." not in written.parts else str(written.resolve())
+    )
     out.out(f"Pulling content for {locale} locale (1 of 1)... Done")
     return 0, True
 

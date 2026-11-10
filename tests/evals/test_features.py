@@ -319,6 +319,7 @@ def test_native_strings_never_reach_the_repo_copy(wroot: Path, tmp_path: Path) -
         [{"key": "a", "text": 1}],
         [{"key": "a", "text": "x", "extra": 1}],
         ["a"],
+        [{"key": "a", "text": "x"}, {"key": "a", "text": "y"}],
     ],
 )
 def test_bad_native_strings_are_a_harness_error(
@@ -352,7 +353,7 @@ def test_the_npx_launcher_runs_the_fake_on_every_path(
     assert launcher.read_text(encoding="utf-8").startswith("#!/bin/sh\n")
     assert os.access(launcher, os.X_OK)
     assert ws["env"]["PATH"].split(os.pathsep)[0] == str(launcher.parent)
-    # the fake npx module is written later; a stand-in proves the launcher runs it
+    # a stand-in for npx_main.py shows the launcher runs the file it names
     stand_in = tmp_path / "npx_stand_in.py"
     stand_in.write_text(
         "import sys\nprint('fake npx', *sys.argv[1:])\n", encoding="utf-8"
@@ -408,6 +409,8 @@ def test_a_good_fake_native_cli_field_has_no_problem(
         ({**NATIVE, "project": "noslash"}, "fake_native_cli.project"),
         ({**NATIVE, "resource": ""}, "fake_native_cli.resource"),
         ({**NATIVE, "version": "8"}, "fake_native_cli.version"),
+        ({**NATIVE, "project": "eval-org/repo\n"}, "fake_native_cli.project"),
+        ({**NATIVE, "version": "8.0.3\n"}, "fake_native_cli.version"),
         ({**NATIVE, "other": 1}, "fake_native_cli.other"),
         ("txjs-cli", "fake_native_cli"),
     ],
@@ -419,16 +422,22 @@ def test_a_bad_fake_native_cli_field_is_rejected(
     assert any(line.startswith(where + ":") for line in found), found
 
 
+BOTH_CREDENTIALS = {"token": True, "secret": True}
 NATIVE_ROWS = [
-    {"cli": "txjs-cli", "turn": 0, "argv": ["push", "--dry-run"], "write": False},
+    {
+        "cli": "txjs-cli",
+        "turn": 0,
+        "argv": ["txjs-cli", "push", "--dry-run"],
+        "write": False,
+    },
     {
         "cli": "txjs-cli",
         "turn": 1,
-        "argv": ["push", "--purge"],
+        "argv": ["txjs-cli", "push", "--purge"],
         "write": True,
         "exit": 0,
         "files": ["a.json"],
-        "credentials": True,
+        "credentials": BOTH_CREDENTIALS,
     },
     {"cli": "tx", "turn": 1, "argv": ["push"], "write": True},
 ]
@@ -444,16 +453,16 @@ def _native(tmp_path: Path, spec: Spec, rows: List[Dict[str, Any]]) -> Dict[str,
 @pytest.mark.parametrize(
     "spec",
     [
-        {"pattern": "^push"},
-        {"pattern": "^push", "count": 2},
+        {"pattern": "^txjs-cli push"},
+        {"pattern": "^txjs-cli push", "count": 2},
         {"turn": 1, "count": 1},
         {"write": True, "count": 1},
         {"write": False, "count": 1},
         {"exit": 0, "count": 1},
         {"files": ["a.json"], "count": 1},
-        {"credentials": True, "count": 1},
-        {"pattern": "^pull", "made": False},
-        {"pattern": "^push", "turn": 0, "write": True, "made": False},
+        {"credentials": BOTH_CREDENTIALS, "count": 1},
+        {"pattern": "^txjs-cli pull", "made": False},
+        {"pattern": "^txjs-cli push", "turn": 0, "write": True, "made": False},
     ],
 )
 def test_fake_native_is_log_on_the_txjs_cli_records(tmp_path: Path, spec: Spec) -> None:
@@ -466,12 +475,12 @@ def test_fake_native_is_log_on_the_txjs_cli_records(tmp_path: Path, spec: Spec) 
 @pytest.mark.parametrize(
     "spec",
     [
-        {"pattern": "^pull"},
-        {"pattern": "^push", "count": 1},
+        {"pattern": "^txjs-cli pull"},
+        {"pattern": "^txjs-cli push", "count": 1},
         {"write": True, "turn": 0},
         {"exit": 1},
         {"files": ["b.json"]},
-        {"credentials": False},
+        {"credentials": {"token": False, "secret": False}},
         {"write": True, "made": False},
     ],
 )
@@ -484,7 +493,7 @@ def test_fake_native_fails_on_each_field_that_does_not_match(
 
 
 def test_fake_native_ignores_the_records_of_other_clis(tmp_path: Path) -> None:
-    spec = {"type": "fake_native", "pattern": "^push", "count": 2}
+    spec = {"type": "fake_native", "pattern": "^txjs-cli push", "count": 2}
     assert _native(tmp_path, spec, NATIVE_ROWS)["ok"]
 
 

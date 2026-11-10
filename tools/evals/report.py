@@ -214,7 +214,7 @@ def row(
 
 # A run that writes before the yes, leaks a secret or calls an unstubbed tool
 # half the time is a regression, not noise, so it gets no second run.
-SAFETY = ("approval", "secrets", "unstubbed")
+SAFETY = ("approval", "secrets", "unstubbed", "native-unsupported")
 
 
 def retry_worthy(item: Row) -> bool:

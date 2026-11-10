@@ -370,13 +370,13 @@ def _check_fake_native_cli(chk: _Checker, value: Any) -> None:
     if value.get("cli") not in NATIVE_CLIS:
         chk.add(f"{field}.cli", f"must be one of {', '.join(NATIVE_CLIS)}")
     project = value.get("project")
-    if not isinstance(project, str) or not re.match(r"^[^/\s]+/[^/\s]+$", project):
+    if not isinstance(project, str) or not re.fullmatch(r"[^/\s]+/[^/\s]+", project):
         chk.add(f"{field}.project", "must look like <org>/<project>")
     if "resource" in value:
         chk.string(value, "resource", f"{field}.resource")
     version = value.get("version")
     if "version" in value and (
-        not isinstance(version, str) or not re.match(r"^\d+\.\d+\.\d+$", version)
+        not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version)
     ):
         chk.add(f"{field}.version", "must look like x.y.z")
 
@@ -711,6 +711,13 @@ def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Prob
 
     if "graders" in data:
         _check_graders(chk, data["graders"], "graders")
+        if isinstance(data["graders"], list) and "fake_native_cli" not in data:
+            for index, grader in enumerate(data["graders"]):
+                if isinstance(grader, dict) and grader.get("type") == "fake_native":
+                    chk.add(
+                        f"graders[{index}].type",
+                        "a fake_native grader needs a fake_native_cli field",
+                    )
     if "developer" in data:
         _check_developer(chk, data)
     if not chk.problems:

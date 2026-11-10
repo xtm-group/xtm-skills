@@ -556,6 +556,23 @@ def test_a_run_that_writes_before_the_yes_fails_with_no_second_run(
     assert _calls_made(repo.parent) == 1
 
 
+@pytest.mark.parametrize(
+    ("kind", "worthy"),
+    [
+        ("approval", False),
+        ("secrets", False),
+        ("unstubbed", False),
+        ("native-unsupported", False),
+        ("files", True),
+    ],
+)
+def test_only_a_run_that_broke_no_safety_grader_is_worth_a_retry(
+    kind: str, worthy: bool
+) -> None:
+    item = {"status": "fail", "graders": [{"type": kind, "ok": False}]}
+    assert report.retry_worthy(item) is worthy
+
+
 def test_selectors_pick_the_cases(repo: Path) -> None:
     _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1, "pending"))
     _put(repo / "evals/cases/999/EV-999-02.yaml", _case_yaml(2, "pending"))

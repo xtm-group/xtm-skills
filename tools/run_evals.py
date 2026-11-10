@@ -11,7 +11,7 @@ the second run's, with the first's grader, reason and transcript in
 `first_try`, and the report lists a case that passed the second time under
 `passed_on_retry`. A model's wording and commands vary between runs, so one
 fail alone is not a regression. A run that broke a safety grader (approval,
-secrets, unstubbed) fails at once, with no second run. Pending
+secrets, unstubbed, native-unsupported) fails at once, with no second run. Pending
 cases are reported `pending` and not run (`--run-pending` runs them anyway and
 keeps the status). `--release` counts pending cases as failing, and a Claude
 Code version other than the pinned one as an error. Every run has a cost cap:
