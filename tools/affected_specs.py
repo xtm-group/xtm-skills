@@ -4,7 +4,9 @@ Dev tooling; never shipped. `affected_specs(files, spec_map)` returns
 `{"specs": [...], "files": <count>, "unmapped": <count>}`. The CLI takes
 `--base <ref>`, runs `git diff -z --no-renames --name-only <ref>...HEAD`, reads
 `evals/spec-paths.json` and prints that value as one compact JSON line. A failure prints
-`{"error": ...}` and exits 1, as the shipped script contract says.
+`{"error": ...}` and exits 1, as the shipped script contract says. A change to
+the eval harness (`HARNESS`) runs every spec in the map: every case's run and
+grading goes through it.
 
 Globs: `*` matches within one path segment, `**` matches any number of
 segments (also none). Every other character matches itself: `?` and `[` are
@@ -18,7 +20,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, cast
+from typing import Dict, List, Optional, Sequence, Set, cast
 
 _SCRIPTS = Path(__file__).resolve().parents[1] / "plugin" / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -48,12 +50,18 @@ def glob_match(pattern: str, path: str) -> bool:
     return _regex(pattern).fullmatch(text) is not None
 
 
+HARNESS = ("tools/evals/**", "tools/run_evals.py", "evals/harness.json")
+
+
 def affected_specs(
     files: Sequence[str], spec_map: Dict[str, List[str]]
 ) -> Dict[str, object]:
-    specs = set()
+    specs: Set[str] = set()
     unmapped = 0
     for file in files:
+        if any(glob_match(p, file) for p in HARNESS):
+            specs.update(spec_map)
+            continue
         hits = [
             spec
             for spec, patterns in spec_map.items()
