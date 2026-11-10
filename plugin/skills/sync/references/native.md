@@ -73,10 +73,10 @@ Reached from file-sync.md's setup-type precondition, or for a cache refresh. Do 
 
 ### NS4. Native pull
 1. **No pull.** Django has none: "Translations reach the app over the air; there is nothing to pull." No command and no error; a workflow goes on.
-2. **Progress.** Call `get_resource_language_stats` once on the Native resource: one summary line, then one line per language as `fr 100% (5/5)`: code, percent (translated / total, rounded half up), then (translated/total).
+2. **Progress.** Call `get_resource_language_stats` once on the Native resource: one summary line, then one line per language as `fr 100% (5/5)`: code, percent (translated / total, rounded half up), then (translated/total). It helps choose languages and can lag behind what Transifex holds: never say from it that a file will be empty, that the project has no strings or that a push should come first.
 3. **Languages.** None named: ask with the progress "Which languages? Reply with the codes, for example `fr` or `fr, de`." Name and skip a code the project lacks.
 4. **L1 preview.** The languages, each file `<folder>/<code>.json` marked "new" or "overwrites the local file" (folder from the developer, an earlier pull, else `translations`), and "Runs: `<run line>`" with the pull command. Ask "Apply these \<n> changes? yes / no" (n = files; "Apply this change? yes / no" for one).
-5. **Yes to L1:** run exactly that run line once, then `git status --porcelain -- <folder>` and check each approved file exists. Report the files written; name any requested file not written and any other file changed. Anything else: "No file was written."
+5. **Yes to L1:** run exactly that run line once, then `git status --porcelain -- <folder>` and check each approved file exists. Read each written file and count its top-level keys, the strings it holds. Report each file written as "`<file>`: \<k> strings", from that count, never from the progress; name any requested file not written and any other file changed. Anything else: "No file was written."
 
 ### NS5. Cache refresh
 When translations changed in Transifex but the app shows old ones, say in two lines that delivery is cached and can lag. Then NS1 and NS2, and preview "Refresh the delivery cache of `<project>`. Runs: `<run line>`" with the invalidate command and "Apply this change? yes / no". Yes: run exactly that line once; on success say "Cache refresh requested; the app shows the new translations on its next fetch." No: "Nothing was refreshed." A successful refresh gets no MCP read: it changes nothing the project holds.
