@@ -22,6 +22,7 @@ recorded. Dev tooling; never shipped.
 from __future__ import annotations
 
 import datetime
+import io
 import json
 import os
 import sys
@@ -257,6 +258,10 @@ def _run(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    for stream in (sys.stdout, sys.stderr):
+        # UTF-8 as the real CLI prints it (its marks), not the locale's code page
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     try:
         folder = records.records_dir()
     except RuntimeError as err:
