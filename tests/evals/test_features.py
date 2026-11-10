@@ -332,7 +332,9 @@ def test_bad_native_strings_are_a_harness_error(
 def test_no_fake_native_files_without_the_field(wroot: Path, tmp_path: Path) -> None:
     ws = _prepare(wroot, tmp_path / "run", _case(fixture="empty"))
     assert not (Path(ws["records"]) / "fake-native.json").exists()
-    assert not (Path(ws["run_dir"]) / "bin" / "npx").exists()
+    npx = Path(ws["run_dir"]) / "bin" / "npx"
+    # a link to a real `npx` on the PATH is kept; only the fake launcher is not
+    assert not npx.exists() or npx.is_symlink()
 
 
 @POSIX_SH
