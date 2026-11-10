@@ -63,7 +63,7 @@ description: >-
 
 **Push source.** When the developer asks to push source strings, or the localize workflow reaches this step within their request, read [references/file-sync.md](references/file-sync.md), then follow [references/push-source.md](references/push-source.md).
 
-**After a push.** On the developer's yes to a source or translation push preview, read [references/after-a-push.md](references/after-a-push.md) before running anything. For a source push, start with its step 0; for a translation push, follow push-translations.md's After the yes.
+**After a push.** On the developer's yes to a file-based source or translation push preview (a Native push follows native.md alone), read [references/after-a-push.md](references/after-a-push.md) before running anything. For a source push, start with its step 0; for a translation push, follow push-translations.md's After the yes.
 
 **Pull translations.** When the developer asks to pull translations, or the localize workflow reaches this step within their request, read [references/file-sync.md](references/file-sync.md), then follow [references/pull-translations.md](references/pull-translations.md).
 
