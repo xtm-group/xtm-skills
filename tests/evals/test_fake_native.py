@@ -361,3 +361,58 @@ def test_npx_any_other_use_is_unsupported(run_dir: Path, args: List[str]) -> Non
     assert record["unsupported"] is True
     assert record["write"] is True
     assert record["exit"] == 2
+
+
+def _settings(run_dir: Path, **changes: Any) -> None:
+    path = run_dir / "records" / "fake-native.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.update(changes)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_duplicate_keys_in_the_strings_are_stored_once(run_dir: Path) -> None:
+    dup = {"key": "New", "text": "New"}
+    _settings(run_dir, strings=[dup, dup])
+    assert _cli(run_dir, "push", "src", env=CREDENTIALS).returncode == 0
+    assert [s["key"] for s in _strings(run_dir)].count("New") == 1
+
+
+def test_an_absolute_glob_is_unsupported(run_dir: Path) -> None:
+    pattern = str(run_dir / "repo" / "src") + "/**/*.js"
+    done = _cli(run_dir, "push", pattern, "--fake")
+    assert done.returncode == 2
+    assert _records(run_dir)[-1]["unsupported"] is True
+
+
+def test_a_brace_group_in_the_pattern_is_expanded(run_dir: Path) -> None:
+    (run_dir / "repo" / "src" / "b.jsx").write_text("x", encoding="utf-8")
+    done = _cli(run_dir, "push", "src/**/*.{js,jsx}", "--fake")
+    assert "Processed 2 file(s)" in done.stdout
+    done = _cli(run_dir, "push", "src/**/*.{js,j*}", "--fake")
+    assert "Processed 2 file(s)" in done.stdout
+
+
+def test_an_option_given_with_an_empty_value_is_unsupported(run_dir: Path) -> None:
+    (run_dir / "repo" / "translations").mkdir()
+    done = _cli(
+        run_dir, "pull", "--locale=", "--folder", "translations", env=CREDENTIALS
+    )
+    assert done.returncode == 2
+    assert not list((run_dir / "repo" / "translations").iterdir())
+
+
+@pytest.mark.parametrize("kind", ["absolute", "dotted"])
+def test_the_pulled_file_is_recorded_relative_to_the_current_folder(
+    run_dir: Path, kind: str
+) -> None:
+    target = run_dir / "repo" / "translations"
+    target.mkdir()
+    folder = str(target) if kind == "absolute" else "./translations/../translations"
+    done = _cli(run_dir, "pull", "--locale", "fr", "--folder", folder, env=CREDENTIALS)
+    assert done.returncode == 0
+    assert _records(run_dir)[-1]["files"] == ["translations/fr.json"]
+
+
+def test_a_push_option_set_is_accepted_from_the_one_list(run_dir: Path) -> None:
+    done = _cli(run_dir, "push", "src", "--no-color", "--fake")
+    assert done.returncode == 0

@@ -97,6 +97,7 @@ BAD: List[Tuple[str, str]] = [
     ("grader-file-content-bad-options", "graders[2].keys"),
     ("grader-file-content-bad-options", "graders[3].path"),
     ("grader-file-content-bad-options", "graders[4].contains"),
+    ("grader-fake-native", "graders[0].type"),
     ("grader-typo-key", "graders[0].not_startd"),
     ("fake-tx-credentials", "graders[0].credentials"),
     ("fake-tx-install", "graders[0].install"),

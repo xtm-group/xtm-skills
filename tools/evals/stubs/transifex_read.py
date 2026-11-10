@@ -4,7 +4,9 @@
 Each one answers from the stub state and mirrors the hosted server's result
 fields. Every handler first checks the connection, so a state that is not
 signed in, or holds an invalid token, fails the same way for all of them. A
-slug that is not in the state raises `LookupError`, which the server masks.
+slug that is not in the state raises `LookupError`, which the server masks;
+`get_project` instead returns the project tools' error object: `not_found` for an
+unknown organization or project, `permission` for a project whose `access` is false.
 
 The state holds no timestamps for projects, so a project is created at a fixed
 instant and modified when its newest resource was.
