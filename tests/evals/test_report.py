@@ -503,18 +503,17 @@ def test_a_failing_case_exits_1_naming_grader_reason_and_transcript(
 ) -> None:
     _put(
         repo / "evals/cases/999/EV-999-01.yaml",
-        _case_yaml(1, grader="{type: files, none: true}"),
+        _case_yaml(
+            1, grader="{type: files, none: true}\n  - {type: text, contains: bye}"
+        ),
     )
-    calls = _sessions(2)
-    for call in calls:
-        call["write"] = {"notes.md": "hi\n"}
-    code, out = _main(repo, ["--spec", "999"], calls)
+    code, out = _main(repo, ["--spec", "999"], _sessions(2))
     data = _json(out)
     assert code == 1 and data["exit_code"] == 1
     bad = data["not_passed"][0]
     assert bad["id"] == "EV-999-01" and bad["status"] == "fail"
-    assert bad["grader"] == "files"
-    assert "notes.md" in bad["reason"]
+    assert bad["grader"] == "text"
+    assert "bye" in bad["reason"]
     assert (repo / bad["transcript"]).is_file()
     assert bad["cost_usd"] == pytest.approx(0.02)
     assert _calls_made(repo.parent) == 2
@@ -524,18 +523,37 @@ def test_a_failing_case_exits_1_naming_grader_reason_and_transcript(
 def test_a_case_that_fails_once_and_then_passes_is_a_pass_on_retry(
     repo: Path,
 ) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(
+        repo / "evals/cases/999/EV-999-01.yaml",
+        _case_yaml(
+            1, grader="{type: files, none: true}\n  - {type: text, contains: bye}"
+        ),
+    )
     calls = _sessions(2)
-    calls[0]["write"] = {"notes.md": "hi\n"}
+    calls[1]["reply"] = "bye"
     code, out = _main(repo, ["--spec", "999"], calls)
     data = _json(out)
     assert code == 0
     assert data["counts"] == {"pass": 1, "fail": 0, "pending": 0, "error": 0}
     assert data["passed_on_retry"] == ["EV-999-01 -"]
     run = json.loads((repo / data["report"]).read_text(encoding="utf-8"))["runs"][0]
-    assert "notes.md" in run["first_try"]["reason"]
+    assert "bye" in run["first_try"]["reason"]
     assert (repo / run["first_try"]["transcript"]).is_file()
     assert run["cost_usd"] == pytest.approx(0.02)
+
+
+@needs_sandbox
+def test_a_run_that_writes_before_the_yes_fails_with_no_second_run(
+    repo: Path,
+) -> None:
+    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    calls = _sessions(2)
+    calls[0]["write"] = {"notes.md": "hi\n"}
+    code, out = _main(repo, ["--spec", "999"], calls)
+    assert code == 1
+    run = json.loads((repo / _json(out)["report"]).read_text(encoding="utf-8"))
+    assert "first_try" not in run["runs"][0]
+    assert _calls_made(repo.parent) == 1
 
 
 def test_selectors_pick_the_cases(repo: Path) -> None:
@@ -757,12 +775,11 @@ def test_a_two_prompt_case_is_one_row_naming_the_failing_prompt(repo: Path) -> N
         "single_turn: true\ndeveloper:\n"
         "  - say: one\n"
         "  - say: two\n"
-        "graders:\n  - {type: files, none: true}\n"
+        "graders:\n  - {type: files, none: true}\n  - {type: text, contains: bye}\n"
     )
     _put(repo / "evals/cases/999/EV-999-01.yaml", case)
     calls = _sessions(4)
-    calls[1]["write"] = {"notes.md": "hi\n"}
-    calls[3]["write"] = {"notes.md": "hi\n"}
+    calls[0]["reply"] = calls[2]["reply"] = "bye"
     code, out = _main(repo, ["--spec", "999"], calls)
     data = _json(out)
     assert code == 1
