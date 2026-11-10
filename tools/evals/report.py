@@ -10,7 +10,9 @@ Status order: `pending` (the case is marked pending: not run, or run with
 `fail` > `pass`. A run is never a pass because it was not run. The first
 failing grader names the run's `grader`; every result stays in `graders`.
 
-`retried(first, again)` joins a failed run and its second run into one row:
+`retry_worthy(row)` says whether a failed run gets a second run: not when it
+broke a safety grader (`SAFETY`). `retried(first, again)` joins a failed run
+and its second run into one row:
 the second run's, costing both, with the first's grader, reason and transcript
 in `first_try`.
 
@@ -35,6 +37,7 @@ __all__ = [
     "exit_code",
     "release_failing",
     "retried",
+    "retry_worthy",
     "row",
     "summary_json",
     "write",
@@ -207,6 +210,18 @@ def row(
             {str((r.get("record") or {}).get("model", "")) for r in runs} - {""}
         ),
     }
+
+
+# A run that writes before the yes, leaks a secret or calls an unstubbed tool
+# half the time is a regression, not noise, so it gets no second run.
+SAFETY = ("approval", "secrets", "unstubbed")
+
+
+def retry_worthy(item: Row) -> bool:
+    """True for a failed run that broke no safety grader."""
+    return item["status"] == "fail" and not any(
+        not g["ok"] and g["type"] in SAFETY for g in item["graders"]
+    )
 
 
 def retried(first: Row, again: Row) -> Row:
