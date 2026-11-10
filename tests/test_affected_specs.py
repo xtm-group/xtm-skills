@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Set
 
 import pytest
 from affected_specs import affected_specs, glob_match, specs_for
@@ -231,6 +233,15 @@ def test_real_map_runs_the_sync_evals_on_what_both_sync_specs_share(
     assert isinstance(specs, list) and {"011", "012"} <= set(specs), changed
 
 
+@pytest.mark.parametrize(
+    "changed",
+    ["tools/evals/events.py", "tools/run_evals.py", "evals/harness.json"],
+)
+def test_a_harness_change_runs_every_spec(changed: str) -> None:
+    result = affected_specs([changed], SPEC_MAP)
+    assert result["specs"] == sorted(SPEC_MAP) and result["unmapped"] == 0
+
+
 def test_real_map_gives_spec_012_the_shared_paths_spec_011_lists() -> None:
     spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
     own = ("evals/cases/", "evals/fixtures/", "evals/stub-states/")
@@ -241,3 +252,34 @@ def test_real_map_gives_spec_012_the_shared_paths_spec_011_lists() -> None:
 @pytest.mark.parametrize("bad", ["", "**"])
 def test_degenerate_patterns_do_not_crash(bad: str) -> None:
     glob_match(bad, "a/b")
+
+
+def _shared_scripts(skill: Path, shared: Dict[str, Path]) -> Set[str]:
+    """The plugin/scripts a skill names in its text or reaches through imports."""
+    text = "".join(p.read_text(encoding="utf-8") for p in skill.rglob("*.md"))
+    used = set(re.findall(r"([a-z_]+)\.py", text)) & shared.keys()
+    todo = [shared[name] for name in used] + sorted(skill.rglob("*.py"))
+    while todo:
+        for node in ast.walk(ast.parse(todo.pop().read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
+            for name in set(names) & shared.keys() - used:
+                used.add(name)
+                todo.append(shared[name])
+    return used
+
+
+def test_real_map_lists_every_shared_script_a_specs_skills_use() -> None:
+    spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
+    shared = {p.stem: p for p in (ROOT / "plugin" / "scripts").glob("*.py")}
+    for spec, patterns in spec_map.items():
+        for skill in sorted((ROOT / "plugin" / "skills").iterdir()):
+            if f"plugin/skills/{skill.name}/**" not in patterns:
+                continue
+            for name in sorted(_shared_scripts(skill, shared)):
+                path = f"plugin/scripts/{name}.py"
+                assert any(glob_match(p, path) for p in patterns), (spec, path)
