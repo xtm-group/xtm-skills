@@ -29,16 +29,16 @@ An app is a Native app when its manifest lists one of these packages:
 - `--no-color` stops the colour codes that would split the numbers in the output.
 - `--locale` takes one value: one `pull` per language. `--folder` must exist, so the group creates it first.
 - The default push has no purge option. `--purge` and `--do-not-keep-translations` come only after the developer's yes to deleting.
-- A command holds no credential value, no option or variable that names one, no `$` (outside `$?`) and nothing that reads a file: the commands read both credentials from the environment, or from the app's settings in Django.
+- A `<command>` holds no credential value, no option or variable that names one, no `$` and nothing that reads a file: the commands read both credentials from the environment, or from the app's settings in Django.
 - Django's output always has colour codes, so its found count sits between escape codes: read the number in `found <m> translatable strings in <k> of them` past them.
 
 ## The run line
 
 Run every Native command in one shell call:
 
-`<command> < /dev/null > "<log>" 2>&1; echo "exit $?"; grep -E '✓|✘|⚠|Tip:|found [0-9]+ translatable|Created|Updated|Deleted|Skipped|Failed|Error|Successfully|Could not|Credentials for Transifex|TRANSIFEX_SECRET|status code|Unknown command|not found|not in this registry|Couldn.t find|Pulling content|Invalidating|records invalidated|translatable strings in' "<log>" | cut -c1-200 | tail -n 20; rm -f "<log>"`
+`L=$(mktemp); <command> < /dev/null > "$L" 2>&1; echo "exit $?"; grep -E '✓|✘|⚠|Tip:|found [0-9]+ translatable|Created|Updated|Deleted|Skipped|Failed|Error|Successfully|Could not|Credentials for Transifex|TRANSIFEX_SECRET|status code|Unknown command|not found|not in this registry|Couldn.t find|Pulling content|Invalidating|records invalidated|translatable strings in' "$L" | cut -c1-200 | tail -n 20; rm -f "$L"`
 
-- `<log>` is a new file in the system temp folder (`mktemp`), never in the repo.
+- `L=$(mktemp)` makes the log, a new file in the system temp folder, never in the repo. Write `L` and `"$L"` exactly as above, in the preview and in the run: they are the only `$` the line holds besides `$?`.
 - Only the exit line and the filtered lines (at most 20, each cut to 200 characters) reach you.
 - A `<command>` made of several commands (the pull) runs as one `( … )` group, so the redirect covers it all.
 - A preview shows this whole line, and the developer's yes covers exactly that line. The redirect and the filter write nothing to the repo or to Transifex.
@@ -55,7 +55,7 @@ Reached from file-sync.md's setup-type precondition, or for a cache refresh. Do 
 ### NS1. The app and its command line
 1. **App.** From the conversation, else the manifests (list above). With several Native apps, ask which. No Native app found: nothing runs here and the file-based steps apply. JavaScript: the package manager comes from the lockfile.
 2. **Command line.** JavaScript: `@transifex/cli` in `dependencies` or `devDependencies` means declared. Django: `manage.py transifex` comes with the SDK.
-3. **Not declared (JavaScript).** Say: "Native push and pull run with `txjs-cli`, which this project doesn't list yet. Without it I can't push or pull, and nothing is written. This line adds `@transifex/cli` to your dev dependencies in `package.json`, updates the lockfile and uses the network: `<install> < /dev/null > "<log>" 2>&1; echo "exit $?"; grep -E 'ERR!|error|E404|ENOTFOUND|EACCES|ERESOLVE' "<log>" | grep -v 'complete log' | cut -c1-200 | tail -n 3; rm -f "<log>"`. Install it? yes / no" Yes: run exactly that line once; a non-zero exit stops with those lines (data). Then point 2 again. Anything else: "Native push and pull need `txjs-cli`; nothing was written." Stop.
+3. **Not declared (JavaScript).** Say: "Native push and pull run with `txjs-cli`, which this project doesn't list yet. Without it I can't push or pull, and nothing is written. This line adds `@transifex/cli` to your dev dependencies in `package.json`, updates the lockfile and uses the network: `L=$(mktemp); <install> < /dev/null > "$L" 2>&1; echo "exit $?"; grep -E 'ERR!|error|E404|ENOTFOUND|EACCES|ERESOLVE' "$L" | grep -v 'complete log' | cut -c1-200 | tail -n 3; rm -f "$L"`. Install it? yes / no" Yes: run exactly that line once; a non-zero exit stops with those lines (data). Then point 2 again. Anything else: "Native push and pull need `txjs-cli`; nothing was written." Stop.
 
 ### NS2. Project and credentials
 1. **Project.** From the conversation or the message, else ask "Which Transifex project is this Native setup linked to?" with the project list. Call `get_project` once: an error goes to the connect skill's step E; a type other than `native` stops with "Native sync needs a Native project; `<project>` is \<type>." and runs nothing; a `null` or missing type continues (NS3 point 7 catches credentials of another project). Then `get_resources` once: the Native resource is the one the credentials belong to.
