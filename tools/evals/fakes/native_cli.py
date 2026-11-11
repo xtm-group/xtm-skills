@@ -129,7 +129,7 @@ def _count_files(pattern: str) -> int:
             if p.suffix in EXTENSIONS and "node_modules" not in p.parts
         ]
         return len(found)
-    if path.is_absolute():
+    if path.anchor:  # absolute, or rooted (`/x` on Windows), which glob refuses
         raise Unsupported("an absolute push pattern")
     files = {
         p for option in _braces(pattern) for p in Path().glob(option) if p.is_file()
