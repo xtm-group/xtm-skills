@@ -1527,13 +1527,13 @@ def pull_diff(
                 "added": sum(line["local"] is None for line in lines),
                 "dropped": sum(line["transifex"] is None for line in lines),
                 "untranslated": untranslated,
-                # windowed after the loop: what replaces or drops local text
-                # first, added keys last
-                "lines": lines,
+                # windowed after the loop: only what replaces or drops local
+                # text, as added keys are counted, never listed
+                "lines": [line for line in lines if line["local"] is not None],
                 "lines_more": 0,
             }
         )
-    _windows(files, lambda line: line["local"] is not None)
+    _windows(files, lambda line: True)
     preview = {
         "files": files,
         "whole": whole,
@@ -1631,6 +1631,7 @@ def source_diff(
                 **({"notes": notes} if notes else {}),
                 "lines": shown,
                 "lines_more": more,
+                "added": sum(e["op"] == "added" for e in lines),
                 "replaced": [_display(e["key"]) for e in lines if e["op"] == "changed"],
                 "dropped": [_display(e["key"]) for e in lines if e["op"] == "removed"],
             }

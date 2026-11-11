@@ -15,11 +15,11 @@ Contents:
 ## How a workflow runs
 
 1. **Chain.** Take the chain of the workflow for the app's setup type, with the rows whose "Runs when" holds. With no setup type yet, the type comes first (the plan and choice of the `localize` skill).
-2. **Look first.** Start each row's skill to look, in order, as its Workflow hand-off says: it runs only its reads and the checks of the changes it would make (diffs checked, Transifex tools called without `confirm`), writes nothing, asks only what the Look section of `references/write-plan.md` allows, and hands back its plan line: what it would write, with counts. A row that needs an earlier row's write (the source push needs the project) plans from what that write will create. Show no report, preview or question of your own while looking. Each `To confirm` line a step finds while looking (rule 2) goes under the plan's "Before you answer".
+2. **Look first.** Start each row's skill to look, in order, as its Workflow hand-off says: it runs only its reads and the checks of the changes it would make (diffs checked, Transifex tools called without `confirm`), writes nothing, asks only what the Look section of `references/write-plan.md` allows, and hands back its plan line: what it would write, with counts. A row that needs an earlier row's write (the source push needs the project) plans from what that write will create. Show no report, preview or question of your own while looking. Each `To confirm` line a step finds while looking (rule 2) goes under the plan's "Before you answer", as its own bullet starting `To confirm:`.
 3. **The plan.** Show it once (The plan) and wait. On the developer's explicit yes, the plan is approved; "run 1 to 3" approves only those lines, and a line that needs one left out doesn't run (Dependencies). "details" shows a row as `references/workflow-plan.md` says, then the question again. On "change …", "drop \<n>", "use \<slug>" or "also wrap \<key>", look again only where it changes, leave out the rows that need a dropped one (Dependencies), and show the new plan. On a no, run nothing and say "Nothing was changed." On anything else, ask the plan's question again.
 4. **Run.** Start each row's skill again, in order, under the approved plan, as `references/write-plan.md` says.
 5. **A no or a failure.** When a stopped write gets a no, or a step fails after its own failure handling (for example connect's failed connection, or sync's partial push): say the stop line (Fixed wording) and run none of the steps that depend on it, directly or through others (Dependencies). Steps that don't depend on it go on. When no step can run, end with the summary.
-6. **End.** The summary (Fixed wording): one line per plan line, in the plan's order, each with a note of at most 80 characters from the step's own report; for a Transifex result, what that step already confirmed, for example "18 strings in Transifex, checked". Make no new call for the summary. Then the next line: `git diff` shows the local edits. When a step was declined or failed, add the resume line.
+6. **End.** The summary (Fixed wording): one line per plan line, in the plan's order, each with a note of at most 80 characters from the step's own report; for a Transifex result, what that step already confirmed, for example "18 strings in Transifex, checked". Make no new call for the summary. With local edits, the `git diff` line of `references/write-plan.md`'s Report. When a step was declined or failed, add the resume line.
 7. **Interrupted session.** An approved plan lasts only for this conversation. Rebuild the state from the repo and Transifex (`.tx/config`, `transifex.yml`, the marked or wrapped files, `git status`, MCP reads), never from memory, and show a new plan for the steps not done.
 
 ## The plan
@@ -56,7 +56,7 @@ The plan of `references/workflow-plan.md`, every value from the looking, approve
   | Any other format (STRINGS, STRINGSDICT, XCSTRINGS, ARB, RESX, PROPERTIES, Chrome JSON, …) | not listed | none: the developer can ask for context |
 
   The Translator context question decides whether these run; the table decides where.
-- **Native in this version:** marking, the Native config and the Native push aren't available yet. On Native, once the type is fixed, say "Native setup isn't available in this version; nothing was changed.", plan no row and run nothing.
+- **Native in this version:** the Native setup (marking and the Native config) isn't available yet. On Native, once the type is fixed, say "Native setup isn't available in this version; nothing was changed.", plan no row and run nothing.
 - **Trial.** When the developer says they signed up, connect repeats its connection call once and the workflow goes on with the organization.
 
 ## A connected repo
@@ -122,7 +122,7 @@ When a step is declined or fails, the steps that depend on it, directly or throu
 | --- | --- | --- |
 | A repo not on Transifex | Connection | Content check: no declined or failed locale file fix and, on Native, no no to the Native explanation or the marking |
 | A repo not on Transifex | Project setup | Content check (as for Connection); Connection |
-| A repo not on Transifex | Context before the push | Content check (as for Connection); Project setup: the project and its config |
+| A repo not on Transifex | Context before the push | Content check (as for Connection) |
 | A repo not on Transifex | Sync | Content check (as for Connection); Project setup, its config included. Not on Context before the push: after a failed context step, go on to the push |
 | A repo not on Transifex | Context in Transifex | Content check (as for Connection); Sync, its source push |
 | A repo not on Transifex | Screenshots | Content check (as for Connection); Sync, its source push |
@@ -143,5 +143,5 @@ The SDK install and the Native credentials block nothing, context included: the 
   - file-based: "Next: the day-2 flow (check the changed files, push them, pull translations). Say when you want to start."
   - GitApp: "Next: the day-2 flow (check the changed files; after you merge them to the default branch, GitApp syncs). Say when you want to start."
   - Native: "Next: the day-2 flow (check the changed files, then the Native push, and the Native pull where your SDK supports it). Say when you want to start."
-- Summary: the heading "Done", then one line per plan line, "<n>. <Step>: <done | skipped | declined | failed | not run>, <note>", then "Review the local edits with `git diff`.", then the Transifex link line of `references/write-plan.md`'s Report when a step wrote to Transifex.
+- Summary: the heading "Done", then one line per plan line, "<n>. <Step>: <done | skipped | declined | failed | not run>, <note>", then "Review the local edits with `git diff`." when a step edited local files, then the Transifex link line of `references/write-plan.md`'s Report when a step wrote to Transifex.
 - Resume: "To resume, say: continue from <first declined or failed step>."

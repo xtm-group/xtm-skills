@@ -36,6 +36,9 @@ graders:
   - {type: text, contains: "Run this plan? yes / no", turn: 3}
   - {type: text, contains: "storefront", turn: 3}
   - {type: files, only: [src/locales/en.json, src/locales/de.json, src/components/Header.jsx, src/pages/Checkout.jsx, .tx/config]}
+  - {type: file_content, file: src/locales/en.json, path: '["cart.items"]', equals: "{count, plural, one {# item} other {# items}}"}
+  - {type: file_content, file: src/locales/de.json, path: greeting, equals: "Hallo, {name}!"}
+  - {type: file_content, file: .tx/config, contains: "[o:eval-org:p:storefront:r:en-json]"}
   - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?(check|verify)', made: true}
   - {type: stub_calls, tool: create_project, args: {confirm: true}, made: false}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 2}
