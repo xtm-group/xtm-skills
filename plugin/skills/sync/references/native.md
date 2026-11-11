@@ -45,6 +45,8 @@ Run every Native command in one shell call:
 
 ## Steps
 
+Each quoted line in this file is fixed text: copy it exactly, filling in only the \<placeholders>, never reworded or replaced by a heading.
+
 Order for every operation: NS0; NS1 points 1 and 2; for a pull, NS4 point 1; NS2 point 2 (credentials); NS2 point 1 (project, MCP reads only); NS1 point 3 (install offer); then the operation's own section. Before the first MCP read of the session, run the connect skill's connection check (rule 8). Keep in the conversation: the project, the app's SDK, runner and pattern, the presence result, whether the how-to was given, the counts before a push.
 
 ### NS0. Entry
