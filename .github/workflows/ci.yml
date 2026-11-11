@@ -74,8 +74,13 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.304
       - name: Install Linux sandbox packages
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat
+          # the runner's mirror list starts with azure.archive.ubuntu.com, which
+          # stopped resolving on 11 Nov 2026 and failed every evals job; the main
+          # archive serves the same packages
+          sudo grep -rl 'mirror+file:/etc/apt/apt-mirrors.txt' /etc/apt \
+            | xargs -r sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|http://archive.ubuntu.com/ubuntu/|'
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y bubblewrap socat
           # Ubuntu 24.04 keeps unprivileged user namespaces from setting up their
           # own network, so every sandboxed command fails on loopback
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
