@@ -102,4 +102,4 @@ When each one starts:
 - **One named operation** ("push source", "check the locale files") is not a workflow: its skill runs it, ends with its own next-step line and runs nothing more.
 - **Several chosen apps:** run the workflow once per app, in the order the developer chose them, each with its own steps and approvals. Before each app, one line: "Now <app>."
 
-While a workflow runs, it looks first, shows one plan laid out as `references/workflow-plan.md` says, and runs it on one yes, as `references/workflows.md` and `references/write-plan.md` say.
+While a workflow runs, it looks first, shows one plan laid out as [references/workflow-plan.md](references/workflow-plan.md) says, and runs it on one yes, as `references/workflows.md` and `references/write-plan.md` say.

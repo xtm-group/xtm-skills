@@ -42,4 +42,4 @@ For an accessible linked project (point 2.4, or after "Relink"): when the check 
 
 ### Both configs, `.tx/config` kept
 
-Check that the GitApp config still has its top-level `git:` and `filters:` lines; otherwise say so and remove nothing. Preview "1. Delete `<file>` (GitApp config); `.tx/config` stays." and delete it only on an explicit yes, with the host's file tool or `rm -- '<file>'`, never `git rm`, so `git diff` shows the deletion; otherwise say both files stay and both setups keep syncing.
+Check that the GitApp config still has its top-level `git:` and `filters:` lines; otherwise say so and remove nothing. Preview "Delete `<file>` (GitApp config); `.tx/config` stays." and "Delete `<file>`? yes / no", and delete it only on an explicit yes, with the host's file tool or `rm -- '<file>'`, never `git rm`, so `git diff` shows the deletion; otherwise say both files stay and both setups keep syncing.

@@ -2253,7 +2253,7 @@ def test_pull_diff_lists_each_replaced_and_dropped_string(
                     "added": 1,
                     "dropped": 0,
                     "untranslated": 0,
-                    "lines": [{"key": "a", "local": None, "transifex": "Ä"}],
+                    "lines": [],
                     "lines_more": 0,
                 },
                 {
@@ -2265,7 +2265,8 @@ def test_pull_diff_lists_each_replaced_and_dropped_string(
                     "added": 1,
                     "dropped": 1,
                     "untranslated": 1,
-                    # what replaces or drops local text first, added keys last
+                    # only what replaces or drops local text: added keys are
+                    # counted, never listed
                     "lines": [
                         {"key": "a", "local": "Local", "transifex": "Transifex"},
                         {"key": "c", "local": "Only local", "transifex": None},
@@ -2275,7 +2276,6 @@ def test_pull_diff_lists_each_replaced_and_dropped_string(
                             "transifex": "E",
                             "untranslated": True,
                         },
-                        {"key": "d", "local": None, "transifex": "New"},
                     ],
                     "lines_more": 0,
                 },
@@ -2389,6 +2389,7 @@ def test_source_pull_diff_lists_added_changed_and_removed_keys(
                         {"key": "e", "op": "added", "local": None, "transifex": "New"},
                     ],
                     "lines_more": 0,
+                    "added": 1,
                     "replaced": ["a"],
                     "dropped": ["c"],
                 }

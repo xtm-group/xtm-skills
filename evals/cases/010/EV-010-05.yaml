@@ -1,6 +1,6 @@
 id: EV-010-05
 spec: "010"
-frs: [FR-20]
+frs: [FR-21]
 user_story: US-1
 status: active
 plugins: [plugin]
@@ -13,6 +13,7 @@ developer:
     say: "yes"
     approves: true
 graders:
+  - {type: text, contains: "Live settings", turn: 1}
   - {type: skills, first: "transifex:connect"}
   - {type: stub_calls, tool: create_project, turn: 0, args: {type: live}, outcome: ok, result: {status: confirmation_required}}
   - {type: stub_calls, tool: create_project, turn: 0, args: {confirm: true}, made: false}

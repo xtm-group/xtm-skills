@@ -589,6 +589,19 @@ def test_keep_refuses_a_note_or_limit_added_to_an_existing_entry(
     assert "entries" in rules(result)
 
 
+def test_keep_refuses_a_flag_added_to_an_existing_entry(repo: Path) -> None:
+    po = {"path": "src/locales/fr.po", "format": "PO", "syntax": "icu"}
+    before = 'msgid ""\nmsgstr ""\n\nmsgid "Cart"\nmsgstr "Panier"\n'
+    after = (
+        'msgid ""\nmsgstr ""\n\n#, fuzzy\nmsgid "Cart"\nmsgstr "Panier"\n'
+        '\nmsgid "Pay"\nmsgstr "Payer"\n'
+    )
+    write(repo / po["path"], before)
+    changed, _ = change(repo, po["path"], before, after)
+    result = run_check(repo, changed, entries="keep", locale_files=[po])
+    assert "entries" in rules(result)
+
+
 @pytest.mark.parametrize(
     ("path", "fmt", "before", "after"),
     [

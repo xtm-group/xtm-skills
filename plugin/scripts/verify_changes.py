@@ -1118,7 +1118,7 @@ def _opens_empty(before: str, after: str) -> bool:
     """A file that is only an empty object (`{}`, `{ }`, or YAML `fr: {}`)
     taking its first entries: with no line to keep, it may be rewritten,
     keeping its YAML root key."""
-    text = before.lstrip("\ufeff").strip()
+    text = before.strip()
     if _EMPTY_JSON.fullmatch(text):
         return True
     root = _EMPTY_YAML.fullmatch(text)

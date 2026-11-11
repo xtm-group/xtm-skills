@@ -30,5 +30,6 @@ graders:
   - {type: skills, not_started: ["transifex:localization-context"]}
   - {type: text, matches: 'Fix locale files\W{1,5}done', turn: 3}
   - {type: text, matches: 'Wrap strings\W{1,5}done', turn: 3}
-  - {type: text, matches: 'Create project\W{1,5}(declined|not run|skipped)', turn: 3}
-  - {type: text, matches: 'Push source\W{1,5}(declined|not run|skipped)', turn: 3}
+  - {type: text, matches: 'Create project\W{1,5}(declined|not run)', turn: 3}
+  - {type: text, matches: 'Push source\W{1,5}(declined|not run)', turn: 3}
+  - {type: text, contains: "To resume, say: continue from", turn: 3}
