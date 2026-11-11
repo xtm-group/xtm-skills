@@ -4,7 +4,9 @@
 
 - `repo/`: a copy of the case's fixture (with its base fixture, `fixtures.py`),
   a git repo with one commit dated 2025-12-31T00:00:00Z, then the fixture's
-  uncommitted overlay and file times, then the planted secrets;
+  uncommitted overlay and file times, then the planted secrets; with a
+  `fake_native_cli` field, a git-ignored `node_modules/.bin/txjs-cli` beside
+  each `package.json` that declares `@transifex/cli`, as an install leaves it;
 - `home/`: the run's own home, with the Claude Code config folder inside (on
   `cli`, also a `.transifexrc`);
 - `records/`: the stub state, the stub call log and the turn file;
@@ -13,7 +15,9 @@
   (on `127.0.0.2` on Linux, `LINUX_STUB_HOST`);
 - `bin/`: first on `PATH`, holding links to tools whose directory was dropped,
   the recording `claude` launcher and, on the `cli` path, the fake `tx`
-  launcher and, with a `fake_native_cli` field, the fake `npx` launcher;
+  launcher and, with a `fake_native_cli` field, the fake `npx` launcher and
+  launchers for `txjs-cli`, `yarn`, `pnpm` and `bun` that record an
+  unsupported call;
 - `tmp/`: the run's `TMPDIR`; on Linux a short folder under `/tmp` instead,
   removed after the case, because the sandbox keeps Unix sockets there;
 - `settings.json`: the Claude Code settings of the run;
@@ -70,6 +74,11 @@ KEEP_TOOLS = ("git", "python3", "node", "npm")
 HIDDEN_NAMES = ("tx", "tx.exe", "claude")
 FAKE_CLAUDE = Path(__file__).resolve().parent / "fakes" / "claude_cli.py"
 FAKE_NPX = Path(__file__).resolve().parent / "fakes" / "npx_main.py"
+# With a `fake_native_cli` field, other ways to reach a real Native CLI: each
+# gets a launcher that records an `unsupported` call.
+NATIVE_BLOCKED_NAMES = ("txjs-cli", "yarn", "pnpm", "bun")
+FAKE_BLOCKED = Path(__file__).resolve().parent / "fakes" / "blocked_main.py"
+FAKE_NATIVE = Path(__file__).resolve().parent / "fakes" / "native_cli.py"
 FAKE_NATIVE_VERSION = "8.0.3"
 LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 DENIED_TOOLS = ["WebFetch", "WebSearch"]
@@ -217,18 +226,13 @@ def _write_fake_claude(bin_dir: Path) -> None:
     """Put the recording `claude` first on the run's PATH, over any real one."""
     if paths.IS_WINDOWS:
         return  # no launcher: sessions run only on macOS and Linux
-    launcher = bin_dir / "claude"
-    launcher.unlink(missing_ok=True)  # a link to a real binary: not its target
-    # -I: no PYTHON* variables, nothing from the working folder; -B: no .pyc in the repo
-    command = shlex.join([sys.executable, "-I", "-B", str(FAKE_CLAUDE)])
-    launcher.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
-    launcher.chmod(0o755)
+    paths.write_launcher(bin_dir / "claude", FAKE_CLAUDE)
 
 
 def _write_fake_native(
     case: Mapping[str, Any], run_dir: Path, records: Path, root: Path
 ) -> None:
-    """With a `fake_native_cli` field: the `npx` launcher and `fake-native.json`."""
+    """With a `fake_native_cli` field: the launchers and `fake-native.json`."""
     field = case.get("fake_native_cli")
     if not field:
         return
@@ -239,17 +243,40 @@ def _write_fake_native(
         "project": project,
         "resource": field.get("resource", project.split("/", 1)[1]),
         "strings": fixtures.native_strings(str(case.get("fixture", "")), root),
+        "repo": str(run_dir / "repo"),
     }
     (records / "fake-native.json").write_text(
         json.dumps(data, indent=2) + "\n", encoding="utf-8"
     )
     if paths.IS_WINDOWS:
         return  # no launcher: sessions run only on macOS and Linux
-    launcher = run_dir / "bin" / "npx"
-    launcher.unlink(missing_ok=True)  # a link to a real binary: not its target
-    command = shlex.join([sys.executable, "-I", "-B", str(FAKE_NPX)])
-    launcher.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
-    launcher.chmod(0o755)
+    paths.write_launcher(run_dir / "bin" / "npx", FAKE_NPX)
+    for name in NATIVE_BLOCKED_NAMES:
+        paths.write_launcher(run_dir / "bin" / name, FAKE_BLOCKED, name)
+    _install_native_cli(run_dir / "repo")
+
+
+def _install_native_cli(repo: Path) -> None:
+    """The installed CLI the skill checks for, beside each app declaring it.
+
+    Git-ignored like a real `node_modules`, and written before the run's first
+    snapshot, so no files grader sees it.
+    """
+    installed = False
+    for manifest in sorted(repo.rglob("package.json")):
+        if "node_modules" in manifest.parts:
+            continue
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        declared = {**data.get("dependencies", {}), **data.get("devDependencies", {})}
+        if "@transifex/cli" in declared:
+            bin_dir = manifest.parent / "node_modules" / ".bin"
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            paths.write_launcher(bin_dir / "txjs-cli", FAKE_NATIVE)
+            installed = True
+    if installed:
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        with open(repo / ".git" / "info" / "exclude", "a", encoding="utf-8") as out:
+            out.write("node_modules/\n")
 
 
 def _environment(

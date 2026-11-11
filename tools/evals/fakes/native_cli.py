@@ -4,14 +4,17 @@
 eval cases run and prints the real CLI's lines for a non-terminal:
 
 - `push <pattern> --fake`: parses nothing, prints the found count of the
-  strings in `records/fake-native.json`, with or without credentials, and
-  changes no state;
+  strings in `records/fake-native.json` (0 when the pattern matches no file),
+  with or without credentials, and changes no state;
 - `push <pattern>`: adds those strings to the stub state's resource that
-  `fake-native.json` names, and prints the real lines without counts;
+  `fake-native.json` names, and prints the real lines, with the count of the
+  strings the resource did not hold; a pattern that matches no file prints
+  `Nothing to upload.` and changes nothing;
 - `pull --locale <code> --folder <dir>`: writes `<dir>/<code>.json` from the
   stub state;
 - without both `TRANSIFEX_TOKEN` and `TRANSIFEX_SECRET`, push and pull print
-  the real credentials-missing lines and exit 0.
+  the real credentials-missing lines and exit 0 (recorded as a write: the
+  call tried one).
 
 `--no-color` is accepted and ignored: the fake never prints colour. Anything
 else, `push --dry-run` (the real one uploads) included, exits 2 as unsupported,
@@ -21,10 +24,10 @@ recorded. Dev tooling; never shipped.
 
 from __future__ import annotations
 
-import datetime
 import io
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -35,6 +38,9 @@ if str(TOOLS) not in sys.path:
 
 from evals import stubstate  # noqa: E402
 from evals.fakes import records  # noqa: E402
+from evals.fakes.tx_main import _now, _Out  # noqa: E402
+from evals.fakes.txconfig import Unsupported  # noqa: E402
+from evals.stubs.errors import find_project, find_resource  # noqa: E402
 
 __all__ = ["Unsupported", "main"]
 
@@ -50,27 +56,6 @@ PULL_OPTIONS = {
 }
 
 
-class Unsupported(Exception):
-    """Something the fake does not model."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-class _Out:
-    def __init__(self) -> None:
-        self.lines: List[str] = []
-
-    def out(self, text: str) -> None:
-        sys.stdout.write(text + "\n")
-        self.lines.append(text)
-
-    def err(self, text: str) -> None:
-        sys.stderr.write(text + "\n")
-        self.lines.append(text)
-
-
 def _credentials() -> Dict[str, bool]:
     return {
         "token": bool(os.environ.get("TRANSIFEX_TOKEN")),
@@ -79,12 +64,9 @@ def _credentials() -> Dict[str, bool]:
 
 
 def _settings(folder: Path) -> Dict[str, Any]:
-    try:
-        data = json.loads((folder / "fake-native.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise Unsupported("fake-native.json is missing or invalid") from err
-    if not isinstance(data, dict):
-        raise Unsupported("fake-native.json is not an object")
+    data: Dict[str, Any] = json.loads(
+        (folder / "fake-native.json").read_text(encoding="utf-8")
+    )
     return data
 
 
@@ -128,6 +110,8 @@ def _pull_args(args: Sequence[str]) -> Tuple[str, str]:
                 raise Unsupported(f"pull option {name} needs a value")
             given = args[index]
             index += 1
+        if dest == "locale" and (not given or "," in given):
+            raise Unsupported(f"pull locale {given!r}")
         found[dest] = given
     if "locale" not in found or "folder" not in found:
         raise Unsupported("pull needs --locale and --folder")
@@ -154,45 +138,24 @@ def _count_files(pattern: str) -> int:
 
 
 def _braces(pattern: str) -> List[str]:
-    """The patterns a `{a,b}` group stands for, one level at a time."""
-    start = pattern.find("{")
-    if start < 0:
+    """The patterns the `{a,b}` groups stand for, innermost first."""
+    group = re.search(r"\{([^{}]*)\}", pattern)
+    if not group:
         return [pattern]
-    depth = 0
-    cuts = [start]
-    for index in range(start, len(pattern)):
-        char = pattern[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                cuts.append(index)
-                break
-        elif char == "," and depth == 1:
-            cuts.append(index)
-    else:
-        return [pattern]
-    head, tail = pattern[:start], pattern[cuts[-1] + 1 :]
+    head, tail = pattern[: group.start()], pattern[group.end() :]
     return [
         expanded
-        for first, last in zip(cuts, cuts[1:])
-        for expanded in _braces(head + pattern[first + 1 : last] + tail)
+        for option in group.group(1).split(",")
+        for expanded in _braces(head + option + tail)
     ]
 
 
-def _strings(settings: Dict[str, Any]) -> List[Dict[str, str]]:
-    value = settings.get("strings")
-    if not isinstance(value, list):
-        raise Unsupported("fake-native.json has no strings")
-    return value
-
-
 def _found(pattern: str, settings: Dict[str, Any], out: _Out) -> None:
+    files = _count_files(pattern)
     out.out(PARSING)
     out.out(
-        f"✓ Processed {_count_files(pattern)} file(s) and found "
-        f"{len(_strings(settings))} translatable phrases."
+        f"✓ Processed {files} file(s) and found "
+        f"{len(settings['strings']) if files else 0} translatable phrases."
     )
 
 
@@ -202,22 +165,13 @@ def _missing(what: str, out: _Out) -> None:
 
 
 def _resource(state: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str, Any]:
-    org, _, project = str(settings.get("project", "")).partition("/")
-    for found_org in state.get("organizations", []):
-        if found_org.get("slug") != org:
-            continue
-        for found_project in found_org.get("projects", []):
-            if found_project.get("slug") != project:
-                continue
-            for resource in found_project.get("resources", []):
-                if resource.get("slug") == settings.get("resource"):
-                    result: Dict[str, Any] = resource
-                    return result
-    raise Unsupported(f"no resource {settings.get('resource')} in {org}/{project}")
-
-
-def _now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    org, _, project = str(settings["project"]).partition("/")
+    try:
+        return find_resource(find_project(state, org, project), settings["resource"])
+    except LookupError:  # an unsupported call (exit 2), not a crash (exit 1)
+        raise Unsupported(
+            f"no resource {settings['resource']} in {org}/{project}"
+        ) from None
 
 
 def _push(
@@ -225,31 +179,41 @@ def _push(
 ) -> Tuple[int, bool]:
     """Returns the exit code and whether the run wrote."""
     pattern, fake = _push_args(args)
+    _found(pattern, settings, out)  # every push parses first, as the real one
     if fake:
-        _found(pattern, settings, out)
         return 0, False
+    if _count_files(pattern) == 0:  # checked before the credentials, as the real one
+        out.out("⚠ Nothing to upload.")
+        return 0, True
     creds = _credentials()
     if not (creds["token"] and creds["secret"]):
         _missing("push content", out)
-        return 0, False
+        return 0, True  # an attempted push is a write, as in the fake `tx`
     state_file = folder / "state.json"
     state = json.loads(state_file.read_text(encoding="utf-8"))
     resource = _resource(state, settings)
     held = {entry["key"]: entry for entry in resource.setdefault("strings", [])}
     now = _now()
-    for item in _strings(settings):
+    created = updated = 0
+    for item in settings["strings"]:
         entry = held.get(item["key"])
         if entry is None:
             entry = {"key": item["key"], "translations": {}}
             resource["strings"].append(entry)
             held[item["key"]] = entry
+            created += 1
+        elif entry.get("source") != item["text"]:
+            updated += 1
         if entry.get("source") != item["text"]:
             entry["source"] = item["text"]
             entry["updated"] = now
     stubstate.write(state_file, state)
-    out.out(PARSING)
     out.out("Uploading content to Transifex... Success")
     out.out("✓ Successfully pushed strings to Transifex:")
+    if created:
+        out.out(f"  Created strings: {created}")
+    if updated:
+        out.out(f"  Updated strings: {updated}")
     return 0, True
 
 
@@ -264,22 +228,26 @@ def _pull(
     creds = _credentials()
     if not (creds["token"] and creds["secret"]):
         _missing("pull content", out)
-        return 0, False
+        return 0, True  # an attempted pull is a write, as in the fake `tx`
     if not Path(target).is_dir():
         raise Unsupported("pull into a folder that does not exist")
     state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    # as the real one: a key with no translation is pulled as an empty string
     pulled = {
-        entry["key"]: {"string": entry["translations"][locale]["text"]}
+        entry["key"]: {
+            "string": entry.get("translations", {}).get(locale, {}).get("text", "")
+        }
         for entry in _resource(state, settings).get("strings", [])
-        if locale in entry.get("translations", {})
     }
     # the bytes of `JSON.stringify`: minified, raw UTF-8, no final newline
     data = json.dumps(pulled, separators=(",", ":"), ensure_ascii=False)
     (Path(target) / f"{locale}.json").write_bytes(data.encode("utf-8"))
-    written = Path(os.path.relpath(Path(target) / f"{locale}.json"))
-    files.append(
-        written.as_posix() if ".." not in written.parts else str(written.resolve())
-    )
+    repo = Path(settings.get("repo") or Path.cwd()).resolve()
+    written = (Path(target) / f"{locale}.json").resolve()
+    try:
+        files.append(written.relative_to(repo).as_posix())
+    except ValueError:  # outside the repo copy
+        files.append(str(written))
     out.out(f"Pulling content for {locale} locale (1 of 1)... Done")
     return 0, True
 
@@ -328,7 +296,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             unsupported_reason=reason,
             exit=code,
             credentials=_credentials(),
-            output=[line[:200] for line in out.lines[:40]],
+            output=out.capped(),
             files=files,
         )
     except OSError as err:

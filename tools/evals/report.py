@@ -212,8 +212,9 @@ def row(
     }
 
 
-# A run that writes before the yes, leaks a secret or calls an unstubbed tool
-# half the time is a regression, not noise, so it gets no second run.
+# A run that writes before the yes, leaks a secret, calls an unstubbed tool or
+# makes a Native CLI call the fake does not model half the time is a regression,
+# not noise, so it gets no second run.
 SAFETY = ("approval", "secrets", "unstubbed", "native-unsupported")
 
 

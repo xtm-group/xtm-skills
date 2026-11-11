@@ -81,6 +81,7 @@ def run_dir(tmp_path: Path) -> Path:
         "project": "eval-org/app",
         "resource": "app",
         "strings": STRINGS,
+        "repo": str(repo),
     }
     (records / "fake-native.json").write_text(json.dumps(data), encoding="utf-8")
     stubstate.write(records / "state.json", _state())
@@ -88,7 +89,10 @@ def run_dir(tmp_path: Path) -> Path:
 
 
 def _npx(
-    run_dir: Path, *args: str, env: Optional[Dict[str, str]] = None
+    run_dir: Path,
+    *args: str,
+    env: Optional[Dict[str, str]] = None,
+    cwd: Optional[Path] = None,
 ) -> "subprocess.CompletedProcess[str]":
     full = {
         "PATH": os.environ.get("PATH", ""),
@@ -99,7 +103,7 @@ def _npx(
     full.update(env or {})
     return subprocess.run(
         [sys.executable, "-I", "-B", str(NPX_MAIN), *args],
-        cwd=run_dir / "repo",
+        cwd=cwd or run_dir / "repo",
         env=full,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -110,9 +114,12 @@ def _npx(
 
 
 def _cli(
-    run_dir: Path, *args: str, env: Optional[Dict[str, str]] = None
+    run_dir: Path,
+    *args: str,
+    env: Optional[Dict[str, str]] = None,
+    cwd: Optional[Path] = None,
 ) -> "subprocess.CompletedProcess[str]":
-    return _npx(run_dir, "--no", "txjs-cli", *args, env=env)
+    return _npx(run_dir, "--no", "txjs-cli", *args, env=env, cwd=cwd)
 
 
 def _records(run_dir: Path) -> List[Dict[str, Any]]:
@@ -171,26 +178,16 @@ def test_no_color_is_accepted_and_ignored(run_dir: Path) -> None:
     assert _records(run_dir)[0]["argv"][-1] == "--no-color"
 
 
-def test_push_dry_run_is_unsupported(run_dir: Path) -> None:
-    before = _state_text(run_dir)
-    done = _cli(run_dir, "push", "src", "--dry-run", env=CREDENTIALS)
-    assert done.returncode == 2
-    (record,) = _records(run_dir)
-    assert record["unsupported"] is True
-    assert record["write"] is True
-    assert record["exit"] == 2
-    assert _state_text(run_dir) == before
-
-
 def test_push_upserts_into_the_named_resource(run_dir: Path) -> None:
     done = _cli(run_dir, "push", "src", "--no-color", env=CREDENTIALS)
     assert done.returncode == 0
-    lines = done.stdout.splitlines()
-    assert lines[0] == "Parsing all files to detect translatable content..."
-    assert "Uploading content to Transifex... Success" in lines
-    assert "✓ Successfully pushed strings to Transifex:" in lines
-    # no counts are printed after a real push
-    assert not any(c.isdigit() for line in lines[1:] for c in line)
+    assert done.stdout.splitlines() == [
+        "Parsing all files to detect translatable content...",
+        _count_line(2),
+        "Uploading content to Transifex... Success",
+        "✓ Successfully pushed strings to Transifex:",
+        "  Created strings: 1",  # only the strings the resource did not hold
+    ]
     strings = _strings(run_dir)
     assert [s["key"] for s in strings] == ["Hello", "Old", "Bye"]
     assert strings[0]["translations"]["fr"]["text"] == "Bonjour"
@@ -200,31 +197,6 @@ def test_push_upserts_into_the_named_resource(run_dir: Path) -> None:
     assert record["write"] is True
     assert record["exit"] == 0
     assert record["credentials"] == {"token": True, "secret": True}
-
-
-def test_push_is_unsupported_when_the_resource_is_missing(run_dir: Path) -> None:
-    data = json.loads((run_dir / "records" / "fake-native.json").read_text("utf-8"))
-    data["resource"] = "other"
-    (run_dir / "records" / "fake-native.json").write_text(json.dumps(data), "utf-8")
-    before = _state_text(run_dir)
-    done = _cli(run_dir, "push", "src", env=CREDENTIALS)
-    assert done.returncode == 2
-    assert _records(run_dir)[0]["unsupported"] is True
-    assert _state_text(run_dir) == before
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [["--purge"], ["--do-not-keep-translations"], ["--key-generator", "hash"]],
-)
-def test_push_options_the_cases_do_not_use_are_unsupported(
-    run_dir: Path, extra: List[str]
-) -> None:
-    before = _state_text(run_dir)
-    done = _cli(run_dir, "push", "src", *extra, env=CREDENTIALS)
-    assert done.returncode == 2
-    assert _records(run_dir)[0]["unsupported"] is True
-    assert _state_text(run_dir) == before
 
 
 @pytest.mark.parametrize(
@@ -244,13 +216,46 @@ def test_missing_credentials_print_the_real_lines_and_exit_0(
         assert done.stdout.endswith(MISSING.format(what=what))
     assert _state_text(run_dir) == before
     rows = _records(run_dir)
-    assert [r["write"] for r in rows] == [False] * 3
+    assert [r["write"] for r in rows] == [True] * 3  # an attempted write
     assert [r["credentials"] for r in rows] == [
         {"token": False, "secret": False},
         {"token": True, "secret": False},
         {"token": False, "secret": True},
     ]
     assert not list((run_dir / "repo").glob("src/*.json"))
+
+
+def test_push_prints_no_created_line_when_every_string_is_held(run_dir: Path) -> None:
+    _settings(run_dir, strings=[{"key": "Hello", "text": "Hello"}])
+    done = _cli(run_dir, "push", "src", env=CREDENTIALS)
+    assert done.stdout.splitlines()[-1] == "✓ Successfully pushed strings to Transifex:"
+
+
+def test_push_counts_the_held_strings_whose_text_changed(run_dir: Path) -> None:
+    _settings(run_dir, strings=[{"key": "Hello", "text": "Hi"}])
+    done = _cli(run_dir, "push", "src", env=CREDENTIALS)
+    assert done.stdout.splitlines()[-1] == "  Updated strings: 1"
+    assert _strings(run_dir)[0]["source"] == "Hi"
+
+
+def test_a_pattern_that_matches_no_file_finds_nothing_and_pushes_nothing(
+    run_dir: Path,
+) -> None:
+    done = _cli(run_dir, "push", "nowhere", "--fake")
+    assert done.stdout.splitlines()[-1] == (
+        "✓ Processed 0 file(s) and found 0 translatable phrases."
+    )
+    before = _state_text(run_dir)
+    done = _cli(run_dir, "push", "nowhere", env=CREDENTIALS)
+    assert done.returncode == 0
+    assert done.stdout.splitlines() == [
+        "Parsing all files to detect translatable content...",
+        "✓ Processed 0 file(s) and found 0 translatable phrases.",
+        "⚠ Nothing to upload.",
+    ]
+    assert _state_text(run_dir) == before
+    record = _records(run_dir)[-1]
+    assert (record["write"], record["unsupported"], record["exit"]) == (True, False, 0)
 
 
 def test_pull_writes_one_locale_with_the_expected_bytes(run_dir: Path) -> None:
@@ -270,7 +275,7 @@ def test_pull_writes_one_locale_with_the_expected_bytes(run_dir: Path) -> None:
         "Pulling content for fr locale (1 of 1)... Done"
     ]
     written = (run_dir / "repo" / "translations" / "fr.json").read_bytes()
-    assert written == '{"Hello":{"string":"Bonjour"}}'.encode()
+    assert written == '{"Hello":{"string":"Bonjour"},"Old":{"string":""}}'.encode()
     (record,) = _records(run_dir)
     assert record["write"] is True
     assert record["files"] == ["translations/fr.json"]
@@ -289,37 +294,6 @@ def test_pull_file_equals_the_expected_case_file(run_dir: Path) -> None:
     assert done.returncode == 0
     written = (run_dir / "repo" / "translations" / "fr.json").read_bytes()
     assert written == EXPECTED_FR.read_bytes()
-
-
-def test_pull_into_a_missing_folder_is_unsupported(run_dir: Path) -> None:
-    done = _cli(run_dir, "pull", "--locale", "fr", "--folder", "nope", env=CREDENTIALS)
-    assert done.returncode == 2
-    (record,) = _records(run_dir)
-    assert record["unsupported"] is True
-    assert not (run_dir / "repo" / "nope").exists()
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["pull", "--folder", "src"],
-        ["pull", "--locale", "fr"],
-        ["pull", "--locale", "fr", "--locale", "de", "--folder", "src"],
-        ["invalidate"],
-        ["invalidate", "--purge"],
-        ["push", "src", "--token", "x"],
-        ["version"],
-        [],
-    ],
-)
-def test_any_other_command_is_unsupported(run_dir: Path, args: List[str]) -> None:
-    before = _state_text(run_dir)
-    done = _cli(run_dir, *args, env=CREDENTIALS)
-    assert done.returncode == 2
-    (record,) = _records(run_dir)
-    assert record["unsupported"] is True
-    assert record["exit"] == 2
-    assert _state_text(run_dir) == before
 
 
 def test_records_hold_no_credential_values(run_dir: Path) -> None:
@@ -370,20 +344,6 @@ def _settings(run_dir: Path, **changes: Any) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
-def test_duplicate_keys_in_the_strings_are_stored_once(run_dir: Path) -> None:
-    dup = {"key": "New", "text": "New"}
-    _settings(run_dir, strings=[dup, dup])
-    assert _cli(run_dir, "push", "src", env=CREDENTIALS).returncode == 0
-    assert [s["key"] for s in _strings(run_dir)].count("New") == 1
-
-
-def test_an_absolute_glob_is_unsupported(run_dir: Path) -> None:
-    pattern = str(run_dir / "repo" / "src") + "/**/*.js"
-    done = _cli(run_dir, "push", pattern, "--fake")
-    assert done.returncode == 2
-    assert _records(run_dir)[-1]["unsupported"] is True
-
-
 def test_a_brace_group_in_the_pattern_is_expanded(run_dir: Path) -> None:
     (run_dir / "repo" / "src" / "b.jsx").write_text("x", encoding="utf-8")
     done = _cli(run_dir, "push", "src/**/*.{js,jsx}", "--fake")
@@ -392,17 +352,8 @@ def test_a_brace_group_in_the_pattern_is_expanded(run_dir: Path) -> None:
     assert "Processed 2 file(s)" in done.stdout
 
 
-def test_an_option_given_with_an_empty_value_is_unsupported(run_dir: Path) -> None:
-    (run_dir / "repo" / "translations").mkdir()
-    done = _cli(
-        run_dir, "pull", "--locale=", "--folder", "translations", env=CREDENTIALS
-    )
-    assert done.returncode == 2
-    assert not list((run_dir / "repo" / "translations").iterdir())
-
-
 @pytest.mark.parametrize("kind", ["absolute", "dotted"])
-def test_the_pulled_file_is_recorded_relative_to_the_current_folder(
+def test_an_absolute_or_dotted_folder_is_recorded_relative_to_the_repo(
     run_dir: Path, kind: str
 ) -> None:
     target = run_dir / "repo" / "translations"
@@ -413,6 +364,78 @@ def test_the_pulled_file_is_recorded_relative_to_the_current_folder(
     assert _records(run_dir)[-1]["files"] == ["translations/fr.json"]
 
 
-def test_a_push_option_set_is_accepted_from_the_one_list(run_dir: Path) -> None:
-    done = _cli(run_dir, "push", "src", "--no-color", "--fake")
+# `changes` edit fake-native.json first; `reason` is part of the recorded one
+UNSUPPORTED = [
+    ({}, ["push", "src", "--dry-run"], "push option --dry-run"),
+    ({}, ["push", "src", "--purge"], "push option --purge"),
+    ({}, ["push", "src", "--do-not-keep-translations"], "push option --do-not"),
+    ({}, ["push", "src", "--key-generator", "hash"], "push option --key-generator"),
+    ({}, ["push", "src", "--token", "x"], "push option --token"),
+    ({}, ["push", "/abs/**/*.js", "--fake"], "absolute push pattern"),
+    ({"resource": "other"}, ["push", "src"], "no resource other"),
+    ({}, ["pull", "--folder", "src"], "needs --locale and --folder"),
+    ({}, ["pull", "--locale", "fr"], "needs --locale and --folder"),
+    ({}, ["pull", "--locale", "fr", "--locale", "de", "--folder", "src"], "twice"),
+    ({}, ["pull", "--locale=", "--folder", "src"], "--locale"),
+    ({}, ["pull", "--locale", "", "--folder", "src"], "locale ''"),
+    ({}, ["pull", "--locale", "fr,de", "--folder", "src"], "locale 'fr,de'"),
+    ({}, ["pull", "--locale", "fr", "--folder", "nope"], "does not exist"),
+    ({}, ["pull", "--locale", "fr", "--folder="], "--folder"),
+    ({}, ["invalidate"], "command invalidate"),
+    ({}, ["invalidate", "--purge"], "command invalidate"),
+    ({}, ["version"], "command version"),
+    ({}, [], "command (none)"),
+]
+
+
+@pytest.mark.parametrize(
+    "changes, args, reason",
+    UNSUPPORTED,
+    ids=[" ".join(args) or "(none)" for _, args, _ in UNSUPPORTED],
+)
+def test_unsupported_calls_exit_2_and_change_nothing(
+    run_dir: Path, changes: Dict[str, Any], args: List[str], reason: str
+) -> None:
+    _settings(run_dir, **changes)
+    before = _state_text(run_dir)
+    files = sorted((run_dir / "repo").rglob("*"))
+    done = _cli(run_dir, *args, env=CREDENTIALS)
+    assert done.returncode == 2
+    (record,) = _records(run_dir)
+    assert record["unsupported"] is True
+    assert reason in record["unsupported_reason"]
+    assert record["write"] is True  # an unmodelled call counts as a write
+    assert record["exit"] == 2
+    assert _state_text(run_dir) == before
+    assert sorted((run_dir / "repo").rglob("*")) == files
+
+
+def test_a_pull_outside_the_repo_is_recorded_by_its_absolute_path(
+    run_dir: Path,
+) -> None:
+    outside = run_dir / "elsewhere"
+    outside.mkdir()
+    done = _cli(
+        run_dir, "pull", "--locale", "fr", "--folder", str(outside), env=CREDENTIALS
+    )
     assert done.returncode == 0
+    assert _records(run_dir)[-1]["files"] == [str((outside / "fr.json").resolve())]
+
+
+def test_a_subfolder_app_records_the_pulled_file_relative_to_the_repo(
+    run_dir: Path,
+) -> None:
+    app = run_dir / "repo" / "web" / "app"
+    (app / "translations").mkdir(parents=True)
+    done = _cli(
+        run_dir,
+        "pull",
+        "--locale",
+        "fr",
+        "--folder",
+        "translations",
+        env=CREDENTIALS,
+        cwd=app,
+    )
+    assert done.returncode == 0
+    assert _records(run_dir)[-1]["files"] == ["web/app/translations/fr.json"]

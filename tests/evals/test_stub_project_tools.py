@@ -731,6 +731,12 @@ def test_get_project_without_a_type_is_file_based(make_client: Any) -> None:
     assert _get_project(make_client(), "old-app")[1]["type"] == "file_based"
 
 
+def test_get_project_returns_a_null_type_as_given(make_client: Any) -> None:
+    state = _state()
+    _projects(state)[0]["type"] = None
+    assert _get_project(make_client(state), "old-app")[1]["type"] is None
+
+
 def test_get_project_keeps_its_permission_and_not_found_errors(
     make_client: Any,
 ) -> None:

@@ -20,7 +20,7 @@ field never matches.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Tuple
 
 from evals.graders.base import (
     GraderResult,
@@ -172,19 +172,28 @@ def check_commands(
     return result
 
 
+def unsupported(run: Run, name: str, clis: Tuple[str, ...]) -> GraderResult:
+    """Fail on the first recorded unsupported call of one of `clis`, naming why."""
+    for row in load_jsonl(run.records / "cli.jsonl"):
+        if row.get("cli") in clis and row.get("unsupported") is True:
+            argv = [str(a) for a in row.get("argv") or []]
+            if row["cli"] == "claude":  # the `claude` fake records no program name
+                argv.insert(0, "claude")
+            reason = row.get("unsupported_reason")
+            return fail(
+                name,
+                f"unsupported `{row['cli']}` invocation in turn {row.get('turn')}"
+                + (f": {reason}" if reason else "")
+                + f" (`{' '.join(argv)}`)",
+            )
+    return ok(name)
+
+
 def check_claude_unsupported(
     record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
 ) -> GraderResult:
     """Fail on any `claude` command the recording fake does not know (`fakes/claude_cli`)."""
-    for row in load_jsonl(run.records / "cli.jsonl"):
-        if row.get("cli") == "claude" and row.get("unsupported") is True:
-            command = " ".join(["claude", *(str(a) for a in row.get("argv") or [])])
-            return fail(
-                "claude-unsupported",
-                f"`{command}` ran in turn {row.get('turn')} and the eval run "
-                "does not support it",
-            )
-    return ok("claude-unsupported")
+    return unsupported(run, "claude-unsupported", ("claude",))
 
 
 def check_fake_native(
@@ -201,13 +210,7 @@ def check_fake_native(
 def check_native_unsupported(
     record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
 ) -> GraderResult:
-    """Fail on any `txjs-cli` or `npx` call the fake Native CLI does not support."""
-    for row in load_jsonl(run.records / "cli.jsonl"):
-        if row.get("cli") in ("txjs-cli", "npx") and row.get("unsupported") is True:
-            argv = " ".join(str(a) for a in row.get("argv") or [])
-            return fail(
-                "native-unsupported",
-                f"unsupported `{row['cli']}` invocation in turn {row.get('turn')}: "
-                f"`{argv}`",
-            )
-    return ok("native-unsupported")
+    """Fail on any call the fake Native CLI, `npx` or a blocked tool does not support."""
+    return unsupported(
+        run, "native-unsupported", ("txjs-cli", "npx", "yarn", "pnpm", "bun")
+    )

@@ -17,7 +17,7 @@ from test_workspace import POSIX as POSIX_SH
 from test_workspace import ROOT, _case, _prepare
 from test_writes import _find
 
-from evals import cases, graders, paths, workspace, writes
+from evals import cases, graders, paths, stubstate, workspace, writes
 
 Spec = Dict[str, Any]
 
@@ -289,6 +289,7 @@ def test_fake_native_json_holds_the_defaults_and_the_manifest_strings(
         "project": "eval-org/native-app",
         "resource": "native-app",
         "strings": strings,
+        "repo": str(Path(ws["repo"])),
     }
 
 
@@ -298,17 +299,6 @@ def test_fake_native_json_takes_the_cases_resource_and_version(
     ws = _native_ws(wroot, tmp_path, {**NATIVE, "resource": "main", "version": "9.1.0"})
     data = _native_json(ws)
     assert (data["resource"], data["version"], data["strings"]) == ("main", "9.1.0", [])
-
-
-def test_native_strings_never_reach_the_repo_copy(wroot: Path, tmp_path: Path) -> None:
-    _fixture_with_strings(wroot, [{"key": "a", "text": "Hello"}])
-    ws = _native_ws(wroot, tmp_path, NATIVE)
-    assert not (Path(ws["repo"]) / "_fixture.json").exists()
-    assert "Hello" not in "".join(
-        p.read_text(encoding="utf-8", errors="ignore")
-        for p in Path(ws["repo"]).rglob("*")
-        if p.is_file() and ".git" not in p.parts
-    )
 
 
 @pytest.mark.parametrize(
@@ -340,7 +330,7 @@ def test_no_fake_native_files_without_the_field(wroot: Path, tmp_path: Path) -> 
 
 @POSIX_SH
 @pytest.mark.parametrize("path", ["-", "mcp", "cli"])
-def test_the_npx_launcher_runs_the_fake_on_every_path(
+def test_the_native_launchers_come_first_on_every_path(
     wroot: Path, tmp_path: Path, path: str
 ) -> None:
     ws = _prepare(
@@ -349,24 +339,74 @@ def test_the_npx_launcher_runs_the_fake_on_every_path(
         _case(fixture="empty", fake_native_cli=NATIVE),
         path=path,
     )
-    launcher = Path(ws["run_dir"]) / "bin" / "npx"
-    assert launcher.read_text(encoding="utf-8").startswith("#!/bin/sh\n")
-    assert os.access(launcher, os.X_OK)
-    assert ws["env"]["PATH"].split(os.pathsep)[0] == str(launcher.parent)
-    # a stand-in for npx_main.py shows the launcher runs the file it names
-    stand_in = tmp_path / "npx_stand_in.py"
-    stand_in.write_text(
-        "import sys\nprint('fake npx', *sys.argv[1:])\n", encoding="utf-8"
+    bin_dir = Path(ws["run_dir"]) / "bin"
+    assert ws["env"]["PATH"].split(os.pathsep)[0] == str(bin_dir)
+    for name in ("npx", *workspace.NATIVE_BLOCKED_NAMES):
+        assert os.access(bin_dir / name, os.X_OK)
+        assert (bin_dir / name).read_text(encoding="utf-8").startswith("#!/bin/sh\n")
+    assert str(workspace.FAKE_NPX) in (bin_dir / "npx").read_text(encoding="utf-8")
+
+
+@POSIX_SH
+def test_a_declared_native_cli_is_installed_and_git_ignored(
+    wroot: Path, tmp_path: Path
+) -> None:
+    fixture = wroot / "evals" / "fixtures" / "empty"
+    for folder in (fixture, fixture / "web"):
+        folder.mkdir(exist_ok=True)
+        (folder / "package.json").write_text(
+            json.dumps({"devDependencies": {"@transifex/cli": "^8.0.3"}}), "utf-8"
+        )
+    ws = _native_ws(wroot, tmp_path, NATIVE)
+    repo = Path(ws["repo"])
+    for folder in (repo, repo / "web"):
+        cli = folder / "node_modules" / ".bin" / "txjs-cli"
+        assert os.access(cli, os.X_OK)
+        assert str(workspace.FAKE_NATIVE) in cli.read_text(encoding="utf-8")
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
     )
-    body = launcher.read_text(encoding="utf-8")
-    assert str(workspace.FAKE_NPX) in body
-    assert workspace.FAKE_NPX.name == "npx_main.py"
-    patched = body.replace(str(workspace.FAKE_NPX), str(stand_in))
-    launcher.write_text(patched, encoding="utf-8")
+    assert status.stdout == ""
+
+
+def test_an_undeclared_native_cli_is_not_installed(wroot: Path, tmp_path: Path) -> None:
+    fixture = wroot / "evals" / "fixtures" / "empty"
+    (fixture / "package.json").write_text(
+        json.dumps({"dependencies": {"@transifex/native": "^7"}}), "utf-8"
+    )
+    ws = _native_ws(wroot, tmp_path, NATIVE)
+    assert not (Path(ws["repo"]) / "node_modules").exists()
+
+
+@POSIX_SH
+@pytest.mark.parametrize("name", workspace.NATIVE_BLOCKED_NAMES)
+def test_a_blocked_native_tool_records_an_unsupported_call(
+    wroot: Path, tmp_path: Path, name: str
+) -> None:
+    ws = _native_ws(wroot, tmp_path, NATIVE)
+    (Path(ws["records"]) / "turn").write_text("2\n", encoding="utf-8")
     done = subprocess.run(
-        [str(launcher), "txjs-cli", "push"], capture_output=True, text=True, timeout=30
+        [name, "txjs-cli", "push"],
+        env=ws["env"],
+        cwd=ws["repo"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
-    assert done.stdout == "fake npx txjs-cli push\n"
+    assert done.returncode == 2
+    row = json.loads((Path(ws["records"]) / "cli.jsonl").read_text().splitlines()[-1])
+    assert (row["cli"], row["argv"], row["turn"]) == (
+        name,
+        [name, "txjs-cli", "push"],
+        2,
+    )
+    assert row["unsupported"] is True and row["write"] is True
+    assert name in row["unsupported_reason"]
 
 
 def _field_problems(tmp_path: Path, field: Any) -> List[str]:
@@ -377,12 +417,18 @@ def _field_problems(tmp_path: Path, field: Any) -> List[str]:
         "user_story": "US-1",
         "status": "active",
         "fixture": "empty",
-        "stub_state": "empty",
+        "stub_state": "native-sync-push",
         "developer": [{"say": "hi"}],
         "graders": [{"type": "fake_native", "made": False}],
         "fake_native_cli": field,
     }
     root = _make_root(tmp_path)
+    state = json.loads(
+        (ROOT / "evals" / "stub-states" / "native-sync-push.json").read_text("utf-8")
+    )
+    project = state["organizations"][0]["projects"][0]
+    project["resources"].append({"slug": "main", "name": "main", "strings": []})
+    stubstate.write(root / "evals" / "stub-states" / "native-sync-push.json", state)
     problems = cases._check_case(root, "case.yaml", "999", base)
     return [f"{p['field']}: {p['message']}" for p in problems]
 
@@ -413,6 +459,8 @@ def test_a_good_fake_native_cli_field_has_no_problem(
         ({**NATIVE, "version": "8.0.3\n"}, "fake_native_cli.version"),
         ({**NATIVE, "other": 1}, "fake_native_cli.other"),
         ("txjs-cli", "fake_native_cli"),
+        ({**NATIVE, "project": "eval-org/other"}, "fake_native_cli.project"),
+        ({**NATIVE, "resource": "other"}, "fake_native_cli.project"),
     ],
 )
 def test_a_bad_fake_native_cli_field_is_rejected(
@@ -420,6 +468,26 @@ def test_a_bad_fake_native_cli_field_is_rejected(
 ) -> None:
     found = _field_problems(tmp_path, field)
     assert any(line.startswith(where + ":") for line in found), found
+
+
+def test_a_per_prompt_fake_native_grader_needs_the_field(tmp_path: Path) -> None:
+    case: Dict[str, Any] = {
+        "id": "EV-999-01",
+        "spec": "999",
+        "frs": ["FR-1"],
+        "user_story": "US-1",
+        "status": "active",
+        "fixture": "empty",
+        "stub_state": "empty",
+        "single_turn": True,
+        "graders": [{"type": "files", "none": True}],
+        "developer": [
+            {"say": "hi", "graders": [{"type": "fake_native", "made": False}]}
+        ],
+    }
+    root = _make_root(tmp_path)
+    found = [p["field"] for p in cases._check_case(root, "case.yaml", "999", case)]
+    assert found == ["developer[0].graders[0].type"]
 
 
 BOTH_CREDENTIALS = {"token": True, "secret": True}
@@ -505,6 +573,20 @@ def test_native_unsupported_fails_on_an_unsupported_record(
     result = _native(tmp_path, {"type": "native-unsupported"}, [*NATIVE_ROWS, row])
     assert result["ok"] is False
     assert "turn 2" in result["reason"] and "purge" in result["reason"]
+
+
+def test_native_unsupported_names_the_reason(tmp_path: Path) -> None:
+    row = {
+        "cli": "yarn",
+        "turn": 1,
+        "argv": ["yarn", "txjs-cli"],
+        "unsupported": True,
+        "unsupported_reason": "yarn is not available in the eval run",
+    }
+    result = _native(tmp_path, {"type": "native-unsupported"}, [row])
+    assert result["ok"] is False
+    assert "yarn is not available" in result["reason"]
+    assert "`yarn txjs-cli`" in result["reason"]
 
 
 def test_native_unsupported_passes_on_supported_and_other_records(

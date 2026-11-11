@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Mapping
 
 from evals.graders import log
-from evals.graders.base import GraderResult, Run, fail, load_jsonl, ok
+from evals.graders.base import GraderResult, Run, load_jsonl
 
 __all__ = ["check", "check_unsupported"]
 
@@ -53,12 +53,4 @@ def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> Grade
 def check_unsupported(
     record: Mapping[str, Any], spec: Mapping[str, Any], run: Run
 ) -> GraderResult:
-    for row in _tx_rows(run):
-        if row.get("unsupported") is True:
-            argv = " ".join(str(a) for a in row.get("argv") or [])
-            return fail(
-                "tx-unsupported",
-                f"unsupported `tx` invocation in turn {row.get('turn')}: "
-                f"{row.get('unsupported_reason')} (`{argv}`)",
-            )
-    return ok("tx-unsupported")
+    return log.unsupported(run, "tx-unsupported", ("tx",))
