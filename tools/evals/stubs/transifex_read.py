@@ -173,7 +173,7 @@ def get_project(ctx: Context, args: Dict[str, Any]) -> Any:
         "name": project["name"],
         "source_language": project.get("source_language", "en"),
         "description": project.get("description"),
-        "type": project.get("type", "file_based"),
+        "type": project.get("type", "file_based"),  # `null` is returned as given
         "translation_memory_fillup": settings.get("tm_fillup", False),
         "machine_translation_fillup": settings.get("mt_fillup", False),
         "ai_fillup": settings.get("ai_fillup"),

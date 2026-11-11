@@ -292,7 +292,6 @@ def _check_project(out: List[Problem], field: str, value: Any) -> None:
         {
             "access": "bool",
             "source_language": "str",
-            "type": "str",
             "private": "bool",
             "screenshots_enabled": "bool",
             "can_edit_strings": "bool",
@@ -300,6 +299,8 @@ def _check_project(out: List[Problem], field: str, value: Any) -> None:
     )
     if entry is None:
         return
+    if entry.get("type") is not None:  # null: a project with no type, as given
+        _check_type(out, _join(field, "type"), "str", entry["type"])
     if "screenshots" in entry:
         shots = entry["screenshots"]
         _check_list(out, _join(field, "screenshots"), shots, _check_screenshot)
@@ -321,6 +322,20 @@ def _check_project(out: List[Problem], field: str, value: Any) -> None:
                 _check_type(out, _join(name, str(key)), "bool", setting)
     if "resources" in entry:
         _check_list(out, _join(field, "resources"), entry["resources"], _check_resource)
+
+
+def has_resource(state: Any, organization: str, project: str, resource: str) -> bool:
+    """Whether a valid-shaped state holds that resource in that project."""
+    try:
+        for org in state["organizations"]:
+            if org["slug"] != organization:
+                continue
+            for proj in org.get("projects", []):
+                if proj["slug"] == project:
+                    return any(r["slug"] == resource for r in proj.get("resources", []))
+    except (KeyError, TypeError):
+        pass
+    return False
 
 
 def _check_organization(out: List[Problem], field: str, value: Any) -> None:

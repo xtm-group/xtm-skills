@@ -381,6 +381,21 @@ def _check_fake_native_cli(chk: _Checker, value: Any) -> None:
         chk.add(f"{field}.version", "must look like x.y.z")
 
 
+def _check_native_resource(chk: _Checker, value: Any, state: Any) -> None:
+    """The project and resource the fake pushes to must be in the stub state."""
+    if state is None or not isinstance(value, dict):
+        return
+    project = value.get("project")
+    if not isinstance(project, str) or project.count("/") != 1:
+        return  # reported by `_check_fake_native_cli`
+    org, _, slug = project.partition("/")
+    resource = value.get("resource", slug)
+    if isinstance(resource, str) and not stubstate.has_resource(
+        state, org, slug, resource
+    ):
+        chk.add("fake_native_cli.project", f"no resource {resource} in {project}")
+
+
 def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
     if not isinstance(grader, dict):
         chk.add(field, "must be a map")
@@ -708,16 +723,12 @@ def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Prob
         _check_local_browser(chk, data["local_browser"])
     if "fake_native_cli" in data:
         _check_fake_native_cli(chk, data["fake_native_cli"])
+        _check_native_resource(chk, data["fake_native_cli"], state)
 
     if "graders" in data:
         _check_graders(chk, data["graders"], "graders")
-        if isinstance(data["graders"], list) and "fake_native_cli" not in data:
-            for index, grader in enumerate(data["graders"]):
-                if isinstance(grader, dict) and grader.get("type") == "fake_native":
-                    chk.add(
-                        f"graders[{index}].type",
-                        "a fake_native grader needs a fake_native_cli field",
-                    )
+    if "fake_native_cli" not in data:
+        _check_no_fake_native(chk, data)
     if "developer" in data:
         _check_developer(chk, data)
     if not chk.problems:
@@ -725,6 +736,21 @@ def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Prob
             chk, data["developer"], state, data.get("paths", matrix.default_paths(data))
         )
     return chk.problems
+
+
+def _check_no_fake_native(chk: _Checker, data: Dict[str, Any]) -> None:
+    """A `fake_native` grader, in the case's or a prompt's graders, needs the field."""
+    places = [("graders", data.get("graders"))]
+    for index, message in enumerate(data.get("developer") or []):
+        if isinstance(message, dict):
+            places.append((f"developer[{index}].graders", message.get("graders")))
+    for field, graders in places:
+        for index, grader in enumerate(graders if isinstance(graders, list) else []):
+            if isinstance(grader, dict) and grader.get("type") == "fake_native":
+                chk.add(
+                    f"{field}[{index}].type",
+                    "a fake_native grader needs a fake_native_cli field",
+                )
 
 
 def _normalize(data: Dict[str, Any], file: str) -> Dict[str, Any]:

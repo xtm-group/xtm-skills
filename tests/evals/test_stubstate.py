@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EMPTY = ROOT / "evals" / "stub-states" / "empty.json"
 ONE_PROJECT = ROOT / "tests" / "fixtures" / "evals" / "stub-states" / "one-project.json"
 BROWSER = ROOT / "tests" / "fixtures" / "evals" / "stub-states" / "browser.json"
+PUSH_STATE = ROOT / "evals" / "stub-states" / "native-sync-push.json"
 
 
 def _state(path: Path = ONE_PROJECT) -> Dict[str, Any]:
@@ -606,6 +607,23 @@ def test_project_type_private_and_ai_fillup_are_accepted() -> None:
     project.update({"type": "native", "private": False})
     project["settings"]["ai_fillup"] = True
     assert stubstate.validate(state) == []
+
+
+def test_project_type_may_be_null() -> None:
+    state = _state()
+    state["organizations"][0]["projects"][0]["type"] = None
+    assert stubstate.validate(state) == []
+    state["organizations"][0]["projects"][0]["type"] = 3
+    assert _fields(state) == ["organizations[0].projects[0].type"]
+
+
+def test_has_resource_finds_a_resource_by_organization_project_and_slug() -> None:
+    state = _state(PUSH_STATE)
+    assert stubstate.has_resource(state, "eval-org", "native-app", "native-app")
+    assert not stubstate.has_resource(state, "eval-org", "native-app", "other")
+    assert not stubstate.has_resource(state, "eval-org", "other", "native-app")
+    assert not stubstate.has_resource(state, "other", "native-app", "native-app")
+    assert not stubstate.has_resource({}, "eval-org", "native-app", "native-app")
 
 
 def test_ai_fillup_may_be_null() -> None:

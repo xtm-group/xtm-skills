@@ -44,13 +44,19 @@ def default_fake_tx_version() -> str:
     return str(harness["fake_tx_version"])
 
 
+def write_launcher(path: Path, script: Path, *args: str) -> None:
+    """A `#!/bin/sh` launcher that runs `script` with `args`, over any binary at `path`."""
+    path.unlink(missing_ok=True)  # a link to a real binary: not its target
+    # -I: no PYTHON* variables, nothing from the working folder; -B: no .pyc in the repo
+    command = shlex.join([sys.executable, "-I", "-B", str(script), *args])
+    path.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
+    path.chmod(0o755)
+
+
 def _place_cli(run_dir: Path, repo: Path) -> Dict[str, Any]:
     launcher = run_dir / "bin" / "tx"
     launcher.parent.mkdir(parents=True, exist_ok=True)
-    # -I: no PYTHON* variables, nothing from the working folder; -B: no .pyc in the repo
-    command = shlex.join([sys.executable, "-I", "-B", str(FAKE_TX)])
-    launcher.write_text(f'#!/bin/sh\nexec {command} "$@"\n', encoding="utf-8")
-    launcher.chmod(0o755)
+    write_launcher(launcher, FAKE_TX)
     records = run_dir / "records"
     records.mkdir(parents=True, exist_ok=True)
     (records / "fake-tx.json").write_text(json.dumps({"repo": str(repo)}), "utf-8")

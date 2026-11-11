@@ -396,9 +396,7 @@ def test_claude_unsupported_names_the_command_and_the_turn(tmp_path: Path) -> No
     )
     result = graders.grade({}, {"type": "claude-unsupported"}, run)
     assert not result["ok"]
-    assert (
-        "claude plugin install y" in result["reason"] and "turn 2" in result["reason"]
-    )
+    assert result["reason"].endswith("invocation in turn 2 (`claude plugin install y`)")
 
 
 def test_a_boolean_is_not_equal_to_a_number() -> None:

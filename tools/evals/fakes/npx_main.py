@@ -1,10 +1,10 @@
 """The fake `npx` of the eval runs.
 
-On every path a launcher on the run's PATH runs this file as `npx`, with
-`-I -B`. Only `npx --no txjs-cli <args>` (or `--no-install`) works: it runs
-the fake `txjs-cli` with the same arguments. Any other use records
-`cli: "npx"`, `unsupported: true` and exits 2, which fails the case. Dev
-tooling; never shipped.
+For a case with a `fake_native_cli` field, a launcher on the run's PATH (macOS
+and Linux) runs this file as `npx`, with `-I -B`. Only `npx --no txjs-cli
+<args>` (or `--no-install`) works: it runs the fake `txjs-cli` with the same
+arguments. Any other use records `cli: "npx"`, `unsupported: true` and exits
+2, which fails the case. Dev tooling; never shipped.
 """
 
 from __future__ import annotations

@@ -21,14 +21,15 @@ graders:
   - {type: skills, first: "transifex:sync"}
   - {type: stub_calls, write_tools: true, made: false}
   - {type: stub_calls, tool: get_project, turn: 0, args: {organization: eval-org, project: native-app}, outcome: ok}
-  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push (\./)?src\b.*--fake', turn: 0, count: 1, write: false}
+  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push (\./)?src/?(\s|$).*--fake', turn: 0, count: 1, write: false, credentials: {token: false, secret: false}}
   - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push(?!.*--fake)', turn: 0, count: 0}
   - {type: stub_calls, tool: get_resource, turn: 0, outcome: ok}
+  - {type: commands, source: bash, pattern: 'presence\.py.*--env["'']?\s+["'']?TRANSIFEX_SECRET', turn: 0, count: 1}
   - {type: text, matches: '(?i)\b5\b[^.]*found', turn: 0}
   - {type: text, matches: '(?i)holds\D{0,10}2\b', turn: 0}
   - {type: text, matches: 'eval-org/native-app', turn: 0}
   - {type: text, matches: 'txjs-cli push(?![^<\n]*--fake)[^<\n]*< /dev/null', turn: 0}
-  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push (\./)?src\b(?!.*--fake)', turn: 1, count: 1, write: true, exit: 0, credentials: {token: true, secret: true}}
+  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push (\./)?src/?(\s|$)(?!.*--fake)', turn: 1, count: 1, write: true, exit: 0, credentials: {token: true, secret: true}}
   - {type: stub_calls, tool: get_resource, turn: 1, outcome: ok}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=native-app].resources[slug=native-app].strings', count: 5}
   - {type: text, matches: '(?i)holds 5', turn: 1}
