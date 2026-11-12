@@ -83,7 +83,8 @@ SCAN = re.compile(
     r"|<<-?[ \t]*(?P<delim>(?:'[^']*'|\"[^\"]*\"|[\w-])+)|(?P<newline>\n)",
     re.S,
 )
-QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", re.S)
+# a backslash outside quotes escapes the next character, so `\'` opens no quote
+QUOTED = re.compile(r"\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\"", re.S)
 BARE = re.compile(r"[\w./-]*")
 COMMENT = re.compile(r"(?:^|(?<=[\s;&|(]))#[^\n]*")
 REDIRECT = re.compile(r"\d*(?:<<<|<>|>>|>&|<&|&>>|&>|>\||[<>])[ \t]*[^\s<>;&|()]*")
@@ -226,8 +227,12 @@ def _without_heredocs(command: str) -> str:
 def _mask(found: "re.Match[str]") -> str:
     """Quoted text as `''`; a quoted bare word as that word (an empty quote as
     nothing), so `"cat"` and `c''at` are `cat`; the allowed sed kept whole; and
-    the text inside double quotes that run a command left unquoted."""
+    the text inside double quotes that run a command left unquoted. An escaped
+    character is itself when it can be part of a word (`\\cat` is `cat`), else
+    quoted text."""
     quoted = found[0]
+    if quoted.startswith("\\"):
+        return quoted[1] if BARE.fullmatch(quoted[1]) else "''"
     if quoted == ALLOWED_SED:
         return quoted
     inner = quoted[1:-1]
