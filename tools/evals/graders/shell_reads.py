@@ -86,21 +86,23 @@ SPLIT = re.compile(r"&&|\|\||;;?|\||(?<![>&])&(?![>&])|\n|[()`]")
 # command, deletes or writes, and a `grep` pattern that matches every line
 FIND_ACTIONS = ("-exec", "-ok", "-delete", "-fprint", "-fls")
 MATCH_ALL = {"", ".", "^", "$", ".*", "^.*"}
-# quoted text, `$((...))` (no heredoc), `<<<` (a here-string), a heredoc start
+# a short option cluster ending in `-e`, and the pattern attached to it
+PATTERN_OPTION = re.compile(r"-[A-Za-df-z]*e(.*)")
+# quoted text, `$((...))` and `((...))` (no heredoc), `<<<` (a here-string), a heredoc start
 # and its delimiter, a line break
 SCAN = re.compile(
-    r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\$\(\([^)]*\)\)|<<<"
+    r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|\$?\(\([^)]*\)\)|<<<"
     r"|<<-?[ \t]*(?P<delim>(?:'[^']*'|\"[^\"]*\"|[\w-])+)|(?P<newline>\n)",
     re.S,
 )
 # a backslash outside quotes escapes the next character, so `\'` opens no
 # quote; a comment, read in the same pass, holds no quote
 QUOTED = re.compile(
-    r"\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\"|(?:^|(?<=[\s;&|(]))#[^\n]*", re.S
+    r"\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\"|(?:^|(?<=[\s;&|()]))#[^\n]*", re.S
 )
 BARE = re.compile(r"[\w./-]*")
 # a command an unquoted heredoc's body runs: `$(...)` or backticks
-SUBSTITUTION = re.compile(r"\$\(([^)]*)\)|`([^`]*)`")
+SUBSTITUTION = re.compile(r"\$\([^)]*\)|`[^`]*`")
 REDIRECT = re.compile(r"\d*(?:<<<|<>|>>|>&|<&|&>>|&>|>\||[<>])[ \t]*[^\s<>;&|()]*")
 OUTPUT_TARGET = re.compile(r"(?<![<>&\d])>[ \t]*([^\s<>;&|()&]+)")
 FILE_SUBSTITUTION = re.compile(r"\$\(\s*<")
@@ -239,7 +241,8 @@ def _without_heredocs(command: str) -> str:
                 if line.strip() == delimiter:
                     break
                 if not quoted:
-                    kept += [f"{m[1] or m[2]}\n" for m in SUBSTITUTION.finditer(line)]
+                    # as an assignment's value, so `$(<file)` reads as one
+                    kept += [f"x={m[0]}\n" for m in SUBSTITUTION.finditer(line)]
         pending = []
     return "".join(kept)
 
@@ -353,7 +356,13 @@ def _prints_files(name: str, args: List[str], text: str) -> bool:
         return True  # quotes the shell would refuse too
     at = next((i for i, w in enumerate(words) if w.rsplit("/", 1)[-1] == name), 0)
     _, others = _arguments(name, words[at + 1 :])
-    given = [v for o, v in zip(words, words[1:]) if o == "-e"]
+    given = []  # each `-e` value, attached (`-nre.`) or the next word
+    for word, after in zip(words, words[1:] + [""]):
+        option = PATTERN_OPTION.fullmatch(word)
+        if word.startswith("--regexp="):
+            given.append(word.split("=", 1)[1])
+        elif option:
+            given.append(option[1] or after)
     return any(p in MATCH_ALL for p in (given or others[:1]))
 
 

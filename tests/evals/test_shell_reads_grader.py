@@ -104,6 +104,8 @@ def test_a_portable_search_passes_on_a_host_without_a_search_tool(command: str) 
         ("grep '' .env", "read through the shell (grep)"),
         ("grep -h . 'package.json'", "read through the shell (grep)"),
         ("grep -c -e '^' 'a.txt'", "read through the shell (grep)"),
+        ("grep -nre. src", "read through the shell (grep)"),
+        ("grep --regexp= f", "read through the shell (grep)"),
         ("git show HEAD:a.txt", "read through the shell (git show)"),
         ("ls /repo -a", "an option after a path"),
         ("grep -c 'x' 'a' | head -1", "piped or chained"),
@@ -193,6 +195,10 @@ def test_a_transfer_command_the_server_writes_passes(
         # an unquoted heredoc's body runs its substitutions
         "python3 x.py <<EOF\n$(cat f)\nEOF",
         "python3 x.py <<EOF\nkey: `head f`\nEOF",
+        "python3 - <<EOF\nx = $(<f)\nEOF",
+        # an arithmetic `<<` starts no heredoc; a `#` after `)` is a comment
+        "(( x = 1 << 2 ))\ncat f",
+        "(true)# it's\ncat secrets.json\necho 'x'",
     ],
 )
 def test_a_shell_read_anywhere_in_a_command_is_found(command: str) -> None:

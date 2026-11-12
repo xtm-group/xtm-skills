@@ -388,10 +388,24 @@ def test_an_arb_file_named_for_no_language_takes_its_locale(tmp_path: Path) -> N
         "lib/l10n/intl_fr.arb": '{"@@locale": "fr", "a": "A"}',
     }
     _tree(tmp_path, files)
-    (group,) = inventory.collect(tmp_path, globs=["lib/l10n/intl_<lang>.arb"])["groups"]
+    # the default globs read `intl_messages.arb` as named for no language
+    (group,) = inventory.collect(tmp_path)["groups"]
     assert group["source"]["path"] == "lib/l10n/intl_messages.arb"
     assert group["source_language"]["code"] == "en"
     assert group["unmatched"] == []
+
+
+def test_an_arb_locale_named_by_a_file_stays_unmatched(tmp_path: Path) -> None:
+    files = {
+        "lib/l10n/intl_messages.arb": '{"@@locale": "en", "a": "A"}',
+        "lib/l10n/intl_en.arb": '{"@@locale": "en", "a": "A"}',
+        "lib/l10n/intl_fr.arb": '{"@@locale": "fr", "a": "A"}',
+    }
+    _tree(tmp_path, files)
+    (group,) = inventory.collect(tmp_path)["groups"]
+    assert group["unmatched"] == [
+        {"path": "lib/l10n/intl_messages.arb", "reason": "no-language"}
+    ]
 
 
 def test_a_star_before_lang_keeps_a_name_with_dashes(tmp_path: Path) -> None:

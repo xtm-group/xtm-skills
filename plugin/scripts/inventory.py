@@ -816,6 +816,7 @@ def _shape(
     items: List[Dict[str, Any]] = []
     unmatched: List[Dict[str, str]] = list(group["unmatched"])
     formats: List[str] = []
+    named_by_path = {item["lang"] for item in kept if item["lang"]}
     for item in kept:
         path, lang = item["path"], item["lang"]
         fmt, named, entries = sniff(repo, path, group["type"])
@@ -824,8 +825,14 @@ def _shape(
             continue
         formats.append(fmt)
         # an ARB file named for no language (`intl_messages.arb`) takes the one
-        # its `@@locale` names
-        if lang == "" and fmt == json_parser.ARB and named and is_language(named):
+        # its `@@locale` names, unless a file is named for it
+        if (
+            lang == ""
+            and fmt == json_parser.ARB
+            and named
+            and is_language(named)
+            and named not in named_by_path
+        ):
             lang = named
         # `""`: a file named for no language, never the source
         if lang == "":
