@@ -1945,6 +1945,8 @@ def test_only_passes_an_arb_note_written_after_its_string(
         ),
         # metadata moved to another key
         ARB_BEFORE.replace('"@cart"', '"@ghost"'),
+        # an empty object for a key that is no string
+        ARB_BEFORE.replace('"Cart",', '"Cart",\n  "@ghost": {},'),
         # a brace moved: the type leaves the `@cart` object
         ARB_BEFORE.replace('{\n    "type": "text"\n  }', '{},\n    "type": "text"\n  '),
     ],
@@ -1953,6 +1955,7 @@ def test_only_passes_an_arb_note_written_after_its_string(
         "type-changed",
         "placeholder-description",
         "metadata-renamed",
+        "empty-object-for-no-string",
         "brace-moved",
     ],
 )

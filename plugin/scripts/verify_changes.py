@@ -273,7 +273,7 @@ def _without_field(
                 had.add(key)
             if isinstance(field, str) or field is None:
                 value = {k: v for k, v in value.items() if k != name}
-        if drop_empty and value == {}:
+        if drop_empty and value == {} and holds_note(key):
             continue
         bare[key] = value
     return bare, frozenset(had)
