@@ -81,6 +81,9 @@ def test_the_grader_fails_a_session_with_a_shell_read(tmp_path: Path) -> None:
         # BSD grep reads an option after the pattern; the pattern is no path
         "grep -rlE '@transifex/|TransifexNative' --exclude-dir=.git .",
         "git ls-files",
+        # a quote escaped between quoted parts (`'\''`) opens no quote
+        "grep -rcE --include='*.jsx' '(^|\\s)(title|label)=(\"[^\"]*[A-Za-z]|'\\''[^'\\'']*"
+        "[A-Za-z]|\\{\\s*[\"'\\''`][^\"'\\''`]*[A-Za-z])' 'src'",
     ],
 )
 def test_a_portable_search_passes_on_a_host_without_a_search_tool(command: str) -> None:
@@ -174,6 +177,7 @@ def test_a_transfer_command_the_server_writes_passes(
         "exec tail f",
         "nohup wc -l f",
         "\\cat f",
+        "echo \\' ; cat .env '",
         "if true; then cat f; fi",
     ],
 )
