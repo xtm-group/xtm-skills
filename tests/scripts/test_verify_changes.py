@@ -1961,6 +1961,47 @@ def test_only_refuses_any_other_arb_change(repo: Path, after: str) -> None:
     assert result["ok"] is False
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # a note written into an empty `@cart` object
+        (
+            '{\n  "cart": "Cart",\n  "@cart": {}\n}\n',
+            '{\n  "cart": "Cart",\n  "@cart": {"description": "Cart tab"}\n}\n',
+        ),
+        (
+            '{\n  "cart": "Cart",\n  "@cart": {}\n}\n',
+            '{\n  "cart": "Cart",\n  "@cart": {\n    "description": "Cart tab"\n  }\n}\n',
+        ),
+        # a null description filled
+        (
+            '{\n  "cart": "Cart",\n  "@cart": {"description": null}\n}\n',
+            '{\n  "cart": "Cart",\n  "@cart": {"description": "Cart tab"}\n}\n',
+        ),
+        # a description appended last to a one-line object
+        (
+            '{\n  "cart": "Cart",\n  "@cart": {"type": "text"}\n}\n',
+            '{\n  "cart": "Cart",\n  "@cart": {"type": "text", "description": "Cart tab"}\n}\n',
+        ),
+    ],
+    ids=["empty-object", "empty-object-spread", "null-description", "one-line-append"],
+)
+def test_only_passes_an_arb_note_filled_in_place(
+    repo: Path, before: str, after: str
+) -> None:
+    assert run_only(repo, ARB_PATH, "ARB", before, after, ("note",))["ok"] is True
+
+
+def test_a_notes_only_failure_names_the_changed_line(repo: Path) -> None:
+    before = STRINGS_BEFORE + "\n" * 10 + '"later" = "Later";\n'
+    after = "/* Shop title */\n" + before.replace('"Later";', '"Soon";')
+    result = run_only(repo, STRINGS_PATH, "STRINGS", before, after, ("note",))
+    assert result["failures"][0]["line"] == 15
+    arb_after = ARB_BEFORE.replace('"Cart",', '"Basket",')
+    result = run_only(repo, ARB_PATH, "ARB", ARB_BEFORE, arb_after, ("note",))
+    assert result["failures"][0]["line"] == 3
+
+
 def test_only_refuses_an_arb_note_removed(repo: Path) -> None:
     before = ARB_BEFORE.replace('"type": "text"', '"type": "text", "description": "d"')
     result = run_only(repo, ARB_PATH, "ARB", before, ARB_BEFORE, ("note",))

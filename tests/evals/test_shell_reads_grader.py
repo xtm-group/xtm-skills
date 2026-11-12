@@ -78,9 +78,11 @@ def test_the_grader_fails_a_session_with_a_shell_read(tmp_path: Path) -> None:
         "ls -A /repo /plugin",
         "find . -name '*.json'",
         'grep -rn -E "path[=:] ?[\'\\"]|<Route|vue-router" src',
-        # BSD grep reads an option after the pattern; the pattern is no path
+        # BSD and GNU grep both read an option after the pattern or a path
         "grep -rlE '@transifex/|TransifexNative' --exclude-dir=.git .",
+        "grep -rc -E 'x' 'src' --include='*.jsx' --include='*.js'",
         "git ls-files",
+        "command ls -A",
         # a quote escaped between quoted parts (`'\''`) opens no quote
         "grep -rcE --include='*.jsx' '(^|\\s)(title|label)=(\"[^\"]*[A-Za-z]|'\\''[^'\\'']*"
         "[A-Za-z]|\\{\\s*[\"'\\''`][^\"'\\''`]*[A-Za-z])' 'src'",
@@ -93,9 +95,15 @@ def test_a_portable_search_passes_on_a_host_without_a_search_tool(command: str) 
 @pytest.mark.parametrize(
     ("command", "why"),
     [
-        ("grep -rEc 'x' 'src' --include='*.jsx'", "an option after a path"),
-        ("grep -e 'x' 'src' -r", "an option after a path"),
         ("git ls-files | grep x", "piped or chained"),
+        ("git ls-files | xargs cat", "piped or chained"),
+        # a lone search that prints whole files
+        ("find . -name '*.json' -exec cat {} +", "read through the shell (find)"),
+        ("find . -name x -execdir rm {} +", "read through the shell (find)"),
+        ("find . -name x -delete", "read through the shell (find)"),
+        ("grep '' .env", "read through the shell (grep)"),
+        ("grep -h . 'package.json'", "read through the shell (grep)"),
+        ("grep -c -e '^' 'a.txt'", "read through the shell (grep)"),
         ("git show HEAD:a.txt", "read through the shell (git show)"),
         ("ls /repo -a", "an option after a path"),
         ("grep -c 'x' 'a' | head -1", "piped or chained"),
@@ -179,6 +187,12 @@ def test_a_transfer_command_the_server_writes_passes(
         "\\cat f",
         "echo \\' ; cat .env '",
         "if true; then cat f; fi",
+        # an apostrophe in a comment opens no quote
+        "# check the file's keys\ncat 'src/locales/en.json'",
+        "# don't read it\ncat package.json\necho 'done'",
+        # an unquoted heredoc's body runs its substitutions
+        "python3 x.py <<EOF\n$(cat f)\nEOF",
+        "python3 x.py <<EOF\nkey: `head f`\nEOF",
     ],
 )
 def test_a_shell_read_anywhere_in_a_command_is_found(command: str) -> None:
@@ -210,6 +224,9 @@ def test_a_gnu_only_form_is_found(command: str) -> None:
         "echo 'grep -P is GNU only'",
         "command -v grep",
         "python3 x.py 2>&1",
+        # a comment holds no command, and a quoted heredoc's body runs nothing
+        "tx status # then | cat",
+        "python3 x.py <<'EOF'\n$(cat f)\nEOF",
     ],
 )
 def test_quoted_text_and_a_lookup_are_no_command(command: str) -> None:

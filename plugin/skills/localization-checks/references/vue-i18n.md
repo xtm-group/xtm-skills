@@ -17,11 +17,11 @@ Text in these forms is not a candidate:
 Count each form per app with the host's file-search tool, one search per form, and keep the counts with the findings:
 
 - `$t` call: `\$t\(`
-- bare `t` call: `(^|[^.$\w])t\(`
+- bare `t` call: `(^|[^.$[:alnum:]_])t\(`
 - `useI18n` call: `\buseI18n\(`
 - `v-t` directive: `\bv-t=`
-- `<i18n-t>` component: `<i18n-t[\s/>]`
-- `<i18n>` component or block: `<i18n[\s>]`
+- `<i18n-t>` component: `<i18n-t[[:space:]/>]`
+- `<i18n>` component or block: `<i18n[[:space:]>]`
 
 ## Wrapping forms
 

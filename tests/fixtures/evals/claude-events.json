@@ -45,6 +45,17 @@
         "source": "plugin"
       }
     ],
+    "tools": [
+      "Task",
+      "Bash",
+      "Edit",
+      "NotebookEdit",
+      "Read",
+      "Skill",
+      "ToolSearch",
+      "Write",
+      "mcp__plugin_transifex_transifex__get_projects"
+    ],
     "model": "claude-opus-5-5",
     "permissionMode": "bypassPermissions",
     "apiKeySource": "ANTHROPIC_API_KEY",

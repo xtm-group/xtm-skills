@@ -823,6 +823,10 @@ def _shape(
             unmatched.append({"path": path, "reason": "not-locale"})
             continue
         formats.append(fmt)
+        # an ARB file named for no language (`intl_messages.arb`) takes the one
+        # its `@@locale` names
+        if lang == "" and fmt == json_parser.ARB and named and is_language(named):
+            lang = named
         # `""`: a file named for no language, never the source
         if lang == "":
             unmatched.append({"path": path, "reason": "no-language"})

@@ -382,6 +382,18 @@ def test_a_broken_arb_file_is_listed_unparsed(tmp_path: Path) -> None:
     assert group["translations"][0]["flags"] == ["unparsed"]
 
 
+def test_an_arb_file_named_for_no_language_takes_its_locale(tmp_path: Path) -> None:
+    files = {
+        "lib/l10n/intl_messages.arb": '{"@@locale": "en", "a": "A", "b": "B"}',
+        "lib/l10n/intl_fr.arb": '{"@@locale": "fr", "a": "A"}',
+    }
+    _tree(tmp_path, files)
+    (group,) = inventory.collect(tmp_path, globs=["lib/l10n/intl_<lang>.arb"])["groups"]
+    assert group["source"]["path"] == "lib/l10n/intl_messages.arb"
+    assert group["source_language"]["code"] == "en"
+    assert group["unmatched"] == []
+
+
 def test_a_star_before_lang_keeps_a_name_with_dashes(tmp_path: Path) -> None:
     _tree(tmp_path, {"languages/my-theme-fr_FR.po": PO})
     (group,) = inventory.collect(tmp_path, globs=["languages/*-<lang>.po"])["groups"]

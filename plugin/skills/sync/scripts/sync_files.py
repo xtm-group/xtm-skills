@@ -1269,8 +1269,8 @@ def _typed_values(fmt: str, path: Path, name: str) -> Set[Tuple[str, str]]:
 
 def _arb_unlisted(root: Dict[str, Any]) -> Set[Tuple[str, str]]:
     """What an ARB file holds that no string lists: its metadata (but the
-    descriptions, which are notes) and the text of a key whose `type` makes it
-    no string, such as an image path."""
+    descriptions, which are notes, and an object left empty without them) and
+    the text of a key whose `type` makes it no string, such as an image path."""
     found: Set[Tuple[str, str]] = set()
     for key, value in root.items():
         if not key.startswith("@"):
@@ -1285,6 +1285,8 @@ def _arb_unlisted(root: Dict[str, Any]) -> Set[Tuple[str, str]]:
                 for k, v in value.items()
                 if not (k == "description" and isinstance(v, str))
             }
+            if not value:
+                continue
         found.add((json.dumps([key]), json.dumps(value, sort_keys=True)))
     return found
 
