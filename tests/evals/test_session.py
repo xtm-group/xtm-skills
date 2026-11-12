@@ -1022,6 +1022,8 @@ def test_parse_events_reads_the_pinned_shapes() -> None:
     assert parsed["plugins"] == ["transifex"]
     assert "transifex:sync" in parsed["skills"]
     assert parsed["mcp_servers"] == ["plugin:transifex:transifex"]
+    # the host's tools decide whether the shell-reads grader allows a shell search
+    assert "Bash" in parsed["tools"] and "Grep" not in parsed["tools"]
     assert parsed["tool_uses"][0]["name"] == "Bash"
     assert parsed["shown"] == [
         shapes["assistant_text"]["message"]["content"][0]["text"]

@@ -279,10 +279,12 @@ def test_arb_metadata_before_its_string_still_counts() -> None:
 
 
 def test_arb_reads_escaped_keys_as_transifex_does() -> None:
-    # `\u0040x` is the metadata key `@x`; `t\u0069tle` is `title`
+    # Transifex reads keys as written: `\u0040x` is a string, not metadata,
+    # and `@title` is not the metadata of `t\u0069tle`
     text = r'{"\u0040x": "meta", "t\u0069tle": "Shop", "@title": {"description": "d"}}'
-    (entry,) = arb(text)
-    assert entry.text == "Shop" and entry.note == "d"
+    meta, title = arb(text)
+    assert meta.text == "meta" and meta.note is None
+    assert title.text == "Shop" and title.note is None
 
 
 def test_an_arb_description_that_is_no_text_is_left_alone() -> None:

@@ -2,10 +2,12 @@
 Linux and Git Bash, one command per call, and never read files through the
 shell: the host's file tools do that.
 
-Each inline code span of every shipped Markdown file is checked. A span that
-names a file tool alone (`grep`) is a mention, not a command. A `grep` with its
+Each inline code span of every shipped Markdown file is checked, against the
+`shell-reads` grader's file tools and GNU-only forms. A span that names a file
+tool alone (`grep`) is a mention, not a command. A `grep` on its own with its
 options before the pattern and paths is the search a host with no file-search
-tool runs, so it passes.
+tool runs, so it passes. A span holding a command word is a command: it may
+join commands only as the written-out lines below do.
 """
 
 from __future__ import annotations
@@ -16,26 +18,26 @@ from pathlib import Path
 from typing import Iterator, List, Tuple
 
 import pytest
+from evals.graders.shell_reads import FILE_TOOLS, GNU_ONLY, NATIVE_RUN_LINE, SHELLS
 
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
 SPAN = re.compile(r"`([^`\n]+)`")
-# tools that read, list, search or measure files: the host's file tools do that
-FILE_TOOLS = {
-    "cat", "head", "tail", "wc", "grep", "egrep", "rg", "find", "awk", "xargs",
-    "sed", "ls", "less", "more", "stat", "du", "tree",
-}  # fmt: skip
-# the first word of a command the skills write out
+# a word that makes a span a command: what the skills run, and what a joined
+# command might add
 COMMANDS = {
     "cd", "git", "tx", "mktemp", "cp", "mkdir", "test", "python3", "python",
     "py", "<python>", "<interpreter>", "'<env", "winget", "brew", "sudo",
-    "xcode-select", "claude", "npx", "npm",
-}  # fmt: skip
-GNU_ONLY = re.compile(
-    r"\bsed -i\b|\bgrep -P\b|\breadlink -f\b|\bstat -c\b|\bdate -d\b|-printf\b"
-)
-# spans that name a form only to forbid it, and the one listing a step names
+    "xcode-select", "claude", "npx", "npm", "echo", "printf", "export", "rm",
+    "curl",
+} | FILE_TOOLS | SHELLS  # fmt: skip
+PARTS = re.compile(r"&&|\|\||;|\|")
+# spans that name a form only to forbid it, and the listing a step names
 ALLOWED = {
     "ls -A",
+    "command ls -A",
+    "| tail",
+    "| head",
+    "file not found",
     "ls <dir> -a",
     "sed -i",
     "grep -P",
@@ -50,9 +52,19 @@ ALLOWED = {
     "grep -nE 'dotenv|decouple|read_env|env_file|\\.env\\b' <settings files>"
     " | cut -c1-200",
 }
+# the joined lines the skills write out: the CLI install and run lines, and a
+# pull per language
+JOINED = {
+    '<install_command> < /dev/null > "<log>" 2>&1; echo "exit $?";'
+    ' tail -n 1 "<log>"; rm -f "<log>"',
+    '<command> < /dev/null > "<log>" 2>&1; <python> -I -B <tx_cli.py> outcome'
+    ' --exit $? --log "<log>"',
+    "( mkdir -p <folder> && <runner> pull --locale <code> --folder <folder>"
+    " --no-color [&& … per language] )",
+}
 # the one written-out pipe: it drops the mode line a created file adds
 PIPE = "| sed '/^new file mode/d' > '<folder>/change.diff'"
-LEADING_CD = re.compile(r"^cd '[^']*' &&(?: |$)")
+LEADING_CD = re.compile(r"^(?:\( )?cd '[^']*' &&(?: |$)")
 
 
 def _spans() -> Iterator[Tuple[str, int, str]]:
@@ -78,24 +90,35 @@ def _options_first(args: List[str]) -> bool:
     return not operands or all(not w.startswith("-") for w in args[operands[0] :])
 
 
+def _part_problem(part: List[str], alone: bool) -> str:
+    """Why one command of a span breaks the rule, else ``."""
+    name, args = part[0], part[1:]
+    if name == "grep" and alone and _options_first(args):
+        return ""
+    if name in FILE_TOOLS:
+        return "a file read through the shell"
+    gnu = GNU_ONLY.get(name)
+    if gnu and any(gnu[0].fullmatch(w) or w in gnu[1] for w in args):
+        return "a GNU-only form"
+    return ""
+
+
 def _problems() -> List[str]:
     found = []
     for where, _, span in _spans():
-        if span in ALLOWED:
+        if span in ALLOWED or span in JOINED or len(span.split()) < 2:
             continue
-        words = span.split()
-        if words[:1] == ["grep"] and _options_first(_bare(span).split()[1:]):
-            continue
-        if len(words) > 1 and words[0] in FILE_TOOLS:
-            found.append(f"{where}: a file read through the shell: {span}")
-            continue
-        if GNU_ONLY.search(span):
-            found.append(f"{where}: a GNU-only form: {span}")
-        command = LEADING_CD.sub("", span)
-        first = command.split()[0] if command.split() else ""
-        if not words or not (words[0] in COMMANDS or first.startswith("../../")):
-            continue
+        run_line = NATIVE_RUN_LINE.fullmatch(span)
+        command = LEADING_CD.sub("", run_line["command"] if run_line else span)
         rest = _bare(command.replace(PIPE, ""))
+        parts = [p.split() for p in PARTS.split(rest) if p.split()]
+        for part in parts:
+            why = _part_problem(part, len(parts) == 1)
+            if why:
+                found.append(f"{where}: {why}: {span}")
+        first = command.split()[0] if command.split() else ""
+        if not (set(rest.split()) & COMMANDS or first.startswith("../../")):
+            continue
         for joiner in ("&&", "||", ";", " | "):
             if joiner in rest:
                 found.append(f"{where}: a joined command ({joiner.strip()}): {span}")
@@ -117,6 +140,15 @@ def test_the_skills_write_out_portable_single_commands() -> None:
         "cd '<dir>' && tx pull && tx push",
         "tx status | head",
         "grep -c 'x' 'src' --include='*.jsx'",
+        # forms the grader fails, and joins whatever the first word
+        "sort -V x",
+        "cp -t d f",
+        "jq . f.json",
+        "grep -c 'x' 'f' | head",
+        'L=$(mktemp); tx push; cat "$L"',
+        "echo start && tx pull",
+        "printf x | bash",
+        "export A=1 && tx push",
     ],
 )
 def test_a_bad_form_is_found(

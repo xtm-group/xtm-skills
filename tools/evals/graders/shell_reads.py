@@ -4,25 +4,31 @@ no GNU-only form, so what it does works on macOS, Linux and Git Bash alike.
 
 Only commands from the first `transifex:` skill on are checked: before it,
 no shipped text has told the agent anything. Every line of a Bash command is
-read but a heredoc's body (data); a line ending in `\\` joins the next. Quoted
-text holds no command, but a quoted bare word is that word (`"cat"`, `c''at`)
+read but a heredoc's body (data), past the `$(...)` and backtick commands of
+a body whose delimiter isn't quoted, which bash runs; a line ending in `\\`
+joins the next. Quoted text holds no command, but a quoted bare word is that word (`"cat"`, `c''at`)
 and a `$(...)` or backtick inside double quotes is a command. The command is
 split on `&&`, `||`, `;`, `|`, `&`, line breaks, parentheses and backticks, so
-subshells and command substitutions are parts too; `#` starts a comment. A
+subshells and command substitutions are parts too; `#` starts a comment, read
+in the same left-to-right pass as quotes, so a `'` in a comment opens none. A
 part's first word, past redirections, assignments, shell keywords and commands
 that run the next one (`env`, `sudo`, `timeout` and the like), without its
 directory, names what it runs. A part fails the session when that is a file
 tool, a `git` subcommand that prints files, a `$(<file)`, another shell given a
-command string (`bash -c`, `eval`) or a variable; it passes for `ls -A` with its
-options first (the listing a step names), the `sed` that drops a created file's
+command string (`bash -c`, `eval`) or a variable, so a chain fails only when one
+of its parts does; it passes for `ls -A` (or `command ls -A`, past an alias)
+with its options first (the listing a step names), the `sed` that drops a created file's
 mode line from a generated diff and the `tail` of the log the `tx` CLI install
 line writes. A transfer command the MCP server writes passes when the command
 is exactly one it writes. The two Native lines pass as native.md writes them:
 the run line when its filter reads only the log it wrote and its own command
-passes, and the env-file search when its lines are cut to 200 characters. A host with no file-search tool (Claude Code from
-2.1.300 lists no Grep or Glob) searches as the skills' reading rule says: one
-`grep`, `ls`, `find` or `git ls-files` command on its own, with every option
-before the first path (a `grep` pattern is no path).
+passes, and the env-file search when its lines are cut to 200 characters. A
+host with no file-search tool (Claude Code from 2.1.300 lists no Grep or Glob)
+searches as the skills' reading rule says: one `grep`, `ls`, `find` or
+`git ls-files` command on its own, an `ls` with every option before its first
+path (macOS `ls` reads none after it; `grep` reads them anywhere), a `find`
+that runs, deletes or writes nothing and a `grep` whose pattern doesn't match
+every line, so neither prints whole files.
 """
 
 from __future__ import annotations
@@ -76,6 +82,10 @@ PREFIX_VALUES = {"nice": {"-n"}, "sudo": {"-u", "-g", "-C", "-h", "-p"}, "exec":
 KEYWORDS = {"{", "!", "if", "then", "else", "elif", "do", "while", "until"}
 PLUGIN_SKILL_PREFIX = "transifex:"
 SPLIT = re.compile(r"&&|\|\||;;?|\||(?<![>&])&(?![>&])|\n|[()`]")
+# what a lone search prints whole files with: a `find` action that runs a
+# command, deletes or writes, and a `grep` pattern that matches every line
+FIND_ACTIONS = ("-exec", "-ok", "-delete", "-fprint", "-fls")
+MATCH_ALL = {"", ".", "^", "$", ".*", "^.*"}
 # quoted text, `$((...))` (no heredoc), `<<<` (a here-string), a heredoc start
 # and its delimiter, a line break
 SCAN = re.compile(
@@ -83,10 +93,14 @@ SCAN = re.compile(
     r"|<<-?[ \t]*(?P<delim>(?:'[^']*'|\"[^\"]*\"|[\w-])+)|(?P<newline>\n)",
     re.S,
 )
-# a backslash outside quotes escapes the next character, so `\'` opens no quote
-QUOTED = re.compile(r"\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\"", re.S)
+# a backslash outside quotes escapes the next character, so `\'` opens no
+# quote; a comment, read in the same pass, holds no quote
+QUOTED = re.compile(
+    r"\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\"|(?:^|(?<=[\s;&|(]))#[^\n]*", re.S
+)
 BARE = re.compile(r"[\w./-]*")
-COMMENT = re.compile(r"(?:^|(?<=[\s;&|(]))#[^\n]*")
+# a command an unquoted heredoc's body runs: `$(...)` or backticks
+SUBSTITUTION = re.compile(r"\$\(([^)]*)\)|`([^`]*)`")
 REDIRECT = re.compile(r"\d*(?:<<<|<>|>>|>&|<&|&>>|&>|>\||[<>])[ \t]*[^\s<>;&|()]*")
 OUTPUT_TARGET = re.compile(r"(?<![<>&\d])>[ \t]*([^\s<>;&|()&]+)")
 FILE_SUBSTITUTION = re.compile(r"\$\(\s*<")
@@ -135,7 +149,7 @@ def problem(command: str, can_search: bool = True) -> Optional[str]:
         return problem(run_line["command"], can_search)
     if NATIVE_ENV_SEARCH.fullmatch(text):
         return None
-    masked = COMMENT.sub("", QUOTED.sub(_mask, text))
+    masked = QUOTED.sub(_mask, text)
     if FILE_SUBSTITUTION.search(masked):
         return "a file read through the shell (<)"
     written = set(OUTPUT_TARGET.findall(masked))
@@ -171,8 +185,10 @@ def problem(command: str, can_search: bool = True) -> Optional[str]:
         if words[:2] == ["ls", "-A"] or (not can_search and name in SEARCH_TOOLS):
             if len(parts) > 1:
                 return f"a shell search piped or chained ({name})"
-            if name != "find" and _option_after_path(name, words[1:]):
-                return f"an option after a path ({name})"
+            if name == "ls" and _option_after_path(words[1:]):
+                return "an option after a path (ls)"
+            if _prints_files(name, words[1:], text):
+                return f"a file read through the shell ({name})"
             continue
         return f"a file read through the shell ({name})"
     return None
@@ -195,10 +211,11 @@ def _is_server_command(text: str) -> bool:
 
 
 def _without_heredocs(command: str) -> str:
-    """`command` without the bodies of its heredocs. Quoted text, `$((...))`
-    and `<<<` start none."""
+    """`command` without the bodies of its heredocs, but the commands an
+    unquoted delimiter's body runs, each on its own line. Quoted text,
+    `$((...))` and `<<<` start none."""
     kept: List[str] = []
-    pending: List[str] = []
+    pending: List[Tuple[str, bool]] = []
     pos = 0
     while True:
         found = SCAN.search(command, pos)
@@ -206,20 +223,23 @@ def _without_heredocs(command: str) -> str:
             kept.append(command[pos:])
             break
         if found["delim"]:
-            pending.append(re.sub(r"['\"]", "", found["delim"]))
+            word = re.sub(r"['\"]", "", found["delim"])
+            pending.append((word, word != found["delim"]))
         if not found["newline"] or not pending:
             kept.append(command[pos : found.end()])
             pos = found.end()
             continue
         kept.append(command[pos : found.end()])
         pos = found.end()
-        for delimiter in pending:
+        for delimiter, quoted in pending:
             while pos < len(command):
                 end = command.find("\n", pos)
                 end = len(command) if end < 0 else end
                 line, pos = command[pos:end], end + 1
                 if line.strip() == delimiter:
                     break
+                if not quoted:
+                    kept += [f"{m[1] or m[2]}\n" for m in SUBSTITUTION.finditer(line)]
         pending = []
     return "".join(kept)
 
@@ -229,8 +249,10 @@ def _mask(found: "re.Match[str]") -> str:
     nothing), so `"cat"` and `c''at` are `cat`; the allowed sed kept whole; and
     the text inside double quotes that run a command left unquoted. An escaped
     character is itself when it can be part of a word (`\\cat` is `cat`), else
-    quoted text."""
+    quoted text. A comment is nothing."""
     quoted = found[0]
+    if quoted.startswith("#"):
+        return ""
     if quoted.startswith("\\"):
         return quoted[1] if BARE.fullmatch(quoted[1]) else "''"
     if quoted == ALLOWED_SED:
@@ -306,27 +328,33 @@ def _git_subcommand(args: List[str]) -> Optional[str]:
     return None
 
 
-def _option_after_path(name: str, args: List[str]) -> bool:
-    """Whether an option follows a path. A `grep` pattern is no path: given
-    without `-e` or `-f`, it is the first word that is no option."""
-    takes = TAKES_VALUE.get(name, set())
-    pattern_left = name in ("grep", "egrep") and not any(
-        w in ("-e", "-f") or w.startswith(("--regexp", "--file")) for w in args
-    )
+def _option_after_path(args: List[str]) -> bool:
+    """Whether an `ls` option follows a path."""
     path_seen = False
-    takes_value = False
     for word in args:
-        if takes_value:
-            takes_value = False
-        elif word.startswith("-") and word != "-":
-            if path_seen:
-                return True
-            takes_value = word in takes
-        elif pattern_left:
-            pattern_left = False
-        else:
+        if not word.startswith("-") or word == "-":
             path_seen = True
+        elif path_seen:
+            return True
     return False
+
+
+def _prints_files(name: str, args: List[str], text: str) -> bool:
+    """Whether a lone search prints whole files: a `find` that runs a command,
+    deletes or writes, or a `grep` whose pattern matches every line, read from
+    the command as written (`text`), quotes and all."""
+    if name == "find":
+        return any(word.startswith(FIND_ACTIONS) for word in args)
+    if name not in ("grep", "egrep"):
+        return False
+    try:
+        words = shlex.split(text, comments=True)
+    except ValueError:
+        return True  # quotes the shell would refuse too
+    at = next((i for i, w in enumerate(words) if w.rsplit("/", 1)[-1] == name), 0)
+    _, others = _arguments(name, words[at + 1 :])
+    given = [v for o, v in zip(words, words[1:]) if o == "-e"]
+    return any(p in MATCH_ALL for p in (given or others[:1]))
 
 
 def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> GraderResult:

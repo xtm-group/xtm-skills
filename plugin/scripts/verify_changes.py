@@ -260,21 +260,21 @@ def _without_field(
     drop_empty: bool,
 ) -> Tuple[Dict[str, Any], FrozenSet[str]]:
     """`members` with field `name` taken out of each object member whose key
-    `holds_note` and where the field is text (a note), an object left empty by
-    it dropped when `drop_empty`, and the keys that had one. A field that is no text, or on a key
+    `holds_note` and where the field is text (a note) or null (no note yet),
+    an empty object dropped when `drop_empty` (so `{}` and no object are the
+    same), and the keys that had a note. A field that is neither, or on a key
     that holds no note, stays, so adding or changing it changes the file."""
     bare: Dict[str, Any] = {}
     had = set()
     for key, value in members.items():
-        if (
-            isinstance(value, dict)
-            and isinstance(value.get(name), str)
-            and holds_note(key)
-        ):
-            had.add(key)
-            value = {k: v for k, v in value.items() if k != name}
-            if not value and drop_empty:
-                continue
+        if isinstance(value, dict) and holds_note(key):
+            field = value.get(name, False)
+            if isinstance(field, str):
+                had.add(key)
+            if isinstance(field, str) or field is None:
+                value = {k: v for k, v in value.items() if k != name}
+        if drop_empty and value == {}:
+            continue
         bare[key] = value
     return bare, frozenset(had)
 
@@ -333,7 +333,7 @@ def _resx_apart(text: str) -> _Apart:
 
 def _arb_apart(text: str) -> _Apart:
     """An ARB file without the `description` of each `@<key>` object of a
-    string (an object it leaves empty goes too), and the keys that have one."""
+    string (an empty object goes too), and the keys that have one."""
     root = _json_object(text)  # an object: the ARB parser read it first
     meta = {k: v for k, v in root.items() if k.startswith("@") and k[1:2] != "@"}
     bare, notes = _without_field(
@@ -362,7 +362,7 @@ NOTES_APART: Dict[str, Callable[[str], _Apart]] = {
 _JSON_NOTE_MEMBER = {
     "XCSTRINGS": re.compile(r'\s*"comment"\s*:\s*"(?:[^"\\]|\\.)*"(?:\s*,)?\s*'),
     json_parser.ARB: re.compile(
-        r'\s*"description"\s*:\s*"(?:[^"\\]|\\.)*"(?:\s*,)?\s*'
+        r'\s*"description"\s*:\s*(?:"(?:[^"\\]|\\.)*"|null)(?:\s*,)?\s*'
     ),
 }
 _DANGLING_COMMA = re.compile(r",(\s*[}\]])")
@@ -1632,9 +1632,9 @@ def _notes_only_failures(
     file_diff: FileDiff, fmt: str, before: TextFile, after: TextFile
 ) -> List[Failure]:
     """The file apart from its notes is the same before and after the diff, and
-    no note is removed."""
-    hunk = file_diff.hunks[0] if file_diff.hunks else None
-    line = hunk.start + 1 if hunk else None
+    no note is removed. A failure names the first line other than a note's that
+    changes, else the diff's first changed line."""
+    line = _first_change(file_diff)
     read = []
     for text, when, at in ((before, "before", None), (after, "after", line)):
         try:
@@ -1643,15 +1643,28 @@ def _notes_only_failures(
             detail = f"cannot be read {when} the diff"
             return [_failure("parses", file_diff.path, at, detail)]
     (old, old_notes), (new, new_notes) = read
+    layout: List[Failure] = []
+    if fmt in _JSON_NOTE_MEMBER:
+        layout = _json_layout_failures(file_diff, fmt)
+    elif NOTES_APART[fmt] is _strings_apart:
+        layout = _strings_layout_failures(file_diff, before)
     if old != new:
-        return [_failure("entries", file_diff.path, line, "changes more than notes")]
+        detail = "changes more than notes"
+        return layout or [_failure("entries", file_diff.path, line, detail)]
     if old_notes - new_notes:
         return [_failure("entries", file_diff.path, line, "a note is removed")]
-    if fmt in _JSON_NOTE_MEMBER:
-        return _json_layout_failures(file_diff, fmt)
-    if NOTES_APART[fmt] is _strings_apart:
-        return _strings_layout_failures(file_diff, before)
-    return []
+    return layout
+
+
+def _first_change(file_diff: FileDiff) -> Optional[int]:
+    """The old line number of a diff's first removed or added line."""
+    for hunk in file_diff.hunks:
+        number = hunk.start + 1
+        for tag, _ in hunk.lines:
+            if tag != " ":
+                return number
+            number += 1
+    return None
 
 
 def _locale_failures(

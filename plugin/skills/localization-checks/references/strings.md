@@ -22,14 +22,14 @@ Search each app's folder by extension:
 
 ## Read bounds
 
-Before opening a code file, run each pattern as written, never merged or shortened, as a count per file, with the host's file-search tool in count mode, or without one `grep -c -E '<pattern>' '<file>' '<file>'` (rule 9), one search per pattern, never a loop. Open no code file until its counts are in; then open only files with a match and read only matched lines, with up to 3 lines around each. For context a file may then be read with a 300-line limit, whole when that holds it; never measure a file first. Never load a whole repo or a large file.
+Before opening a code file, run each pattern as written, never merged or shortened, as a count per file, with the host's file-search tool in count mode, or without one `grep -c -E '<pattern>' '<file>' '<file>'` (rule 9), each `'` of the pattern written `'\''`, one search per pattern, never a loop. Open no code file until its counts are in; then open only files with a match and read only matched lines, with up to 3 lines around each. For context a file may then be read with a 300-line limit, whole when that holds it; never measure a file first. Never load a whole repo or a large file.
 
 ## Search patterns
 
 Regular expressions for the host's file-search tool. A match is a candidate only with a letter in its text. Leave out one:
 
 - inside a comment;
-- that the repo's hard-coded-string lint rule ignores: after the counts, read the app's ESLint configuration as text, never running it (`eslint.config.*`, `.eslintrc*`, found with the host's file-finding tool or `ls -A` (rule 9); the `eslintConfig` of `package.json`); when `i18next/no-literal-string`, `formatjs/no-literal-string-in-jsx` or `@intlify/vue-i18n/no-raw-text` is on, leave out the files, attributes, callees and words it ignores;
+- that the repo's hard-coded-string lint rule ignores: after the counts, read the app's ESLint configuration as text, never running it (`eslint.config.*`, `.eslintrc*`, found with the host's file-finding tool or `command ls -A` (rule 9); the `eslintConfig` of `package.json`); when `i18next/no-literal-string`, `formatjs/no-literal-string-in-jsx` or `@intlify/vue-i18n/no-raw-text` is on, leave out the files, attributes, callees and words it ignores;
 - inside a form the "Already translated" section of the app's `references/<framework>.md` lists;
 - inside a Transifex Native form, in any app: the `<T>` and `<UT>` components (and their `_str` prop), a call to the function `t`, `ut` or `lazyt`, and the `{% t %}` tag.
 
@@ -54,12 +54,12 @@ Regular expressions for the host's file-search tool. A match is a candidate only
 
 - **Output text** (kind `argument`), also `file=sys.stderr`: `\bprint\(\s*[rRuUfF]{0,2}["']`
 - **Command-line help** (kind `argument`; argparse, click, Django command `help`): `\b(help|description)\s*=\s*[rRuUfF]{0,2}["']`
-- **Raised message** (kind `argument`): `\braise\s+[\w.]+\(\s*[rRuUfF]{0,2}["']`
+- **Raised message** (kind `argument`): `\braise\s+[[:alnum:]_.]+\(\s*[rRuUfF]{0,2}["']`
 - **Django field and form text** (kind `argument`): `\b(label|help_text|verbose_name|verbose_name_plural)\s*=\s*[rRuUfF]{0,2}["']`, and the string values of `\berror_messages\s*=`, in a form, model or field call or `Meta` class.
 - **Django widget text** (kind `argument`), in a widget's `attrs` dict: `["'](placeholder|title|aria-label)["']\s*:\s*[rRuUfF]{0,2}["']`. A match outside a form widget's `attrs` is not a candidate.
-- **Django user message** (kind `argument`): `\bmessages\.(debug|info|success|warning|error)\(\s*(self\.)?request\s*,\s*[rRuUfF]{0,2}["']`, and `\bmessages\.add_message\(\s*(self\.)?request\s*,\s*[\w.]+\s*,\s*[rRuUfF]{0,2}["']`
+- **Django user message** (kind `argument`): `\bmessages\.(debug|info|success|warning|error)\(\s*(self\.)?request\s*,\s*[rRuUfF]{0,2}["']`, and `\bmessages\.add_message\(\s*(self\.)?request\s*,\s*[[:alnum:]_.]+\s*,\s*[rRuUfF]{0,2}["']`
 - **Django validation error** (kind `argument`): `\bValidationError\(\s*[rRuUfF]{0,2}["']`
-- **Call at the line end** (kind `argument`): `\b(print|raise\s+[\w.]+|ValidationError|messages\.\w+)\(\s*$`. The 3 lines around it show the string on the next line.
+- **Call at the line end** (kind `argument`): `\b(print|raise\s+[[:alnum:]_.]+|ValidationError|messages\.\w+)\(\s*$`. The 3 lines around it show the string on the next line.
 - A value wrapped in `_`, `gettext`, `ngettext` or another gettext call doesn't match: it is already translated.
 - **Built** in these places: `+` with a string literal is built by concatenation; `%` formatting, `.format(…)` on a literal and f-strings are built with variables.
 

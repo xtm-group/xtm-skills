@@ -16,9 +16,9 @@ Text in these forms is not a candidate:
 
 Count each form per app with the host's file-search tool, one search per form, and keep the counts with the findings:
 
-- `<FormattedMessage>` component: `<FormattedMessage[\s/>]`
-- `<FormattedHTMLMessage>` component: `<FormattedHTMLMessage[\s/>]`
-- `<FormattedPlural>` component: `<FormattedPlural[\s/>]`
+- `<FormattedMessage>` component: `<FormattedMessage[[:space:]/>]`
+- `<FormattedHTMLMessage>` component: `<FormattedHTMLMessage[[:space:]/>]`
+- `<FormattedPlural>` component: `<FormattedPlural[[:space:]/>]`
 - `formatMessage` call: `\bformatMessage\(`
 - `defineMessage` or `defineMessages` call: `\bdefineMessages?\(`
 

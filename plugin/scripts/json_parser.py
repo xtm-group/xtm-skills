@@ -6,7 +6,7 @@ would keep silently. Values and keys are kept as written between the quotes,
 escapes included, as Transifex stores them; a key repeated after decoding (`a`
 and `\u0061`) is still a duplicate, and a Structured JSON `context` is decoded.
 An ARB file's strings are its root text members, as Transifex reads them: an
-`@` key holds metadata, `@<key>.description` is the string's note and
+`@` key as written (not `\u0040`) holds metadata, `@<key>.description` is the string's note and
 `@<key>.context` its context, and a key whose `@<key>.type` isn't `text` is no
 string.
 Standard library only; no network access.
@@ -223,20 +223,16 @@ def _metadata(
 
 
 def _walk_arb(node: _Node, _: str, scanner: _Scanner, entries: List[Entry]) -> None:
-    # keys as Transifex reads them: `\u0040x` is `@x`
-    named = [
-        (json.loads(f'"{raw}"') if "\\" in raw else raw, raw, child)
-        for raw, _, child in node.entries
-    ]
+    # keys as written, as Transifex reads them: `\u0040x` is a string, not `@x`
     meta = {
-        name[1:]: child
-        for name, _, child in named
-        if name.startswith("@") and child.kind == "object"
+        raw[1:]: child
+        for raw, _pos, child in node.entries
+        if raw.startswith("@") and child.kind == "object"
     }
-    for name, raw, child in named:
-        if name.startswith("@") or child.kind != "string":
+    for raw, _pos, child in node.entries:
+        if raw.startswith("@") or child.kind != "string":
             continue
-        note, context, bad_note, skipped = _metadata(meta.get(name), scanner)
+        note, context, bad_note, skipped = _metadata(meta.get(raw), scanner)
         if skipped:
             continue
         line = scanner.lines.line(child.start)

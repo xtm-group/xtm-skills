@@ -2587,6 +2587,17 @@ def test_a_source_pull_that_would_lose_values_no_line_lists_leaves_the_file_out(
     assert value["left_out"] == [{"path": source, "reason": "unlisted-content"}]
 
 
+@pytest.mark.parametrize("meta", ['{"description": "d"}', "{}"])
+def test_a_source_pull_of_an_arb_file_whose_metadata_holds_only_a_note(
+    repo: Callable[..., Path], diff: Callable[..., Result], meta: str
+) -> None:
+    config, source = _x_source("arb", "ARB")
+    root = repo(config, {source: '{"title": "T", "@title": %s}' % meta})
+    folder = _source_fetch(root, {source: '{"title": "T2"}'})
+    value = diff(root, folder, op="pull_source")[1]
+    assert [(f["path"], f["replaced"]) for f in value["files"]] == [(source, ["title"])]
+
+
 def test_a_source_pull_lists_the_android_strings_not_to_translate_it_drops(
     repo: Callable[..., Path], diff: Callable[..., Result]
 ) -> None:

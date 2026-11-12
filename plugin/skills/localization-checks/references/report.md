@@ -15,13 +15,14 @@ Fixed layout and wording: say each quoted line word for word, without the quotat
 
 Locale files:
 
+- **Counts,** when `files.checked` is 0 and there are best-effort findings, in place of the section's counts line: "<b> files read without a parser (best effort), <m> findings. Not checked: <k>." `<n>`, `<c>` and `<k>` are always the result's counts: a file read without a parser stays not checked.
 - **Per file:** `<file>: <type> <count>, …`. A file whose `fixable` is false adds "(not fixed automatically)".
 - **Findings,** at most 20, in the result's order: `<file>:<line> · <type> · <key> · "<excerpt>"`. Then "<m> more; ask to see them." when there are more.
 - **Parse failure,** listed first: "<file> doesn't parse: <message> (line <l>). It can't be pushed until it parses."
 - **YAML the check cannot read** (rule `yaml-unsupported`), as a parse failure: "<file> doesn't parse: it uses <construct> (line <l>), which the check cannot read. It can't be pushed until that changes."
 - **GitApp parse failure** (setup type GitApp): "If <file> is merged to the default branch as it is, GitApp's sync of it will fail."
 - **Not compared:** "<file> (<key, or 'whole file'>): not compared, <no source file | key not in the source file | language unknown | its source file doesn't parse>." (`no-source-file`, `no-source-key`, `language-unknown`, `source-unparseable`).
-- **Not checked, format:** "<file>: not checked, <format> is outside the checked formats (JSON, Structured JSON, ARB, YAML, PO, Android XML, XLIFF)." For a format `other-formats.md` lists, its best-effort lines take the place of this one.
+- **Not checked, format:** "<file>: not checked, <format> is outside the checked formats (JSON, Structured JSON, ARB, YAML, PO, Android XML, XLIFF)." For a format `other-formats.md` lists, its best-effort lines follow this one.
 - **Not checked, path:** `unsafe-path` "<file>: not checked, it is a link or outside the repo."; `secret` "<file>: not checked, it may hold secrets, so it is never read."; `too-large` "<file>: not checked, it is over 2 MB."
 - The "Not compared" and "Not checked" lists show at most 5 items each, then "<m> more; ask to see them."
 - **Source language unclear** (flag `source-language-unclear`): "The source language is not clear, so no translation was compared with its source."
