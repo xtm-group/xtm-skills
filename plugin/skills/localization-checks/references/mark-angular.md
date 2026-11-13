@@ -34,7 +34,7 @@ The major comes from the `@angular/core` range in `package.json`.
 | TypeScript | `alert("Saved.")` | `alert(t("Saved."))` |
 
 - `str` takes the text exactly. Quote it with `"`; with `'` when the text holds `"`. Text that holds both is "not marked".
-- `'…' | translate` sits inside a `"…"` attribute, so attribute text that holds a `'` or a `"` is "not marked": it would need an escape, and the text must stay exactly as written.
+- `'…' | translate` sits inside a `"…"` attribute, so attribute text that holds a `'` or a `"` is marked from the component instead: a property `<name> = t(<literal>)` in its class, with `t` from `@transifex/native`, and the attribute bound to it, `[title]="<name>"`. The preview lists these strings: they don't update when the language changes until the component is created again.
 - In TypeScript, `t(<literal>)` keeps the literal exactly and comes from `@transifex/native`: `import { t } from "@transifex/native";` after the last import.
 
 ## Module and component imports
@@ -50,7 +50,7 @@ Every file that declares or imports a component with a marked template gets the 
 
 ## Strings with variables
 
-Only when the developer said yes to the string. The text becomes an ICU message with named placeholders, and the values are passed with it: `t("Hello {name}", { name: user.name })` in TypeScript. In a template, mark the text only when it has no binding; otherwise it stays "not marked". A literal `{` or `}` in the text is written `'{'` or `'}'`.
+Only when the developer said yes to the string. The text becomes an ICU message with named placeholders, and the values are passed with it: `t("Hello {name}", { name: user.name })` in TypeScript. In a template, the text becomes `<T>` with the values in `vars`: `{{ route.stops }} stops` → `<T str="{stops} stops" [vars]="{ stops: route.stops }"></T>`. A value with a pipe goes in parentheses: `[vars]="{ departs: (route.departs | date: 'shortTime') }"`. The message is the one the developer said yes to. A literal `{` or `}` in the text is written `'{'` or `'}'`.
 
 ## Initialization
 

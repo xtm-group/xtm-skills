@@ -105,7 +105,7 @@ In the file's own indentation and line ending; one note is one line of at most 2
 - Native: add `_comment` and `_charlimit` as parameters of the marked call, the limit as a number, keeping the call's other parameters and its text as written. The Native CLI reads only literal values. By form:
   - JavaScript `t(…)` (React, Vue's `$t(…)`, plain JavaScript): `t('<text>', { _comment: '<note>', _charlimit: <n> })`, merged into a second argument that exists.
   - React `<T>`: `<T _str="<text>" _comment="<note>" _charlimit={<n>} />`; Vue `<T>`: `_comment="<note>" :_charlimit="<n>"`.
-  - Angular: `<T str="<text>" _comment="<note>" _charlimit="<n>"></T>`; the pipe `'<text>' | translate:{ _comment: '<note>', _charlimit: <n> }`; in TypeScript, `translate('<text>', { _comment: '<note>', _charlimit: <n> })`.
+  - Angular: `<T str="<text>" comment="<note>" charlimit="<n>"></T>` (the component's own inputs); the pipe `'<text>' | translate:{ _comment: '<note>', _charlimit: <n> }`; in TypeScript, `translate('<text>', { _comment: '<note>', _charlimit: <n> })`.
   - Django: `{% t "<text>" _comment="<note>" _charlimit=<n> %}`; in Python, `t("<text>", _comment="<note>", _charlimit=<n>)`, and the same for `ut` and `lazyt`.
 
 ## Wording
