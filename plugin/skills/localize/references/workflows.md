@@ -56,7 +56,6 @@ The plan of `references/workflow-plan.md`, every value from the looking, approve
   | Any other format (STRINGS, STRINGSDICT, XCSTRINGS, RESX, PROPERTIES, Chrome JSON, …) | not listed | none: the developer can ask for context |
 
   The Translator context question decides whether these run; the table decides where.
-- **Native in this version:** the Native setup (marking and the Native config) isn't available yet. On Native, once the type is fixed, say "Native setup isn't available in this version; nothing was changed.", plan no row and run nothing.
 - **Trial.** When the developer says they signed up, connect repeats its connection call once and the workflow goes on with the organization.
 
 ## A connected repo

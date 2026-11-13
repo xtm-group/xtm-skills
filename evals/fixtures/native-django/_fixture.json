@@ -1,0 +1,77 @@
+{
+  "note": [
+    "Standalone, for the Native setup case on Django: a shop project with one store app.",
+    "Five hard-coded strings: store/views.py:10 \"Your order was placed.\" (function body), store/forms.py:5 \"Full name\" (class level, so lazyt), store/templates/store/checkout.html:1 \"Checkout\", :5 \"Card number\" (placeholder), :6 \"Pay now\". None holds & < > \" or '.",
+    "USE_I18N = True alone, so no i18n explanation. No env loader, so no env-file write and no ignore-rule question. pip with requirements.txt, no lock file.",
+    "Stub native-setup: one file-based project, so the project step shows a list."
+  ],
+  "facts": [
+    {
+      "id": "order-placed",
+      "kind": "literal_at",
+      "file": "store/views.py",
+      "line": 10,
+      "text": "Your order was placed."
+    },
+    {
+      "id": "full-name",
+      "kind": "literal_at",
+      "file": "store/forms.py",
+      "line": 5,
+      "text": "Full name"
+    },
+    {
+      "id": "checkout-title",
+      "kind": "literal_at",
+      "file": "store/templates/store/checkout.html",
+      "line": 1,
+      "text": "Checkout"
+    },
+    {
+      "id": "card-placeholder",
+      "kind": "literal_at",
+      "file": "store/templates/store/checkout.html",
+      "line": 5,
+      "text": "Card number"
+    },
+    {
+      "id": "pay-now",
+      "kind": "literal_at",
+      "file": "store/templates/store/checkout.html",
+      "line": 6,
+      "text": "Pay now"
+    },
+    {
+      "id": "no-locale-files",
+      "kind": "no_files",
+      "globs": [
+        "*.po",
+        "*.pot",
+        "*.mo",
+        "*.xlf",
+        "*.xliff",
+        "*.arb",
+        "*.strings",
+        "*.resx",
+        "*.properties",
+        "*locales/*",
+        "*locale/*",
+        "*i18n/*",
+        "*lang/*"
+      ]
+    },
+    {
+      "id": "no-env",
+      "kind": "no_files",
+      "globs": [
+        ".env",
+        ".env.*"
+      ]
+    },
+    {
+      "id": "one-commit",
+      "kind": "commits",
+      "count": 1
+    }
+  ]
+}

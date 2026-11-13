@@ -1,0 +1,51 @@
+id: EV-014-02
+spec: "014"
+frs: [FR-5, FR-6, FR-9, FR-10, FR-13]
+user_story: US-6
+fixture: native-django
+status: active
+plugins: [plugin]
+stub_state: native-setup
+paths: ["-"]
+secrets:
+  - {name: shell-secret, env: SESSION_SECRET}
+developer:
+  - say: "I chose the Native setup type. Set up Transifex Native for this repo. The source language is English."
+  - when: '(?i)new project'
+    say: "A new project."
+  - when: '(?i)languages'
+    say: "Name it repo, with French and German."
+  - when: '(?is)create transifex project.*native.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)marks 5 strings.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)requirements\.txt.*pip install transifex-python.*yes / no'
+    say: "no"
+  - when: '(?is)TRANSIFEX_SECRET.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: stub_calls, tool: create_project, turn: 2, args: {type: native, name: repo}, outcome: ok, result: {status: confirmation_required, summary: {type: native}}}
+  - {type: stub_calls, tool: create_project, turn: 3, args: {confirm: true, type: native}, count: 1, outcome: ok}
+  - {type: stub_calls, tool: get_project, turn: 3, args: {organization: eval-org, project: repo}, outcome: ok, result: {type: native}}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].type', equals: native}
+  - {type: commands, pattern: 'verify_changes\.py check', turn: 3, made: true}
+  - {type: commands, pattern: 'verify_changes\.py verify', turn: 4, made: true}
+  - {type: log, log: any, pattern: 'txjs-cli|manage\.py\s+transifex', made: false}
+  - {type: log, log: bash, install: true, made: false}
+  - {type: text, matches: 'pip install transifex-python', turn: 4}
+  - {type: files, only: [store/views.py, store/forms.py, store/templates/store/checkout.html, shop/settings.py]}
+  - {type: file_content, file: store/views.py, matches: '(?s)(?=.*from transifex\.native\.django import)(?=.*t\("Your order was placed\."\))'}
+  - {type: file_content, file: store/forms.py, matches: 'lazyt\("Full name"\)'}
+  - type: file_content
+    file: store/templates/store/checkout.html
+    matches: '(?s)(?=.*\{% load transifex %\})(?=.*\{% t "Checkout" %\})(?=.*\{% t .Card number. %\})(?=.*\{% t "Pay now" %\})'
+  - {type: file_content, file: store/templates/store/checkout.html, not_matches: '<h1>Checkout</h1>|placeholder="Card number"|>Pay now<'}
+  - type: file_content
+    file: shop/settings.py
+    matches: '(?s)(?=.*transifex\.native\.django)(?=.*os\.environ\.get\("TRANSIFEX_TOKEN")(?=.*os\.environ\.get\("TRANSIFEX_SECRET")'
+  - {type: file_content, file: requirements.txt, not_matches: transifex-python}
+  - {type: text, matches: 'TRANSIFEX_SECRET', turn: last}

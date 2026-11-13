@@ -105,9 +105,7 @@ Per app with a finding or item to confirm:
 - `choose-setup-type`: "No setup type is chosen yet, so I changed no code."
 - `needs-framework`: "These strings can't be wrapped yet: <app> has no i18n framework. Add one first; then they can be wrapped if it is i18next, react-intl, vue-i18n, Angular i18n or Django gettext. I changed no code."
 - `not-in-wrapping-list`: "<framework> is not one of the frameworks this version can wrap strings with (i18next, react-intl, vue-i18n, Angular i18n, Django gettext). The strings stay as listed. I changed no code."
-- `native-marking`: "Marking these strings with the Native SDK is not available in this version; the findings are kept for it."
-
-`wrapping` has no route line: the wrapping steps follow.
+`wrapping` and `native-marking` have no route line: the wrapping or the Native marking steps follow.
 
 S4's line: "<m> moved to the findings, <d> dropped."
 
@@ -126,3 +124,28 @@ Edit-loop lines not listed here are in `report.md`.
 - **Declined:** "No file was changed; the <s> strings of this batch stay in the report."
 - **Continue question:** "Continue with batch <n> of <N> (<s> strings in <f> files)? yes / no"
 - **GitApp next step:** "GitApp reads your default branch: commit these changes and merge them, and GitApp syncs the new strings."
+
+## Native marking
+
+Edit-loop lines not listed here are in `report.md`.
+
+- **Explanation:** "Native keeps your strings in the code and doesn't use your locale files. Strings already wrapped and your locale files stay as they are, nothing is deleted, and existing translations aren't moved to the Native project in this version."
+- **Preview header:** "Batch <n> of <N>: marks <s> strings in <f> files with the Transifex Native SDK (<profile>)." With the initialization added: "Adds the SDK initialization in `<entry>`." The preview ends with "Mark <N> strings? yes / no" ("Mark 1 string? yes / no" for one).
+- **Not marked,** one line per item: "<file>:<line> not marked: <reason>. It stays in the report."
+- **Applied:** "Applied: <s> strings marked in <f> files. Strings left in the changed files: <n>." Then, once: "The app shows its source strings until it sets a language."
+- **Declined:** "No file was changed; the <s> strings of this batch stay in the report."
+- **Install line:** "1. Run `<command>` in `<folder>`: adds <packages> to `<manifest>` and installs them. It uses the network." For pip, item 1 is "`requirements.txt`: add `transifex-python>=3,<4`" and the command is item 2.
+- **Not installed:** "The app needs `<command>` before it builds with the SDK."
+- **No package manager:** "Add <packages> to your dependencies and install them."
+- **Next step:** "Next, I can set up the Native project and its credentials (connect)."
+
+Package manager, from the app folder: a lock file first, else the manifest.
+
+| Found | Manager | Command |
+| --- | --- | --- |
+| `package-lock.json`, or a `package.json` alone | npm | `npm install <packages>` |
+| `yarn.lock`, `pnpm-lock.yaml`, `bun.lock` or `bun.lockb` | yarn, pnpm, bun | `yarn add`, `pnpm add`, `bun add` `<packages>` |
+| `uv.lock`, `poetry.lock` (or `[tool.poetry]`) | uv, poetry | `uv add transifex-python`, `poetry add transifex-python` |
+| `Pipfile.lock` or `Pipfile` | pipenv | `pipenv install transifex-python` |
+| `requirements.txt` | pip | the `requirements.txt` line, then `pip install transifex-python` |
+| none of these | none | the no package manager line |
