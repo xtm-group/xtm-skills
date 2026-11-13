@@ -396,6 +396,13 @@ def _check_native_resource(chk: _Checker, value: Any, state: Any) -> None:
         chk.add("fake_native_cli.project", f"no resource {resource} in {project}")
 
 
+def _is_turn(value: Any, kind: str) -> bool:
+    """A turn index (a bool is not one), or "last" for the text grader."""
+    if kind == "text" and value == "last":
+        return True
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
     if not isinstance(grader, dict):
         chk.add(field, "must be a map")
@@ -408,6 +415,9 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
     for key in grader:
         if key != "type" and key not in GRADER_KEYS[kind]:
             chk.add(f"{field}.{key}", f"unknown option for a {kind} grader")
+    if "turn" in grader and not _is_turn(grader["turn"], kind):
+        allowed = 'a turn number (0 or more) or "last"' if kind == "text" else None
+        chk.add(f"{field}.turn", f"must be {allowed or 'a turn number (0 or more)'}")
     if kind == "files":
         _check_files_grader(chk, grader, field)
     elif kind == "file_content":

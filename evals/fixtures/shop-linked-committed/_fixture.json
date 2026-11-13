@@ -1,7 +1,7 @@
 {
   "base": "shop-linked",
   "note": [
-    "Built on shop-linked: two new source strings already committed, nothing uncommitted.",
+    "Built on shop-linked: two new source strings, nothing uncommitted. The harness makes one commit, so the last commit holds every file.",
     "src/locales/en.json adds checkout.coupon (\"Apply coupon\") and cart.total (\"Total: {amount}\"); fr.json and de.json don't have them yet.",
     "Use with stub shop-linked: Transifex has the 8 older strings, so a source push adds 2."
   ]

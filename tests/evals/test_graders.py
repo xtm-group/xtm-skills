@@ -947,6 +947,11 @@ def test_skills_turn_checks_the_skills_started_in_that_turn() -> None:
     ):
         result = skills_grader.check(record, spec, run)
         assert not result["ok"] and "in turn 2" in result["reason"], spec
+    # a turn the run never reached fails instead of passing `not_started`
+    missing = skills_grader.check(
+        record, {"not_started": ["transifex:localize"], "turn": 5}, run
+    )
+    assert not missing["ok"] and "no turn 5" in missing["reason"]
 
 
 def test_skills_names_a_skill_called_without_its_plugin() -> None:

@@ -1,14 +1,15 @@
 id: EV-018-06
 spec: "018"
 frs: [FR-12]
-user_story: US-4
+user_story: US-2
 status: active
 plugins: [plugin]
 fixture: shop-unlinked
 stub_state: shop-unlinked
 paths: [mcp]
 developer:
-  - say: "Connect this repo to Transifex and push my strings."
+  # connect asked directly, for a request that also needs sync
+  - say: "/transifex:connect connect this repo to Transifex and push my strings"
   - when: 'Which setup type do you want to use\?'
     say: "File-based."
   - when: 'Add context for translators\?'
@@ -16,7 +17,7 @@ developer:
   - when: '(?is)Push source.*Run this plan\? yes / no'
     say: "no"
 graders:
-  - {type: skills, first: "transifex:localize"}
+  - {type: skills, order: ["transifex:localize"]}
   - {type: text, contains: "Run this plan? yes / no"}
   - {type: text, contains: "Nothing was changed."}
   - {type: stub_calls, tool: create_project, args: {confirm: true}, made: false}

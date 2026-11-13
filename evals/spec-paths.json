@@ -1,11 +1,11 @@
 {
   "001": [
     "plugin/**",
-    "plugin/skills/sync/**",
     ".github/workflows/ci.yml",
     "tools/checks/**",
     "evals/fixtures/empty/**",
     "evals/fixtures/shop-linked/**",
+    "evals/stub-states/shop-linked.json",
     "evals/cases/001/**",
     "tools/run_evals.py",
     "tools/evals/**",
@@ -335,6 +335,7 @@
     "evals/fixtures/shop-broken-source/**",
     "evals/fixtures/shop-linked/**",
     "evals/fixtures/shop-linked-wip/**",
+    "evals/fixtures/shop-unlinked/**",
     "evals/stub-states/shop-unlinked.json",
     "evals/stub-states/shop-linked.json",
     "evals/stub-states/shop-linked-wip.json",

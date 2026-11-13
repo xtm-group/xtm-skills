@@ -260,7 +260,9 @@ def test_real_map_gives_each_spec_the_skill_its_cases_start_with() -> None:
         for grader in case["graders"]:
             if grader["type"] == "skills" and "first" in grader:
                 skill = grader["first"].split(":")[-1]
-                assert f"plugin/skills/{skill}/**" in spec_map[case["spec"]], case["id"]
+                path = f"plugin/skills/{skill}/SKILL.md"
+                patterns = spec_map[case["spec"]]
+                assert any(glob_match(p, path) for p in patterns), case["id"]
 
 
 @pytest.mark.parametrize("bad", ["", "**"])

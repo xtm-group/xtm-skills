@@ -24,6 +24,8 @@ graders:
   # the second request starts the skill again instead of repeating the first run
   - {type: skills, first: "transifex:sync", turn: 2}
   - {type: text, matches: '(?is)fr\.json.*yes / no', turn: 2}
+  # a new look: the preview shows the string changed since the first pull
+  - {type: text, matches: "Page d.accueil", turn: 2}
   - {type: stub_calls, tool: download_file, turn: 2, made: true}
   - {type: file_content, file: src/locales/fr.json, path: '["checkout.title"]', equals: "Paiement"}
   - {type: file_content, file: src/locales/fr.json, path: '["nav.home"]', equals: "Accueil"}
