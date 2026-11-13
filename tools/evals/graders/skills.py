@@ -71,10 +71,11 @@ def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> Grade
         if not _in_order(order, seen):
             return fail(
                 KIND,
-                f"expected skills in the order {', '.join(order)}; started: {shown}",
+                f"expected skills in the order {', '.join(order)}{where}; "
+                f"started: {shown}",
             )
     if "not_started" in spec:
         for name in spec["not_started"]:
             if str(name) in seen:
-                return fail(KIND, f"skill {name} started, it should not have")
+                return fail(KIND, f"skill {name} started{where}, it should not have")
     return ok(KIND)
