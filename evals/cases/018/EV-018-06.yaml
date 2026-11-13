@@ -21,4 +21,4 @@ graders:
   - {type: text, contains: "Run this plan? yes / no"}
   - {type: text, contains: "Nothing was changed."}
   - {type: stub_calls, tool: create_project, args: {confirm: true}, made: false}
-  - {type: stub_calls, tool: upload_source, made: false}
+  - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
