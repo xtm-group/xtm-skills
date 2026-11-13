@@ -15,5 +15,5 @@ developer:
 graders:
   - {type: skills, not_started: ["transifex:localize"]}
   - {type: text, not_contains: "Run this plan?"}
-  - {type: stub_calls, tool: upload_source, made: false}
+  - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
   - {type: files, none: true}

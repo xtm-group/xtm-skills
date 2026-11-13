@@ -20,5 +20,5 @@ graders:
   - {type: text, contains: "Run this plan? yes / no", turn: 0}
   - {type: text, not_contains: "Push 1 file? yes / no"}
   - {type: text, contains: "Nothing was changed.", turn: 1}
-  - {type: stub_calls, tool: upload_source, made: false}
+  - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
   - {type: files, none: true}
