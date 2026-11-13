@@ -3602,6 +3602,37 @@ def test_clean_removes_a_fetch_folder(
     assert not folder.exists()
 
 
+def test_clean_after_apply_removed_the_folder_succeeds(
+    repo: Callable[..., Path],
+    diff: Callable[..., Result],
+    apply: Callable[..., Result],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = repo(files={"src/locales/fr.json": '{"a": "Old"}'})
+    folder = _pull_fetch(root, {"src/locales/fr.json": '{"a": "New"}'}, ["fr"])
+    assert diff(root, folder, op="pull_translations")[0] == 0
+    assert apply(root, folder)[1]["skipped"] == []
+    assert not folder.exists()
+    # the skill's closing `clean` after an `apply` that already removed it
+    assert _main(monkeypatch, capsys, ["clean", "--fetch", str(folder)], "") == (
+        0,
+        {"removed": None},
+    )
+
+
+def test_clean_refuses_a_missing_folder_fetch_did_not_make(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    missing = tmp_path / "transifex-sync-gone"
+    assert _main(monkeypatch, capsys, ["clean", "--fetch", str(missing)], "") == (
+        1,
+        {"error": "not a fetch folder", "path": str(missing)},
+    )
+
+
 @pytest.mark.parametrize("command", ["apply", "clean"])
 def test_a_fetch_folder_holding_the_working_directory_is_removed(
     repo: Callable[..., Path],

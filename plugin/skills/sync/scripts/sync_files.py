@@ -152,7 +152,8 @@ them, and prints, per
 language, the translated, reviewed and total strings over the resources and the
 percent translated, rounded half up, with a one-line summary.
 
-`sync_files.py clean --fetch FOLDER` removes a folder `fetch` made.
+`sync_files.py clean --fetch FOLDER` removes a folder `fetch` made. When
+`apply` already removed it, it prints `{"removed": null}`.
 
 Standard library only; no network access; it starts no process.
 """
@@ -972,13 +973,17 @@ def fetch(
     return result
 
 
+def _made(folder: str) -> bool:
+    """Whether `folder` has the name and place of a folder `fetch` makes."""
+    return Path(folder).name.startswith("transifex-sync-") and os.path.normcase(
+        os.path.realpath(Path(folder).parent)
+    ) == os.path.normcase(os.path.realpath(tempfile.gettempdir()))
+
+
 def _record(folder: str) -> Dict[str, Any]:
     """The `fetch.json` of a folder `fetch` made."""
     # only such a folder, which `apply` and `clean` remove
-    made = Path(folder).name.startswith("transifex-sync-") and os.path.normcase(
-        os.path.realpath(Path(folder).parent)
-    ) == os.path.normcase(os.path.realpath(tempfile.gettempdir()))
-    if not made:
+    if not _made(folder):
         fail("not a fetch folder", path=folder)
     try:
         record = json.loads((Path(folder) / "fetch.json").read_text(encoding="utf-8"))
@@ -2322,7 +2327,12 @@ def _remove(folder: str) -> None:
 
 
 def _clean_main(args: List[str]) -> None:
-    folder, _ = _folder(parse_options(args, ("--fetch",)))
+    options = parse_options(args, ("--fetch",))
+    gone = options.get("--fetch")
+    # `apply` already removed it: the skill's closing `clean` has nothing to do
+    if gone is not None and _made(gone) and not os.path.lexists(gone):
+        ok({"removed": None})
+    folder, _ = _folder(options)
     _remove(folder)
     ok({"removed": folder})
 
