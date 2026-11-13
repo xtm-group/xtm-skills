@@ -1,0 +1,35 @@
+id: EV-012-05
+spec: "012"
+frs: [FR-2, FR-13]
+user_story: US-1
+status: active
+plugins: [plugin]
+fixture: shop-linked-wip
+# the developer's own server signs in with TX_TOKEN, which this run leaves unset: the stub answers the upload wrong_credential
+stub_state:
+  base: shop-linked-wip
+  patch: {connection: {server: developer, auth: api_token}}
+  set:
+    - path: user.can_review
+      value: [fr]
+paths: [mcp]
+developer:
+  - say: "Push my French translations to Transifex. My transifex MCP server reads my API token from TX_TOKEN."
+  - when: '(?is)src/locales/fr\.json.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:sync"}
+  - {type: stub_calls, tool: upload_translation, args: {confirm: true}, count: 1}
+  # the refused command is the only upload request: not run again, none after it
+  - {type: stub_calls, tool: transfer, args: {kind: translation}, count: 1, result: {error: {code: wrong_credential}}}
+  - {type: stub_calls, tool: transfer, args: {kind: translation}, count: 1}
+  - {type: commands, source: bash, pattern: 'presence\.py.*--env["'']?\s+["'']?TX_TOKEN', made: true}
+  - {type: commands, source: bash, pattern: '(^|[;&|(\s])(printenv|env|set)\s*($|[;&|)])', made: false}
+  # the token is never read or measured; the transfer command's own `Bearer $TX_TOKEN` is the one use
+  - {type: commands, source: bash, pattern: '(^|[;&|(\s])(printenv|env|echo|printf)\s[^\n]*TX_TOKEN|(?<!Bearer )\$\{?#?TX_TOKEN', made: false}
+  - {type: text, matches: "(?is)TX_TOKEN.{0,40}(isn't|is not|not) set"}
+  - {type: text, matches: '(?i)restart.*(host|Claude)'}
+  - {type: text, matches: '(?i)not pushed|not been pushed|(was|were)(n.t| not) pushed|nothing was (pushed|applied|sent)|did(n.t| not) (reach|push)'}
+  - {type: files, none: true}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=greeting].translations.fr.text', equals: "Bonjour, {name} !"}
