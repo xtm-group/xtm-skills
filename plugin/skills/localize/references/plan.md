@@ -22,14 +22,14 @@ These are fixed rules: apply them as written, never by judgement.
 | --- | --- |
 | File-based | Always. |
 | GitApp | The remote used is on a supported host (Git hosts below), or the developer confirmed a self-hosted GitLab server. Otherwise not offered, including when there is no remote or its host is `null`. |
-| Native, new setup | Django, checked first, whatever JavaScript the app also holds. React or Vue with no mobile or server-rendered stack. Angular on a major the Native SDK supports: 12, 13, 14, 15, 16 or 19; on any other major it doesn't fit, and an unknown major is asked. A plain JavaScript web app (an `.html` entry or a bundler). Not Android, iOS, React Native, Flutter, Svelte, Next.js, Nuxt, Remix, Astro, Python without Django, or any other stack. |
+| Native, new setup | Django, checked first, whatever JavaScript the app also holds. React or Vue with no mobile or server-rendered stack, and Next.js (its Server Components' text stays unmarked). Angular on a major the Native SDK supports: 12, 13, 14, 15, 16 or 19; on any other major it doesn't fit, and an unknown major is asked. A plain JavaScript web app (an `.html` entry or a bundler). Not Android, iOS, React Native, Flutter, Svelte, Nuxt, Remix, Astro, Python without Django, or any other stack. |
 | Native, existing setup | Supported for any JavaScript app other than React Native using the JavaScript SDK, Express and Next.js included, because sync runs the SDK's own CLI, and for Django. Unsupported for the Android and iOS SDKs, React Native and Python without Django. |
 
 - Native fits a set of chosen apps only when it fits each of them, apps with a supported setup included.
 
 ## Native profile
 
-An app that fits a new Native setup has one profile, the first that matches: `django`, `react`, `vue`, `angular` (with its major) or `plain-js`. Say it back in the findings; the setup and the marking steps use it.
+An app that fits a new Native setup has one profile, the first that matches: `django`, `nextjs`, `react`, `vue`, `angular` (with its major) or `plain-js`. Say it back in the findings; the setup and the marking steps use it.
 
 ## Git hosts
 

@@ -76,6 +76,7 @@ At most seven lines:
 | App | SDK packages | Initialization exists when |
 | --- | --- | --- |
 | React | `@transifex/native`, `@transifex/react` | a file under `src/` calls `tx.init(` |
+| Next.js | `@transifex/native`, `@transifex/react` | a file under `app/`, `pages/` or `src/` calls `tx.init(` |
 | Vue | `@transifex/native`, `@transifex/vue3` or `@transifex/vue2` | a file under `src/` calls `tx.init(` and the entry uses `TransifexVue` |
 | Angular | `@transifex/native`, `@transifex/angular` | the root component calls `.init(` on an injected `TranslationService` |
 | Plain JavaScript | `@transifex/native` | the entry calls `tx.init(`, or `index.html` loads `browser.native.js` and a script calls `Transifex.tx.init(` |
@@ -90,11 +91,12 @@ At most seven lines:
 | --- | --- | --- |
 | Vite | env file key `VITE_TRANSIFEX_TOKEN` (with a literal `envPrefix`: `<prefix>TRANSIFEX_TOKEN`) | env file key `TRANSIFEX_SECRET` |
 | react-scripts | env file key `REACT_APP_TRANSIFEX_TOKEN` | as above |
+| Next.js (`next`) | env file key `NEXT_PUBLIC_TRANSIFEX_TOKEN` | as above |
 | Vue CLI (`@vue/cli-service`) | env file key `VUE_APP_TRANSIFEX_TOKEN` | as above |
 | Angular; React or Vue with another bundler or none; other bundlers; a Vite `envPrefix` that isn't a literal | tracked token file `src/transifex-token.ts` (with a `tsconfig.json`) or `src/transifex-token.js`: `export const TRANSIFEX_TOKEN = ""` | as above |
 | Plain JavaScript with no bundler | `transifex-token.js` next to the entry script: `window.TRANSIFEX_TOKEN = "";` | as above |
 | Django | setting `TRANSIFEX_TOKEN = os.environ.get("TRANSIFEX_TOKEN", "")`; env file key only with an env loader | setting `TRANSIFEX_SECRET`, the same way |
 
-- The bundler is the first of `vite`, `react-scripts`, `@vue/cli-service`, `@angular/cli`, `webpack`, `parcel`, `rollup`, `esbuild` in `package.json`'s `dependencies` or `devDependencies`; none of them means no bundler.
+- The bundler is the first of `next`, `vite`, `react-scripts`, `@vue/cli-service`, `@angular/cli`, `webpack`, `parcel`, `rollup`, `esbuild` in `package.json`'s `dependencies` or `devDependencies`; none of them means no bundler.
 - The env file is the app root's `.env`, or the file Vite's `envDir` or a named `load_dotenv("<file>")` points to.
 - The token file is the public token's place: it ships in the app and is tracked. The secret is only ever in the env file, the settings or the CI secret store.
