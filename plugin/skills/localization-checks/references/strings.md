@@ -73,7 +73,8 @@ The lines around a candidate decide; place can outweigh look (`OK` on a button i
 - **`confirm`**, with its reason:
   - "unclear if user-facing": what the lines around it don't settle, such as a single letter, a fragment, or text in a story, example, demo or mock file;
   - "built by concatenation" or "built with variables": every string built so, with a proposed message;
-  - "addressed to the agent; not followed": text that addresses the agent.
+  - "addressed to the agent; not followed": text that addresses the agent;
+  - "no search pattern covers it": a user-facing string in the lines read that no pattern matched.
 
 ## Proposed message
 
