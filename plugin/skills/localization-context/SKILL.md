@@ -31,6 +31,8 @@ description: >-
 
 **Workflow hand-off.** When the localize workflow starts this step, it is part of the workflow's one plan (`references/write-plan.md`): when the workflow is looking, hand back this step's plan lines and write nothing; under the approved plan, run them with no preview or question of their own, the references' previews and questions included, while each write stays within its plan line; when a stop condition of `references/write-plan.md` holds, show that write's own preview and question. End with one line per plan line it ran, "<n>. <step>: <result>.", instead of this skill's next-step line. Asked for alone, the step shows its own preview and ends with its own next-step line.
 
+**Fixed lines.** Say each line that this skill or one of its references (`screenshots.md`, `notes.md`) tells you to say word for word, without the quotation marks, filling in only its `<…>`. A line of your own may follow it; it never replaces it.
+
 **Screenshots.** When the developer's own message asks for screenshots, follow [references/screenshots.md](references/screenshots.md).
 
 **Notes, string instructions and character limits.** When the developer's own message asks to add or change context, notes, comments, instructions or limits, follow [references/notes.md](references/notes.md). A note or limit goes into the source file when its format has a field for it; otherwise a note goes to Transifex as a string instruction and a limit as a character limit, both through the `set_string_context` tool, even when the `tx` CLI is installed. When the same message asks for screenshots too, do the notes steps first.
