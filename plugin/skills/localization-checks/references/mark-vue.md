@@ -24,7 +24,7 @@ Contents:
 | `<script>`, `.js` or `.ts` | `alert("Saved.")` | `alert(t("Saved."))` |
 
 - `_str` takes the text exactly. Quote it with `"`; with `'` when the text holds `"`. Text that holds both is "not marked".
-- `$t('…')` sits inside a `"…"` attribute, so attribute text that holds a `'` or a `"` is "not marked": it would need an escape, and the text must stay exactly as written.
+- `$t('…')` sits inside a `"…"` attribute, so a `'` in the text is written `\'`: `title="See today's routes"` → `:title="$t('See today\'s routes')"`, which the SDK and the Native CLI both read as the text as written. Attribute text that holds a `"` is "not marked".
 - In script code, `t(<literal>)` keeps the literal exactly and comes from `@transifex/native`: `import { t } from "@transifex/native";` after the last import. The preview lists these strings: they don't update when the language changes until the component renders again.
 - `T` and `$t` need no import: the plugin registers them (see Initialization).
 

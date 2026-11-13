@@ -21,7 +21,7 @@ Contents:
   - `<h1>Checkout</h1>` → `<h1>{% t "Checkout" %}</h1>`
   - `<button>Pay now</button>` → `<button>{% t "Pay now" %}</button>`
 - Inside an attribute, the tag uses the other quote: `placeholder="Card number"` → `placeholder="{% t 'Card number' %}"`.
-- Text that holds the quote the tag needs (both quotes in body text; either quote inside an attribute) is "not marked": it would need an escape, and the text must stay exactly as written.
+- Text that holds the quote the tag needs (both quotes in body text; either quote inside an attribute) uses the tag's block form, which takes the text as written: `title="See today's routes"` → `title="{% t %}See today's routes{% endt %}"`.
 - Add `{% load transifex %}` once per template: after `{% extends … %}` when there is one, else as the first line. Not when the template already loads it.
 
 ## Python
@@ -41,7 +41,7 @@ Choose the function by where the string is and what it holds:
 
 Only when the developer said yes to the string. The text becomes an ICU message with named placeholders:
 
-- Template: `{% t "Hello {name}" name=user.name %}`. A value that isn't a plain variable or attribute (a filter, a call) is not marked.
+- Template: `{% t "Hello {name}" name=user.name %}`. A value may have filters: `{% t "Due {due}" due=order.due|date:"SHORT" %}`.
 - Python: `t("Hello {name}", name=user.name)`.
 
 A literal `{` or `}` in the text is written `'{'` or `'}'`.
