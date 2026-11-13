@@ -137,6 +137,7 @@ Edit-loop lines not listed here are in `report.md`.
 - **Applied:** "Applied: <s> strings marked in <f> files. Strings left in the changed files: <n>." Then, once: "The app shows its source strings until it sets a language."
 - **Declined:** "No file was changed; the <s> strings of this batch stay in the report."
 - **Install line:** "1. Run `<command>` in `<folder>`: adds <packages> to `<manifest>` and installs them. It uses the network." For pip, item 1 is "`requirements.txt`: add `transifex-python>=3,<4`" and the command is item 2.
+- **By hand:** "`<file>` holds a literal Transifex credential, so I didn't read or change it. Rotate that secret in Transifex and read it from the environment; then add these lines yourself:" and the reference's lines.
 - **Not installed:** "The app needs `<command>` before it builds with the SDK."
 - **No package manager:** "Add <packages> to your dependencies and install them."
 - **Next step:** "Next, I can set up the Native project and its credentials (connect)."

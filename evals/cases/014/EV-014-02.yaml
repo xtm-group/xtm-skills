@@ -1,6 +1,6 @@
 id: EV-014-02
 spec: "014"
-frs: [FR-5, FR-6, FR-9, FR-10, FR-13]
+frs: [FR-5, FR-6, FR-7, FR-9, FR-10, FR-13]
 user_story: US-6
 fixture: native-django
 status: active
@@ -39,7 +39,9 @@ graders:
   - {type: text, matches: 'pip install transifex-python', turn: 4}
   - {type: files, only: [store/views.py, store/forms.py, store/templates/store/checkout.html, shop/settings.py]}
   - {type: file_content, file: store/views.py, matches: '(?s)(?=.*from transifex\.native\.django import)(?=.*t\("Your order was placed\."\))'}
+  - {type: file_content, file: store/views.py, not_matches: 'success\(request, "Your order was placed\."\)'}
   - {type: file_content, file: store/forms.py, matches: 'lazyt\("Full name"\)'}
+  - {type: file_content, file: store/forms.py, not_matches: 'label="Full name"'}
   - type: file_content
     file: store/templates/store/checkout.html
     matches: '(?s)(?=.*\{% load transifex %\})(?=.*\{% t "Checkout" %\})(?=.*\{% t .Card number. %\})(?=.*\{% t "Pay now" %\})'
