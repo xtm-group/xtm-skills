@@ -75,6 +75,7 @@ The token comes from the tracked token file `src/transifex-token.ts` (path from 
 - A string already inside `<T>`, `| translate`, `t(…)` or another translation call.
 - A string built by concatenation, a template literal with `${}` or an `{{ }}` interpolation, unless the developer said yes to it.
 - A string in a file that holds a literal Transifex credential.
+- A sentence with an inline element inside it ("text around an element"): never split into fragments; "not marked", with the hint "mark the whole sentence by hand".
 
 ## An existing setup
 

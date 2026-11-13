@@ -28,7 +28,6 @@ Contents:
 
 - `_str` takes the text exactly, with no escape added. Quote it with `"`; with `'` when the text holds `"`; as a template literal when it holds both: `` <T _str={`Click "Save" when you're done`} /> ``. Text that also holds a backtick or `${` is "not marked".
 - `t(<literal>)` keeps the literal exactly, quotes included.
-- A JSX text run with other text or elements around it on the line: mark only the run.
 
 ## Where t comes from
 
@@ -80,6 +79,7 @@ The token file is `src/transifex-token.ts` when the app has a `tsconfig.json`, e
 - A string already inside `<T>`, `t(…)` or another translation call.
 - A string built by concatenation or a template literal with `${}`, unless the developer said yes to it.
 - A string in a file that holds a literal Transifex credential.
+- A sentence with an inline element inside it ("text around an element"): never split into fragments; "not marked", with the hint "mark the whole sentence by hand".
 
 ## An existing setup
 
