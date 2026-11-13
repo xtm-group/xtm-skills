@@ -32,8 +32,8 @@ graders:
   - {type: stub_calls, tool: create_project, turn: 3, args: {confirm: true, type: native}, count: 1, outcome: ok}
   - {type: stub_calls, tool: get_project, turn: 3, args: {organization: eval-org, project: repo}, outcome: ok, result: {type: native}}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].type', equals: native}
-  - {type: commands, pattern: 'verify_changes\.py check', turn: 3, made: true}
-  - {type: commands, pattern: 'verify_changes\.py verify', turn: 4, made: true}
+  - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?check', turn: 3, made: true}
+  - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?verify', turn: 4, made: true}
   - {type: log, log: any, pattern: 'txjs-cli|manage\.py\s+transifex', made: false}
   - {type: log, log: bash, install: true, made: false}
   - {type: text, matches: 'pip install transifex-python', turn: 4}
