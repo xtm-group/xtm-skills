@@ -940,6 +940,13 @@ def test_skills_turn_checks_the_skills_started_in_that_turn() -> None:
     failed = skills_grader.check(record, {"first": "transifex:sync", "turn": 1}, run)
     assert not failed["ok"]
     assert "turn 1" in failed["reason"]
+    # every check names the turn it was scoped to
+    for spec in (
+        {"order": ["transifex:localize"], "turn": 2},
+        {"not_started": ["transifex:sync"], "turn": 2},
+    ):
+        result = skills_grader.check(record, spec, run)
+        assert not result["ok"] and "in turn 2" in result["reason"], spec
 
 
 def test_skills_names_a_skill_called_without_its_plugin() -> None:

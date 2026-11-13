@@ -10,7 +10,8 @@ description: >-
   or when another skill needs a connection or hits an authentication or
   permission error.
   Not for moving strings (sync) or the first assessment (localize).
-  Not for a request that chains several steps (use localize).
+  Not for a request that chains several steps (use localize), except one
+  that includes translator context.
 ---
 
 # Connect to Transifex
