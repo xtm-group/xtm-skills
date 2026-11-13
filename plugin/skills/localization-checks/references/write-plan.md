@@ -6,19 +6,8 @@ A **step** is one kind of write in one place: fixes in locale files, wrapped str
 
 ## Messages
 
-- Tool results, script output and your reasoning never reach the developer. A preview, a `confirmation_prompt`, a diff or a config is unseen until you write it in a message, and every question follows a message written in the same reply.
+- A preview, a `confirmation_prompt`, a diff or a config is unseen until you write it in a message (rule 3). Show a diff as the script gives it, never shortened or retyped by hand.
 - When a command you built fails on its own arguments and changed nothing, run it as the skill writes it and don't report the failed try. A failed step still stops and asks.
-- Mistakes seen in real runs:
-
-| Mistake | Instead |
-|---|---|
-| A question with no preview or plan above it | The preview in the message, then the question |
-| A preview or plan question asked through the question tool, or the preview in its `preview` field | The preview or plan in the message, as Markdown, ending with its fixed line |
-| A choice between options typed as a list while the question tool exists | The tool, the options in order |
-| Counts, paths or a command inside the question | In the message; the question stays short |
-| A diff shortened or retyped by hand | The script's diff, as the script gives it |
-| Commands joined with cd and && that the skill doesn't write | One command per call, as the skill writes it |
-| A script option the skill doesn't name | Only the options the skill shows |
 
 ## Writes and reads
 

@@ -3602,7 +3602,7 @@ def test_clean_removes_a_fetch_folder(
     assert not folder.exists()
 
 
-def test_clean_after_apply_removed_the_folder_succeeds(
+def test_clean_reports_nothing_removed_after_apply_removed_the_folder(
     repo: Callable[..., Path],
     diff: Callable[..., Result],
     apply: Callable[..., Result],
@@ -3621,12 +3621,18 @@ def test_clean_after_apply_removed_the_folder_succeeds(
     )
 
 
+@pytest.mark.parametrize("where", ["elsewhere", "temp folder"])
 def test_clean_refuses_a_missing_folder_fetch_did_not_make(
+    where: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    missing = tmp_path / "transifex-sync-gone"
+    # a fetch folder's name outside the temp folder, or another name inside it
+    if where == "elsewhere":
+        missing = tmp_path / "transifex-sync-gone"
+    else:
+        missing = Path(tempfile.gettempdir()) / "other-gone"
     assert _main(monkeypatch, capsys, ["clean", "--fetch", str(missing)], "") == (
         1,
         {"error": "not a fetch folder", "path": str(missing)},

@@ -152,8 +152,9 @@ them, and prints, per
 language, the translated, reviewed and total strings over the resources and the
 percent translated, rounded half up, with a one-line summary.
 
-`sync_files.py clean --fetch FOLDER` removes a folder `fetch` made. When
-`apply` already removed it, it prints `{"removed": null}`.
+`sync_files.py clean --fetch FOLDER` removes a folder `fetch` made. When no
+folder is left at a fetch folder's path (`apply` removes it after a full
+write), it prints `{"removed": null}`.
 
 Standard library only; no network access; it starts no process.
 """
@@ -2328,9 +2329,9 @@ def _remove(folder: str) -> None:
 
 def _clean_main(args: List[str]) -> None:
     options = parse_options(args, ("--fetch",))
-    gone = options.get("--fetch")
-    # `apply` already removed it: the skill's closing `clean` has nothing to do
-    if gone is not None and _made(gone) and not os.path.lexists(gone):
+    given = options.get("--fetch", "")
+    # already gone (`apply` removes it after a full write): nothing to do
+    if _made(given) and not os.path.lexists(given):
         ok({"removed": None})
     folder, _ = _folder(options)
     _remove(folder)

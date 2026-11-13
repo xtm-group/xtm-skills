@@ -1,7 +1,7 @@
 """`skills` grader: which skills the session started, and in what order.
 
 With `turn`, only the skills started in that turn count, so a skill started
-again by a later request shows there.
+again by a later request shows there; a turn the run didn't reach fails.
 A skill starts with a `Skill` tool call or with a `Read` of its `SKILL.md`.
 Names are as the host shows them (`<plugin>:<skill>`); a `Read` takes its
 plugin prefix from the skills of the session's init event.
@@ -56,6 +56,9 @@ def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> Grade
     if not any(key in spec for key in ("first", "order", "not_started")):
         return fail(KIND, "skills needs first, order or not_started")
     turn = spec.get("turn")
+    turns = [t.get("index", n) for n, t in enumerate(record.get("turns") or [])]
+    if turn is not None and turn not in turns:
+        return fail(KIND, f"the run has no turn {turn}")
     seen = started(record, turn)
     shown = ", ".join(seen) or "none"
     where = "" if turn is None else f" in turn {turn}"

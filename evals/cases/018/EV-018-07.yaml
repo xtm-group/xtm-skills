@@ -16,6 +16,7 @@ graders:
   - {type: skills, order: ["transifex:localize", "transifex:sync"]}
   # the strings are committed and the tree is clean: the check takes the last commit
   - {type: text, matches: '(?i)last commit', turn: 0}
+  - {type: commands, pattern: 'git .*show .*--first-parent', turn: 0, made: true}
   - {type: text, contains: "Run this plan? yes / no", turn: 0}
   - {type: text, not_contains: "Push 1 file? yes / no"}
   - {type: text, contains: "Nothing was changed.", turn: 1}

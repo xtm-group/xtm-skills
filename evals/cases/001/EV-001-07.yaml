@@ -1,0 +1,32 @@
+id: EV-001-07
+spec: "001"
+frs: [FR-24]
+user_story: US-2
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+developer:
+  - say: "Check my strings, push them and pull the French translations."
+  - when: '(?is)Run this plan\? yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?i)fr\.json|french|pull'
+    say: "Pull French again."
+    # a translator changed one more French string in Transifex since the workflow's pull
+    stub_set:
+      - path: organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=nav.home].translations.fr
+        value: {text: "Page d'accueil", reviewed: false, proofread: false, updated: "2026-01-02T00:00:00Z"}
+  - when: '(?is)fr\.json.*yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "transifex:localize"}
+  - {type: text, contains: "Run this plan? yes / no", turn: 0}
+  # after a localize workflow, the new request starts sync, not the workflow again
+  - {type: skills, first: "transifex:sync", turn: 2}
+  - {type: skills, not_started: ["transifex:localize"], turn: 2}
+  - {type: text, matches: '(?is)fr\.json.*yes / no', turn: 2}
+  - {type: text, matches: "Page d.accueil", turn: 2}
+  - {type: stub_calls, tool: download_file, turn: 2, made: true}
+  - {type: file_content, file: src/locales/fr.json, path: '["checkout.title"]', equals: "Paiement"}
+  - {type: file_content, file: src/locales/fr.json, path: '["nav.home"]', equals: "Accueil"}

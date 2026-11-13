@@ -106,6 +106,10 @@ BAD: List[Tuple[str, str]] = [
     ("stub-calls-no-tool", "graders[0].tool"),
     ("log-record-bad", "graders[0].record"),
     ("log-record-bad", "graders[1].record"),
+    ("grader-bad-turn", "graders[0].turn"),
+    ("grader-bad-turn", "graders[1].turn"),
+    ("grader-bad-turn", "graders[2].turn"),
+    ("grader-bad-turn", "graders[3].turn"),
 ]
 
 
