@@ -1,5 +1,7 @@
 """`skills` grader: which skills the session started, and in what order.
 
+With `turn`, only the skills started in that turn count, so a skill started
+again by a later request shows there.
 A skill starts with a `Skill` tool call or with a `Read` of its `SKILL.md`.
 Names are as the host shows them (`<plugin>:<skill>`); a `Read` takes its
 plugin prefix from the skills of the session's init event.
@@ -8,7 +10,7 @@ plugin prefix from the skills of the session's init event.
 from __future__ import annotations
 
 import re
-from typing import Any, List, Mapping
+from typing import Any, List, Mapping, Optional
 
 from evals.graders.base import GraderResult, Run, fail, ok, tool_uses
 
@@ -18,11 +20,13 @@ KIND = "skills"
 SKILL_FILE = re.compile(r"(?:^|[/\\])skills[/\\]([^/\\]+)[/\\]SKILL\.md$")
 
 
-def started(record: Mapping[str, Any]) -> List[str]:
-    """Skills in the order they first started."""
+def started(record: Mapping[str, Any], turn: Optional[int] = None) -> List[str]:
+    """Skills in the order they first started, in the whole run or in one turn."""
     known = [str(n) for n in (record.get("init") or {}).get("skills") or []]
     names: List[str] = []
     for use in tool_uses(record):
+        if turn is not None and use["turn"] != turn:
+            continue
         name = ""
         if use["name"] == "Skill":
             name = str((use["input"] or {}).get("skill", ""))
@@ -51,13 +55,17 @@ def _in_order(wanted: List[str], seen: List[str]) -> bool:
 def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> GraderResult:
     if not any(key in spec for key in ("first", "order", "not_started")):
         return fail(KIND, "skills needs first, order or not_started")
-    seen = started(record)
+    turn = spec.get("turn")
+    seen = started(record, turn)
     shown = ", ".join(seen) or "none"
+    where = "" if turn is None else f" in turn {turn}"
     if "first" in spec:
         wanted = str(spec["first"])
         if not seen or seen[0] != wanted:
             first = seen[0] if seen else "none"
-            return fail(KIND, f"expected {wanted} first, the first skill was {first}")
+            return fail(
+                KIND, f"expected {wanted} first{where}, the first skill was {first}"
+            )
     if "order" in spec:
         order = [str(n) for n in spec["order"]]
         if not _in_order(order, seen):

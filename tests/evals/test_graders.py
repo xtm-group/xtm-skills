@@ -919,6 +919,29 @@ def test_redaction_reaches_the_session_logs_and_the_temp_files(tmp_path: Path) -
     assert (run_dir / "tmp" / "blob.bin").read_bytes() == b"\xff\xfe\x00 not text"
 
 
+def test_skills_turn_checks_the_skills_started_in_that_turn() -> None:
+    from evals.graders import skills as skills_grader
+
+    record = {
+        "init": {"skills": ["transifex:localize", "transifex:sync"]},
+        "turns": [
+            {"index": 0, "tool_uses": [{"name": "Skill", "input": {"skill": "sync"}}]},
+            {"index": 1, "tool_uses": []},
+            {"index": 2, "tool_uses": [{"name": "Skill", "input": {"skill": "sync"}}]},
+        ],
+    }
+    _, run = _load("graders-good")
+    # a skill started again in a later turn counts for that turn
+    assert skills_grader.started(record) == ["transifex:sync"]
+    assert skills_grader.started(record, turn=2) == ["transifex:sync"]
+    assert skills_grader.check(record, {"first": "transifex:sync", "turn": 2}, run)[
+        "ok"
+    ]
+    failed = skills_grader.check(record, {"first": "transifex:sync", "turn": 1}, run)
+    assert not failed["ok"]
+    assert "turn 1" in failed["reason"]
+
+
 def test_skills_names_a_skill_called_without_its_plugin() -> None:
     from evals.graders import skills as skills_grader
 
