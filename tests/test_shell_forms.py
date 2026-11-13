@@ -18,7 +18,14 @@ from pathlib import Path
 from typing import Iterator, List, Tuple
 
 import pytest
-from evals.graders.shell_reads import FILE_TOOLS, GNU_ONLY, NATIVE_RUN_LINE, SHELLS
+from evals.graders.shell_reads import (
+    FILE_TOOLS,
+    GIT_READS,
+    GNU_ONLY,
+    NATIVE_RUN_LINE,
+    SHELLS,
+    _git_subcommand,
+)
 
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
 SPAN = re.compile(r"`([^`\n]+)`")
@@ -97,6 +104,12 @@ def _part_problem(part: List[str], alone: bool) -> str:
         return ""
     if name in FILE_TOOLS:
         return "a file read through the shell"
+    if name == "git":
+        sub = _git_subcommand(args)
+        if sub == "ls-files":
+            return "" if alone else "a shell search piped or chained (git ls-files)"
+        if sub in GIT_READS:
+            return f"a file read through the shell (git {sub})"
     gnu = GNU_ONLY.get(name)
     if gnu and any(gnu[0].fullmatch(w) or w in gnu[1] for w in args):
         return "a GNU-only form"
@@ -149,6 +162,9 @@ def test_the_skills_write_out_portable_single_commands() -> None:
         "echo start && tx pull",
         "printf x | bash",
         "export A=1 && tx push",
+        # git subcommands that print files
+        "git --no-pager show --name-only -z HEAD",
+        "git ls-files | head",
     ],
 )
 def test_a_bad_form_is_found(
@@ -167,6 +183,8 @@ def test_a_bad_form_is_found(
         "grep -c -E '<pattern>' '<file>' '<file>'",
         "cd '<folder>' && <python> -I -B '<scripts>/check.py' check",
         "<python> -I -c 'import json,sys; print(1)'",
+        "git --no-pager log -1 -m --first-parent --name-only --format= -z HEAD",
+        "git ls-files -z",
         "../../scripts/locale_check.py check [--framework <a> | --framework <b>]",
         "grep -nE 'dotenv|decouple|read_env|env_file|\\.env\\b' <settings files>"
         " | cut -c1-200",
