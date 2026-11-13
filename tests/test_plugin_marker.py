@@ -73,7 +73,7 @@ def test_a_version_bump_without_the_header_fails_naming_both(tmp_path: Path) -> 
     assert f"{manifest['name']}/99.0.0" in problem
 
 
-def test_the_pattern_is_the_one_the_server_reads() -> None:
+def test_the_pattern_refuses_what_the_server_ignores() -> None:
     assert PATTERN.fullmatch("transifex/0.1.0")
     assert PATTERN.fullmatch("transifex/2026.10.9999")
     assert not PATTERN.fullmatch("transifex/1.0.12345")
@@ -82,3 +82,6 @@ def test_the_pattern_is_the_one_the_server_reads() -> None:
     assert not PATTERN.fullmatch("transifex/0.1.0\n")
     assert not PATTERN.fullmatch("transifex/0.2.0-rc1")
     assert not PATTERN.fullmatch("transifex/${VERSION}")
+    assert not PATTERN.fullmatch("Transifex/1.0.0")
+    assert not PATTERN.fullmatch(" transifex/1.0.0")
+    assert not PATTERN.fullmatch("transifex/1.0")
