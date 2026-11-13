@@ -1,0 +1,19 @@
+id: EV-018-08
+spec: "018"
+frs: [FR-12]
+user_story: US-4
+status: active
+plugins: [plugin]
+fixture: shop-linked-committed
+stub_state: shop-linked
+paths: [mcp]
+developer:
+  # translator context in the request: sync keeps it, no localize plan
+  - say: "/transifex:sync push my strings and add notes for translators"
+  - when: '(?is)en\.json.*yes / no'
+    say: "no"
+graders:
+  - {type: skills, not_started: ["transifex:localize"]}
+  - {type: text, not_contains: "Run this plan?"}
+  - {type: stub_calls, tool: upload_source, made: false}
+  - {type: files, none: true}
