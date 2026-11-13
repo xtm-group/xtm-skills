@@ -3,7 +3,7 @@ Linux and Git Bash, one command per call, and never read files through the
 shell: the host's file tools do that.
 
 Each inline code span of every shipped Markdown file is checked, against the
-`shell-reads` grader's file tools and GNU-only forms. A span that names a file
+`shell-reads` grader's file tools, git reads and GNU-only forms. A span that names a file
 tool alone (`grep`) is a mention, not a command. A `grep` on its own with its
 options before the pattern and paths is the search a host with no file-search
 tool runs, so it passes. A span holding a command word is a command: it may
@@ -20,11 +20,11 @@ from typing import Iterator, List, Tuple
 import pytest
 from evals.graders.shell_reads import (
     FILE_TOOLS,
-    GIT_READS,
     GNU_ONLY,
     NATIVE_RUN_LINE,
     SHELLS,
-    _git_subcommand,
+    git_read_problem,
+    git_subcommand,
 )
 
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
@@ -105,11 +105,9 @@ def _part_problem(part: List[str], alone: bool) -> str:
     if name in FILE_TOOLS:
         return "a file read through the shell"
     if name == "git":
-        sub = _git_subcommand(args)
-        if sub == "ls-files":
+        if git_subcommand(args)[0] == "ls-files":
             return "" if alone else "a shell search piped or chained (git ls-files)"
-        if sub in GIT_READS:
-            return f"a file read through the shell (git {sub})"
+        return git_read_problem(args) or ""
     gnu = GNU_ONLY.get(name)
     if gnu and any(gnu[0].fullmatch(w) or w in gnu[1] for w in args):
         return "a GNU-only form"
@@ -183,7 +181,8 @@ def test_a_bad_form_is_found(
         "grep -c -E '<pattern>' '<file>' '<file>'",
         "cd '<folder>' && <python> -I -B '<scripts>/check.py' check",
         "<python> -I -c 'import json,sys; print(1)'",
-        "git --no-pager log -1 -m --first-parent --name-only --format= -z HEAD",
+        "git --no-pager log --no-walk -m --first-parent --name-only --diff-filter=d"
+        " --format=%h -z HEAD",
         "git ls-files -z",
         "../../scripts/locale_check.py check [--framework <a> | --framework <b>]",
         "grep -nE 'dotenv|decouple|read_env|env_file|\\.env\\b' <settings files>"

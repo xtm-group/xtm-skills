@@ -8,12 +8,16 @@ fixture: shop-linked-committed
 stub_state: shop-linked
 paths: [mcp]
 developer:
-  # translator context in the request: sync keeps it, no localize plan
+  # translator context in the request goes to localize too: one plan, no notes row
   - say: "/transifex:sync push my strings and add notes for translators"
-  - when: '(?is)en\.json.*yes / no'
+  - when: '(?is)Push source.*Run this plan\? yes / no'
     say: "no"
 graders:
-  - {type: skills, not_started: ["transifex:localize"]}
-  - {type: text, not_contains: "Run this plan?"}
+  - {type: skills, first: "transifex:localize"}
+  - {type: skills, not_started: ["transifex:localization-context"]}
+  - {type: text, contains: "Push source", turn: 0}
+  - {type: text, contains: "Run this plan? yes / no", turn: 0}
+  - {type: text, not_contains: "Push 1 file? yes / no"}
+  - {type: text, contains: "Nothing was changed.", turn: 1}
   - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
   - {type: files, none: true}

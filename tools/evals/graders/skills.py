@@ -1,10 +1,11 @@
 """`skills` grader: which skills the session started, and in what order.
 
-With `turn`, only the skills started in that turn count, so a skill started
-again by a later request shows there; a turn the run didn't reach fails.
 A skill starts with a `Skill` tool call or with a `Read` of its `SKILL.md`.
 Names are as the host shows them (`<plugin>:<skill>`); a `Read` takes its
 plugin prefix from the skills of the session's init event.
+
+With `turn`, only the skills started in that turn count, so a skill started
+again by a later request shows there; a turn the run didn't reach fails.
 """
 
 from __future__ import annotations

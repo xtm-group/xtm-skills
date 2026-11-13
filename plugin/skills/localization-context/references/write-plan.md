@@ -6,8 +6,8 @@ A **step** is one kind of write in one place: fixes in locale files, wrapped str
 
 ## Messages
 
-- A preview, a `confirmation_prompt`, a diff or a config is unseen until you write it in a message (rule 3). Show a diff as the script gives it, never shortened or retyped by hand.
-- When a command you built fails on its own arguments and changed nothing, run it as the skill writes it and don't report the failed try. A failed step still stops and asks.
+- Show a `confirmation_prompt`, a diff or a config in the message (rule 3) as the script gives it, never retyped by hand; the step's own line limit applies, and the rest is shown on "details".
+- When a command you wrote in a form other than the skill's fails with a usage error before it runs, run the written form once. A script's `error` result follows this skill's own error rules. A failed step still stops and asks.
 
 ## Writes and reads
 
@@ -16,7 +16,7 @@ A **step** is one kind of write in one place: fixes in locale files, wrapped str
 
 ## Look
 
-Before the plan, run only reads: the checks, each change built and checked by its script (a diff checked, a tool called without `confirm`). Show no report, preview or progress line while looking. Ask only what nothing else can answer: sign-in, a real choice between options (a setup type when several fit), a conflict.
+Before the plan, run only reads: the checks, each change built and checked by its script (a diff checked, a tool called without `confirm`). Show no report, preview or progress line while looking, except the localize workflow's Day 2 lines. Ask only what nothing else can answer: sign-in, a real choice between options (a setup type when several fit), a conflict.
 
 ## The preview
 

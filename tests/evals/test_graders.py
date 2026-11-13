@@ -928,11 +928,17 @@ def test_skills_turn_checks_the_skills_started_in_that_turn() -> None:
             {"index": 0, "tool_uses": [{"name": "Skill", "input": {"skill": "sync"}}]},
             {"index": 1, "tool_uses": []},
             {"index": 2, "tool_uses": [{"name": "Skill", "input": {"skill": "sync"}}]},
+            {
+                "index": 3,
+                "tool_uses": [{"name": "Skill", "input": {"skill": "localize"}}],
+            },
         ],
     }
     _, run = _load("graders-good")
     # a skill started again in a later turn counts for that turn
-    assert skills_grader.started(record) == ["transifex:sync"]
+    assert skills_grader.started(record) == ["transifex:sync", "transifex:localize"]
+    # turn 0 filters too, though it is falsy
+    assert skills_grader.started(record, turn=0) == ["transifex:sync"]
     assert skills_grader.started(record, turn=2) == ["transifex:sync"]
     assert skills_grader.check(record, {"first": "transifex:sync", "turn": 2}, run)[
         "ok"

@@ -2499,7 +2499,7 @@ def test_source_pull_apply_writes_exactly_the_fetched_file(
     assert diff(root, folder, op="pull_source")[0] == 0
     assert apply(root, folder) == (0, {"written": [EN], "created": [], "skipped": []})
     assert (root / EN).read_bytes() == b'{"a": "A2"}\r\n\r\n'
-    assert not folder.exists()
+    assert folder.exists()
 
 
 def test_source_pull_of_a_byte_identical_file_lists_nothing(
@@ -3355,14 +3355,14 @@ def _previewed(
     return root, folder
 
 
-def test_apply_writes_the_fetched_bytes_and_removes_the_fetch_folder(
+def test_apply_writes_the_fetched_bytes_and_leaves_the_folder_to_clean(
     repo: Callable[..., Path], diff: Callable[..., Result], apply: Callable[..., Result]
 ) -> None:
     root, folder = _previewed(repo, diff)
     fetched = {path: (folder / "tx" / path).read_bytes() for path in (FR, DE)}
     assert apply(root, folder) == (0, {"written": [FR], "created": [DE], "skipped": []})
     assert {path: (root / path).read_bytes() for path in (FR, DE)} == fetched
-    assert not folder.exists()
+    assert folder.exists()
 
 
 @pytest.mark.parametrize(
@@ -3517,7 +3517,7 @@ def test_apply_files_writes_only_those(
         {"written": [], "created": [DE], "skipped": []},
     )
     assert (root / FR).read_text(encoding="utf-8") == '{"a": "Local"}'
-    assert not folder.exists()
+    assert folder.exists()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges")
@@ -3602,50 +3602,32 @@ def test_clean_removes_a_fetch_folder(
     assert not folder.exists()
 
 
-def test_clean_reports_nothing_removed_after_apply_removed_the_folder(
-    repo: Callable[..., Path],
-    diff: Callable[..., Result],
-    apply: Callable[..., Result],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    root = repo(files={"src/locales/fr.json": '{"a": "Old"}'})
-    folder = _pull_fetch(root, {"src/locales/fr.json": '{"a": "New"}'}, ["fr"])
-    assert diff(root, folder, op="pull_translations")[0] == 0
-    assert apply(root, folder)[1]["skipped"] == []
-    assert not folder.exists()
-    # the skill's closing `clean` after an `apply` that already removed it
-    assert _main(monkeypatch, capsys, ["clean", "--fetch", str(folder)], "") == (
-        0,
-        {"removed": None},
-    )
-
-
-@pytest.mark.parametrize("where", ["elsewhere", "temp folder"])
-def test_clean_refuses_a_missing_folder_fetch_did_not_make(
+@pytest.mark.parametrize("where", ["elsewhere", "other name", "fetch name"])
+def test_clean_refuses_a_missing_folder(
     where: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # a fetch folder's name outside the temp folder, or another name inside it
-    if where == "elsewhere":
-        missing = tmp_path / "transifex-sync-gone"
-    else:
-        missing = Path(tempfile.gettempdir()) / "other-gone"
+    # a fetch folder's name outside the temp folder, another name inside it,
+    # or a fetch folder's name and place with no folder (a mistyped path)
+    temp = Path(tempfile.gettempdir())
+    missing = {
+        "elsewhere": tmp_path / "transifex-sync-gone",
+        "other name": temp / "other-gone",
+        "fetch name": temp / "transifex-sync-gone",
+    }[where]
     assert _main(monkeypatch, capsys, ["clean", "--fetch", str(missing)], "") == (
         1,
         {"error": "not a fetch folder", "path": str(missing)},
     )
 
 
-@pytest.mark.parametrize("command", ["apply", "clean"])
 def test_a_fetch_folder_holding_the_working_directory_is_removed(
     repo: Callable[..., Path],
     diff: Callable[..., Result],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    command: str,
 ) -> None:
     root = repo(files={"src/locales/fr.json": '{"a": "Old"}'})
     folder = _pull_fetch(root, {"src/locales/fr.json": '{"a": "New"}'}, ["fr"])
@@ -3663,10 +3645,7 @@ def test_a_fetch_folder_holding_the_working_directory_is_removed(
     monkeypatch.setattr(shutil, "rmtree", windows_rmtree)
     # where the CLI fetch line leaves a shell that keeps its folder
     monkeypatch.chdir(folder / "tx")
-    args = [command, "--fetch", str(folder)]
-    if command == "apply":
-        args += ["--repo", str(root)]
-    code, value = _main(monkeypatch, capsys, args, "")
+    code, value = _main(monkeypatch, capsys, ["clean", "--fetch", str(folder)], "")
     assert code == 0, value
     assert not folder.exists()
 
