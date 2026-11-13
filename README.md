@@ -19,9 +19,9 @@ The Transifex MCP server writes one log record for each tool call it receives, f
 - the outcome: success, waiting for your confirmation, or error, with the error's class (for example `not_found`, `permission` or `validation`), never its message;
 - with the plugin's header: the plugin's name and version.
 
-The log keeps the time each record was written. Other requests, such as listing the tools, and requests the server refuses before a tool runs, such as one with an invalid credential, are not logged.
+The log keeps the time each record was written. Other requests, such as listing the tools, and requests the server refuses before a tool runs, such as an OAuth sign-in it can't verify or one over the rate limit, are not logged. A call whose API token Transifex rejects is logged as an `authentication` error.
 
-Nothing else from a request is logged: no other argument, no string text, file content, file path or repo content, no credential or token, and no user name or email. A header value that isn't a valid plugin marker is ignored and never logged.
+Nothing else from a request goes into this record: no other argument, no string text, file content, file path or repo content, no credential or token, and no user name or email. A header value that isn't a valid plugin marker is ignored and never logged.
 
 Only records with a plugin version count as plugin use.
 
