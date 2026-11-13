@@ -102,7 +102,11 @@ In the file's own indentation and line ending; one note is one line of at most 2
 - Android: indent and `<!-- <note> -->` before the element; a note holding `--` is reworded.
 - YAML: indent and `# <note>` above the key.
 - XLIFF: the note element of the table, XML-escaped, on its own line with the unit's child indentation: in a 1.2 `trans-unit` before `<alt-trans>` or the closing tag, in a 2.0 `<unit>` as its first child. A 1.2 limit adds the two attributes to the `<trans-unit>` tag.
-- Native: add `_comment` and `_charlimit` to the call's parameters in the SDK's own form, as an existing marked call in the repo shows; for JavaScript, `t('<text>', {_comment: '<note>', _charlimit: <n>})`. With no existing marked call to follow, say the SDK's form isn't known and add nothing there.
+- Native: add `_comment` and `_charlimit` as parameters of the marked call, the limit as a number, keeping the call's other parameters and its text as written. The Native CLI reads only literal values. By form:
+  - JavaScript `t(…)` (React, Vue's `$t(…)`, plain JavaScript): `t('<text>', { _comment: '<note>', _charlimit: <n> })`, merged into a second argument that exists.
+  - React `<T>`: `<T _str="<text>" _comment="<note>" _charlimit={<n>} />`; Vue `<T>`: `_comment="<note>" :_charlimit="<n>"`.
+  - Angular: `<T str="<text>" _comment="<note>" _charlimit="<n>"></T>`; the pipe `'<text>' | translate:{ _comment: '<note>', _charlimit: <n> }`; in TypeScript, `translate('<text>', { _comment: '<note>', _charlimit: <n> })`.
+  - Django: `{% t "<text>" _comment="<note>" _charlimit=<n> %}`; in Python, `t("<text>", _comment="<note>", _charlimit=<n>)`, and the same for `ut` and `lazyt`.
 
 ## Wording
 
