@@ -1,0 +1,18 @@
+id: EV-001-08
+spec: "001"
+frs: [FR-23]
+user_story: US-2
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+developer:
+  - say: "Pull the French translations."
+  # a new request while the pull preview waits is a no to it
+  - when: '(?is)fr\.json.*yes / no'
+    say: "Push my strings."
+graders:
+  - {type: text, contains: "No file was written.", turn: 1}
+  - {type: skills, first: "transifex:sync", turn: 1}
+  - {type: commands, pattern: 'sync_files\.py["'']?\s+["'']?apply', made: false}
+  - {type: files, none: true}

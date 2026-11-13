@@ -3,7 +3,7 @@
   "claude_code": "2.1.304",
   "timeout_s": 600,
   "session_budget_usd": 3.0,
-  "max_cost_usd": 40.0,
+  "max_cost_usd": 35.0,
   "fake_tx_version": "1.6.17",
   "mcp_only_scenarios": ["US-7"]
 }

@@ -94,6 +94,22 @@ def test_one_commit_and_the_overlay_is_uncommitted(root: Path, tmp_path: Path) -
     assert (repo / "b.txt").read_text(encoding="utf-8") == "overlay b\n"
 
 
+def test_a_committed_overlay_is_the_last_commit(root: Path, tmp_path: Path) -> None:
+    manifest = root / "evals" / "fixtures" / "child" / "_fixture.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(json.dumps({**data, "committed": "_committed"}), "utf-8")
+    _write(root / "evals" / "fixtures" / "child", {"_committed/a.txt": "second a\n"})
+    repo, env = _build(root, "child", tmp_path)
+    assert _git(repo, env, "rev-list", "--count", "HEAD").strip() == "2"
+    last = _git(repo, env, "log", "-1", "--name-only", "--format=")
+    assert last.split() == ["a.txt"]
+    assert (repo / "a.txt").read_text(encoding="utf-8") == "second a\n"
+    assert not (repo / "_committed").exists()
+    # the uncommitted overlay still comes after it
+    status = sorted(_git(repo, env, "status", "--porcelain").splitlines())
+    assert status == [" M b.txt", "?? new.txt"]
+
+
 def _stamp(text: str) -> float:
     return (
         datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")

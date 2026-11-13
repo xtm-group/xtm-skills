@@ -3,8 +3,9 @@
 `prepare(case, path, run_dir)` builds everything one run needs under `run_dir`:
 
 - `repo/`: a copy of the case's fixture (with its base fixture, `fixtures.py`),
-  a git repo with one commit dated 2025-12-31T00:00:00Z, then the fixture's
-  uncommitted overlay and file times, then the planted secrets; with a
+  a git repo with one commit dated 2025-12-31T00:00:00Z (two with a
+  committed overlay), then the fixture's uncommitted overlay and file times,
+  then the planted secrets; with a
   `fake_native_cli` field, a git-ignored `node_modules/.bin/txjs-cli` beside
   each `package.json` that declares `@transifex/cli`, as an install leaves it;
 - `home/`: the run's own home, with the Claude Code config folder inside (on
@@ -115,7 +116,7 @@ def git_env(environ: Mapping[str, str], home: Path) -> Dict[str, str]:
 
 
 def build_repo(root: Path, name: str, repo: Path, env: Mapping[str, str]) -> None:
-    """The fixture copy with its base, one commit, then its overlay and times."""
+    """The fixture copy with its base, its commits, then its overlay and times."""
     fixtures.copy_tree(name, repo, root=root)
     _commit(repo, env)
     fixtures.after_commit(name, repo, env=env, root=root)
@@ -123,19 +124,7 @@ def build_repo(root: Path, name: str, repo: Path, env: Mapping[str, str]) -> Non
 
 def _commit(repo: Path, env: Mapping[str, str]) -> None:
     fixtures.git(repo, env, "init", "-q")
-    fixtures.git(repo, env, "add", "-A")
-    fixtures.git(
-        repo,
-        env,
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "--no-verify",
-        "-m",
-        "Initial fixture",
-    )
+    fixtures.commit(repo, env, "Initial fixture")
 
 
 def _plant_file(

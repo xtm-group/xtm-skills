@@ -5,7 +5,6 @@
     "tools/checks/**",
     "evals/fixtures/empty/**",
     "evals/fixtures/shop-linked/**",
-    "evals/stub-states/shop-linked.json",
     "evals/cases/001/**",
     "tools/run_evals.py",
     "tools/evals/**",

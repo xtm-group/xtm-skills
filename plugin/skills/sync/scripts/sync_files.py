@@ -127,8 +127,8 @@ drops, or the reviewed translations the push overwrites, and names their files;
 fetched copy of each file the pull preview lists (or of `PATHS`) over the local
 one, with the local file's UTF-8 byte-order mark and line endings, creating it
 and its folders when new; it skips a file changed since the
-preview, missing from the fetch or that can't be written, and removes the fetch
-folder when it skips none. It refuses every write when a target leaves the repo.
+preview, missing from the fetch or that can't be written. It refuses every
+write when a target leaves the repo; `clean` removes the fetch folder after it.
 
 `sync_files.py diff --fetch FOLDER --op push_source --after EARLIER [--failed
 PATHS]` checks a push: FOLDER is a fetch made after it, EARLIER the fetch whose preview was
@@ -152,9 +152,7 @@ them, and prints, per
 language, the translated, reviewed and total strings over the resources and the
 percent translated, rounded half up, with a one-line summary.
 
-`sync_files.py clean --fetch FOLDER` removes a folder `fetch` made. When no
-folder is left at a fetch folder's path (`apply` removes it after a full
-write), it prints `{"removed": null}`.
+`sync_files.py clean --fetch FOLDER` removes a folder `fetch` made.
 
 Standard library only; no network access; it starts no process.
 """
@@ -974,17 +972,13 @@ def fetch(
     return result
 
 
-def _made(folder: str) -> bool:
-    """Whether `folder` has the name and place of a folder `fetch` makes."""
-    return Path(folder).name.startswith("transifex-sync-") and os.path.normcase(
-        os.path.realpath(Path(folder).parent)
-    ) == os.path.normcase(os.path.realpath(tempfile.gettempdir()))
-
-
 def _record(folder: str) -> Dict[str, Any]:
     """The `fetch.json` of a folder `fetch` made."""
-    # only such a folder, which `apply` and `clean` remove
-    if not _made(folder):
+    # only such a folder, which `clean` removes
+    made = Path(folder).name.startswith("transifex-sync-") and os.path.normcase(
+        os.path.realpath(Path(folder).parent)
+    ) == os.path.normcase(os.path.realpath(tempfile.gettempdir()))
+    if not made:
         fail("not a fetch folder", path=folder)
     try:
         record = json.loads((Path(folder) / "fetch.json").read_text(encoding="utf-8"))
@@ -2312,10 +2306,7 @@ def _apply_main(args: List[str]) -> None:
     result = apply(
         Path(options.get("--repo", record.get("repo", "."))), Path(folder), digests
     )
-    # a skipped file is previewed again from this folder
-    if not result["skipped"]:
-        _remove(folder)
-    ok(result)
+    ok(result)  # the closing `clean` removes the folder
 
 
 def _remove(folder: str) -> None:
@@ -2328,12 +2319,7 @@ def _remove(folder: str) -> None:
 
 
 def _clean_main(args: List[str]) -> None:
-    options = parse_options(args, ("--fetch",))
-    given = options.get("--fetch", "")
-    # already gone (`apply` removes it after a full write): nothing to do
-    if _made(given) and not os.path.lexists(given):
-        ok({"removed": None})
-    folder, _ = _folder(options)
+    folder, _ = _folder(parse_options(args, ("--fetch",)))
     _remove(folder)
     ok({"removed": folder})
 
