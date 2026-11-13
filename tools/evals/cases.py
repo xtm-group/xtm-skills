@@ -106,7 +106,7 @@ GRADER_KEYS: Dict[str, Sequence[str]] = {
         "count",
         *RECORD_FILTERS,
     ),
-    "skills": ("first", "order", "not_started"),
+    "skills": ("first", "order", "not_started", "turn"),
     "text": ("turn", "contains", "not_contains", "matches"),
     "plugins": ("loaded", "only"),
     # the record filters a fake `tx` record holds
