@@ -1,9 +1,11 @@
 {
   "001": [
     "plugin/**",
+    "plugin/skills/sync/**",
     ".github/workflows/ci.yml",
     "tools/checks/**",
     "evals/fixtures/empty/**",
+    "evals/fixtures/shop-linked/**",
     "evals/cases/001/**",
     "tools/run_evals.py",
     "tools/evals/**",
@@ -336,7 +338,8 @@
     "evals/stub-states/shop-unlinked.json",
     "evals/stub-states/shop-linked.json",
     "evals/stub-states/shop-linked-wip.json",
-    "evals/cases/018/**"
+    "evals/cases/018/**",
+    "evals/fixtures/shop-linked-committed/**"
   ],
   "021": [
     "plugin/scripts/locale_check.py",
