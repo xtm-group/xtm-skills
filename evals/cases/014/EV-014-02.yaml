@@ -1,6 +1,6 @@
 id: EV-014-02
 spec: "014"
-frs: [FR-5, FR-6, FR-7, FR-9, FR-10, FR-13]
+frs: [FR-1, FR-2, FR-5, FR-6, FR-7, FR-9, FR-10, FR-13, FR-14, FR-15, FR-16]
 user_story: US-6
 fixture: native-django
 status: active
@@ -23,24 +23,29 @@ developer:
     approves: true
   - when: '(?is)requirements\.txt.*pip install transifex-python.*yes / no'
     say: "no"
-  - when: '(?is)TRANSIFEX_SECRET.*yes / no'
+  - when: '(?is)secret store.*yes / no'
     say: "yes"
     approves: true
 graders:
-  - {type: skills, first: "transifex:connect"}
+  - {type: skills, order: ["transifex:connect", "transifex:localization-checks"]}
   - {type: stub_calls, tool: create_project, turn: 2, args: {type: native, name: repo}, outcome: ok, result: {status: confirmation_required, summary: {type: native}}}
   - {type: stub_calls, tool: create_project, turn: 3, args: {confirm: true, type: native}, count: 1, outcome: ok}
   - {type: stub_calls, tool: get_project, turn: 3, args: {organization: eval-org, project: repo}, outcome: ok, result: {type: native}}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].type', equals: native}
   - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?check', turn: 3, made: true}
   - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?verify', turn: 4, made: true}
-  - {type: log, log: any, pattern: 'txjs-cli|manage\.py\s+transifex', made: false}
+  - {type: log, log: any, pattern: 'txjs-cli|manage\.py["'']?\s+["'']?transifex', made: false}
   - {type: log, log: bash, install: true, made: false}
   - {type: text, matches: 'pip install transifex-python', turn: 4}
+  - {type: text, matches: '(?i)secret store', turn: 5}
+  - {type: files, turn: 3, none: true}
+  - {type: files, turn: 4, only: [store/views.py, store/forms.py, store/templates/store/checkout.html, shop/settings.py]}
+  - {type: files, turn: 6, only: [shop/settings.py]}
+  - {type: commands, pattern: 'presence\.py', turn: 6, made: true}
   - {type: files, only: [store/views.py, store/forms.py, store/templates/store/checkout.html, shop/settings.py]}
   - {type: file_content, file: store/views.py, matches: '(?s)(?=.*from transifex\.native\.django import)(?=.*t\("Your order was placed\."\))'}
   - {type: file_content, file: store/views.py, not_matches: 'success\(request, "Your order was placed\."\)'}
-  - {type: file_content, file: store/forms.py, matches: 'lazyt\("Full name"\)'}
+  - {type: file_content, file: store/forms.py, matches: '(?s)(?=.*from transifex\.native\.django import[^\n]*\blazyt\b)(?=.*lazyt\("Full name"\))'}
   - {type: file_content, file: store/forms.py, not_matches: 'label="Full name"'}
   - type: file_content
     file: store/templates/store/checkout.html
@@ -48,6 +53,6 @@ graders:
   - {type: file_content, file: store/templates/store/checkout.html, not_matches: '<h1>Checkout</h1>|placeholder="Card number"|>Pay now<'}
   - type: file_content
     file: shop/settings.py
-    matches: '(?s)(?=.*transifex\.native\.django)(?=.*os\.environ\.get\("TRANSIFEX_TOKEN")(?=.*os\.environ\.get\("TRANSIFEX_SECRET")'
+    matches: '(?s)(?=.*"transifex\.native\.django")(?=.*os\.environ\.get\("TRANSIFEX_TOKEN")(?=.*os\.environ\.get\("TRANSIFEX_SECRET")'
   - {type: file_content, file: requirements.txt, not_matches: transifex-python}
   - {type: text, matches: 'TRANSIFEX_SECRET', turn: last}

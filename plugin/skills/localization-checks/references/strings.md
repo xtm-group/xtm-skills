@@ -41,7 +41,7 @@ Regular expressions for the host's file-search tool. A match is a candidate only
 - **Attribute** (kind `attribute`), in the same files, `title`, `alt`, `placeholder`, `aria-label` or `label`, with a literal value: ``(^|\s)(title|alt|placeholder|aria-label|label)=("[^"]*[A-Za-z]|'[^']*[A-Za-z]|\{\s*["'`][^"'`]*[A-Za-z])``
 - Bound attributes (`:title`, `[title]`) are expressions; the pattern leaves them out.
 - **Leave out** text in `script`, `style`, `code` and `pre` elements; Vue `<style>` and `<i18n>` blocks (a Vue `<script>` block uses the JavaScript patterns); template comments (`{# … #}`, `{% comment %}`); Angular control-flow lines (`@if (…) {`, `} @else {`, `@for (…) {`).
-- **With variables:** text or a value that mixes literal text with `{expr}` or `{{ … }}`. Text cut by a child element (`Click <a>here</a> to go on`) or a Django block tag is one fragment per run.
+- **With variables:** text or a value that mixes literal text with `{expr}` or `{{ … }}`. Text cut by a child element (`Click <a>here</a> to go on`) is one candidate, the whole sentence (S2's "text around an element"); text cut by a Django block tag is one fragment per run.
 
 ### JavaScript and TypeScript
 
@@ -89,7 +89,7 @@ One message for the whole string, kept with the finding as ordered parts: litera
 
 Per app with a finding or item to confirm:
 
-1. **Setup type:** the type of a config this conversation's inventory or locale check read (`file-based`, `gitapp`), else the type the developer chose here, else none. With both types and no choice, ask once which this repo uses.
+1. **Setup type:** Native when the developer chose it in this conversation, else the type of a config this conversation's inventory or locale check read (`file-based`, `gitapp`), else the type the developer chose here, else none. With both types and no choice, ask once which this repo uses.
 2. **Framework:** the developer's answer, else the localize step's framework for the app, else the i18n library in the app's manifest. The wrapping list is i18next (with react-i18next), react-intl, vue-i18n, Angular i18n and Django gettext. Another i18n library is not in the list. No i18n library, or a Transifex Native SDK alone, is no framework. Anything else is undecided.
 3. **Route:**
 
@@ -107,6 +107,7 @@ Per app with a finding or item to confirm:
 - `choose-setup-type`: "No setup type is chosen yet, so I changed no code."
 - `needs-framework`: "These strings can't be wrapped yet: <app> has no i18n framework. Add one first; then they can be wrapped if it is i18next, react-intl, vue-i18n, Angular i18n or Django gettext. I changed no code."
 - `not-in-wrapping-list`: "<framework> is not one of the frameworks this version can wrap strings with (i18next, react-intl, vue-i18n, Angular i18n, Django gettext). The strings stay as listed. I changed no code."
+
 `wrapping` and `native-marking` have no route line: the wrapping or the Native marking steps follow.
 
 S4's line: "<m> moved to the findings, <d> dropped."
@@ -136,13 +137,17 @@ Edit-loop lines not listed here are in `report.md`.
 - **Not marked,** one line per item: "<file>:<line> not marked: <reason>. It stays in the report."
 - **Applied:** "Applied: <s> strings marked in <f> files. Strings left in the changed files: <n>." Then, once: "The app shows its source strings until it sets a language."
 - **Declined:** "No file was changed; the <s> strings of this batch stay in the report."
+- **Continue question:** "Continue with batch <n> of <N> (<s> strings in <f> files)? yes / no"
+- **Native declined:** "No file was changed; the strings stay in the report."
+- **Not offered:** "Native isn't available for <stack> in this version; I marked nothing."
 - **Install line:** "1. Run `<command>` in `<folder>`: adds <packages> to `<manifest>` and installs them. It uses the network." For pip, item 1 is "`requirements.txt`: add `transifex-python>=3,<4`" and the command is item 2.
 - **By hand:** "`<file>` holds a literal Transifex credential, so I didn't read or change it. Rotate that secret in Transifex and read it from the environment; then add these lines yourself:" and the reference's lines.
+- **Couldn't check:** "`<file>` couldn't be checked for credentials (<reason>), so I didn't read or change it; add these lines yourself:" and the reference's lines.
 - **Not installed:** "The app needs `<command>` before it builds with the SDK."
 - **No package manager:** "Add <packages> to your dependencies and install them."
 - **Next step:** "Next, I can set up the Native project and its credentials (connect)."
 
-Package manager, from the app folder: a lock file first, else the manifest.
+Package manager: the nearest lock file at or above the app folder (a workspace keeps it at its root), else the app's manifest. A package counts as installed when its `node_modules/<package>` folder is at or above the app folder.
 
 | Found | Manager | Command |
 | --- | --- | --- |

@@ -17,7 +17,7 @@ Contents:
 
 ## Templates
 
-- Text becomes `{% t "<text>" %}`, the text exactly:
+- Text becomes `{% t "<text>" %}`, the text exactly; text that holds an HTML entity or `&` uses `{% ut "<text>" %}`, since `t` escapes it again:
   - `<h1>Checkout</h1>` → `<h1>{% t "Checkout" %}</h1>`
   - `<button>Pay now</button>` → `<button>{% t "Pay now" %}</button>`
 - Inside an attribute, the tag uses the other quote: `placeholder="Card number"` → `placeholder="{% t 'Card number' %}"`.
@@ -61,8 +61,6 @@ The token and secret settings are the credentials step's, never the marking's.
 
 - A string already inside `{% t %}`, `{% ut %}`, `t(…)`, `ut(…)`, `lazyt(…)`, or Django's own `gettext`, `_(…)` or `{% translate %}`.
 - An f-string, a `%` or `.format()` string, or a concatenation, unless the developer said yes to it.
-- A string in a file that holds a literal Transifex credential.
-- A sentence with an inline element inside it ("text around an element"): never split into fragments; "not marked", with the hint "mark the whole sentence by hand".
 
 ## An existing setup
 

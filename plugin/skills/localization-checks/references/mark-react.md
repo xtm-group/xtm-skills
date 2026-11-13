@@ -4,7 +4,7 @@ How to mark hard-coded strings in a React app. Read only this file for a React a
 
 Contents:
 - [Packages](#packages)
-- [Forms by finding kind](#forms-by-finding-kind)
+- [Forms by place](#forms-by-place)
 - [Where t comes from](#where-t-comes-from)
 - [Imports](#imports)
 - [Strings with variables](#strings-with-variables)
@@ -17,9 +17,9 @@ Contents:
 
 `@transifex/native` and `@transifex/react`. On Yarn or Bun also `prop-types`, unless the manifest already declares it: `@transifex/react` needs it as a peer. The package manager adds them after its own question, never in the marking diff.
 
-## Forms by finding kind
+## Forms by place
 
-| Finding | Before | After |
+| Place | Before | After |
 | --- | --- | --- |
 | JSX text | `<h2>Create your account</h2>` | `<h2><T _str="Create your account" /></h2>` |
 | Attribute (the finding names it) | `placeholder="Email address"` | `placeholder={t("Email address")}` |
@@ -32,7 +32,7 @@ Contents:
 ## Where t comes from
 
 - In a function component with a block body: `const t = useT();` as the first statement of the body, once per component.
-- Anywhere else (an arrow component returning JSX directly, a class component, a module-level constant, a helper): the plain `t` from `@transifex/native`. The component stays as it is. The preview lists these strings: they don't update when the language changes until the component renders again.
+- Anywhere else (an arrow component returning JSX directly, a class component, a helper called while rendering): the plain `t` from `@transifex/native`. The component stays as it is. The preview lists these strings: they don't update when the language changes until the component renders again.
 
 ## Imports
 
@@ -61,7 +61,7 @@ import { tx } from "@transifex/native";
 tx.init({ token: <the token read, below> });
 ```
 
-When the entry already imports `t`, put `tx` in the same import. Not when the entry already calls `tx.init(`.
+When the entry already imports `t`, put `tx` in the same import. Not when a file under `src/` already calls `tx.init(` (one search).
 
 ## Where the public token is read
 
@@ -78,8 +78,7 @@ The token file is `src/transifex-token.ts` when the app has a `tsconfig.json`, e
 - Text in a static `.html` entry file (`index.html`): "not marked", with the hint "mark it by hand or set it from code with the SDK".
 - A string already inside `<T>`, `t(…)` or another translation call.
 - A string built by concatenation or a template literal with `${}`, unless the developer said yes to it.
-- A string in a file that holds a literal Transifex credential.
-- A sentence with an inline element inside it ("text around an element"): never split into fragments; "not marked", with the hint "mark the whole sentence by hand".
+- A string in a module-level constant or a static class field: "not marked", with the hint "translate it where it is rendered": `t()` runs once there, at import, before the translations load.
 
 ## An existing setup
 
@@ -89,5 +88,5 @@ Report each part that exists and add only the missing ones.
 | --- | --- |
 | Packages declared | `@transifex/native` and `@transifex/react` in `package.json`'s `dependencies` or `devDependencies` |
 | Packages installed | `node_modules/@transifex/native/package.json` and `node_modules/@transifex/react/package.json` exist |
-| Initialization | the entry calls `tx.init(` |
+| Initialization | a file under `src/` calls `tx.init(` |
 | A string marked | its text is already in a `<T _str=…>`, or its literal inside `t(` from `useT()` or `@transifex/native` |

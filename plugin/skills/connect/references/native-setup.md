@@ -15,9 +15,10 @@ Contents:
 
 ## Before you start
 
+- **One app at a time:** with several Native apps, ask which one, then run N0 to N5 for it; offer the next one at N5.
 - **Prerequisites:** steps A to C, unless this session connected already; the localize skill's findings from this conversation, else the app's manifest and the locale inventory, read again.
 - **Keep in the conversation only:** the project (`organization`, `slug`) and each step's outcome (applied, declined, not needed, failed).
-- **Order:** N0, step F, N1, N2, N3, N4, N5; each starts after the previous one is approved, declined or not needed. When step G hands a Native project over, run N0 points 1 to 4; then, when no project is chosen yet (a Native setup already in the repo names none), N0 point 5's question; then N1. When `localization-checks`' Native marking steps already ran in this session, whatever their outcome, skip N2: the SDK install was offered there, never offer it twice.
+- **Order:** N0, step F, N1, N2, N3, N4, N5; each starts after the previous one is approved, declined or not needed. When step G hands a Native project over, run N0 points 1 to 4 unless they ran in this session; then, when no project is chosen yet (a Native setup already in the repo names none), N0 point 5's question; then N1. When `localization-checks`' Native marking steps already ran in this session, whatever their outcome, skip N2: the SDK install was offered there, never offer it twice.
 - **Reading app files:** before reading a file of the app for this setup (the entry, the items' files, Django's settings file), run `../../scripts/native_env.py literals --files <paths>` (a shared script; see `references/scripts.md`) on the ones not checked yet in this session. Never read a file it names, and never show a whole file.
 
 ## N0. Before the project
@@ -43,7 +44,7 @@ Follow `localization-checks`' Native marking steps and come back with their outc
 
 1. **What exists.** Take the locations from Credential locations for the app. Run `literals` on the entry and, for Django, the settings file, unless they were checked in this session; `git check-ignore -q <env file>` (exit 0: ignored); `presence.py --dotenv <env file> --key <key>` per key; for a token file, read it. For each entry `literals` returns: "`<file>` (line <n>) holds a literal value for `<key>`.", with rule 6's advice to rotate it. A public token already written in a file stays as it is. When the project was created in this session and a credential is already set (a key `presence.py` reports set, or a filled token file), say: "The credentials already set (`<keys>`) were created for another project. Replace them with the ones of `<project>`." A settings file `literals` named is not read or changed: its lines go to the developer (point 4).
 2. **Vite prefix.** When a literal Vite `envPrefix` value is a prefix of `TRANSIFEX_SECRET`: "The secret placeholder was not written: this app's Vite `envPrefix` would expose `TRANSIFEX_SECRET` to the browser. Set `TRANSIFEX_SECRET` only for the Native CLI command or the CI push step, never in the shell or CI step that runs the Vite build (Vite also exposes those variables), or narrow `envPrefix` so it no longer covers `TRANSIFEX_SECRET`." Plan no secret placeholder, and skip point 3.
-3. **Ignore rule first.** When a secret placeholder is planned and `git check-ignore` says the env file isn't ignored, preview the `.gitignore` line alone: "1. `.gitignore`: add `.env`" (the env file's name), then "Apply these 1 changes? yes / no".
+3. **Ignore rule first.** When a secret placeholder is planned and `git check-ignore` says the env file isn't ignored, preview the `.gitignore` line alone: "1. `.gitignore`: add `.env`" (the env file's name), then "Apply this change? yes / no".
    - Yes: add the line with the host's edit tool, then run `git check-ignore` again.
    - Anything else: "The secret placeholder was not written: `<env file>` isn't git-ignored." Say the secret can go in the CI secret store or a shell variable named `TRANSIFEX_SECRET`. Go on without the secret placeholder; the public token placeholder is still planned.
 4. **Preview.** One numbered list of what is missing:
@@ -51,13 +52,13 @@ Follow `localization-checks`' Native marking steps and come back with their outc
    - the token file: without a bundler, `transifex-token.js` with `window.TRANSIFEX_TOKEN = "";` and its `<script src>` line in `index.html` before the `transifex-init.js` line; with a public token the developer pasted, the token file's literal filled;
    - Django: in the settings file, `import os` when missing, then `TRANSIFEX_TOKEN = os.environ.get("TRANSIFEX_TOKEN", "")` and `TRANSIFEX_SECRET = os.environ.get("TRANSIFEX_SECRET", "")` under a comment; env-file lines only with an env loader (`python-dotenv` or `django-environ`, with a `load_dotenv(` or `read_env(` call). When `literals` named the settings file, or there is none, these lines go under "Add these lines to your settings file yourself:" instead of the list.
 
-   Then say, without asking: "Create the credentials in Transifex: open project `<project>`. If it has no resource yet, add one: for a Native project the form creates the resource with its public token and secret. If it has one, open it and choose Manage Native Credentials. The secret is shown only once. Put each value after the `=` yourself; I never read them." and "In CI, keep the secret in the CI secret store, never in the repo." With an empty list, ask nothing and go to N4. Otherwise ask "Apply these N changes? yes / no".
+   Then say, without asking: "Create the credentials in Transifex: open project `<project>`. If it has no resource yet, add one: for a Native project the form creates the resource with its public token and secret. If it has one, open it and choose Manage Native Credentials. The secret is shown only once. Put each value after the `=` yourself; I never read them." and "In CI, keep the secret in the CI secret store, never in the repo." With an empty list, ask nothing and go to N4. Otherwise ask "Apply these N changes? yes / no" ("Apply this change? yes / no" for one). For a JavaScript app, also say: "The Native CLI reads `TRANSIFEX_TOKEN` and `TRANSIFEX_SECRET` from the environment, not from `.env`: export both where you start the push, or set them in CI."
 5. **Yes:** write the settings and token-file lines with the host's edit tool, then run `native_env.py add-placeholders --env-file <env file> --keys <keys>`, adding `--env-prefix <prefix>` for a literal Vite `envPrefix`. Both env lines are written empty: the developer puts the values in, never you. A public token pasted in chat goes to the developer as the line to fill, except in a token file, which you write. A pasted secret gets rule 6.
 6. **Anything else:** "No credential placeholder or settings change was written," and name what is missing.
 
 ## N4. Presence
 
-Run `presence.py --dotenv <env file> --key <key>` and `presence.py --env <key>` per key, and read the token file. Report each key as set or not set, and the token file as filled or empty, never its value.
+Run `presence.py --env <key>` per key, and `presence.py --dotenv <env file> --key <key>` and the token file read again only when point 5 wrote them; reuse N3 point 1's results otherwise. Report each key as set or not set, and the token file as filled or empty, never its value.
 
 ## N5. Report
 
@@ -74,8 +75,8 @@ At most seven lines:
 
 | App | SDK packages | Initialization exists when |
 | --- | --- | --- |
-| React | `@transifex/native`, `@transifex/react` | the entry calls `tx.init(` |
-| Vue | `@transifex/native`, `@transifex/vue3` or `@transifex/vue2` | the entry calls `tx.init(` and uses `TransifexVue` |
+| React | `@transifex/native`, `@transifex/react` | a file under `src/` calls `tx.init(` |
+| Vue | `@transifex/native`, `@transifex/vue3` or `@transifex/vue2` | a file under `src/` calls `tx.init(` and the entry uses `TransifexVue` |
 | Angular | `@transifex/native`, `@transifex/angular` | the root component calls `.init(` on an injected `TranslationService` |
 | Plain JavaScript | `@transifex/native` | the entry calls `tx.init(`, or `index.html` loads `browser.native.js` and a script calls `Transifex.tx.init(` |
 | Django | `transifex-python` | `transifex.native.django` is in a module-level `INSTALLED_APPS` |
@@ -90,8 +91,8 @@ At most seven lines:
 | Vite | env file key `VITE_TRANSIFEX_TOKEN` (with a literal `envPrefix`: `<prefix>TRANSIFEX_TOKEN`) | env file key `TRANSIFEX_SECRET` |
 | react-scripts | env file key `REACT_APP_TRANSIFEX_TOKEN` | as above |
 | Vue CLI (`@vue/cli-service`) | env file key `VUE_APP_TRANSIFEX_TOKEN` | as above |
-| Angular, other bundlers, a Vite `envPrefix` that isn't a literal | tracked token file `src/transifex-token.ts` (with a `tsconfig.json`) or `src/transifex-token.js`: `export const TRANSIFEX_TOKEN = ""` | as above |
-| No bundler | `transifex-token.js` next to the entry script: `window.TRANSIFEX_TOKEN = "";` | as above |
+| Angular; React or Vue with another bundler or none; other bundlers; a Vite `envPrefix` that isn't a literal | tracked token file `src/transifex-token.ts` (with a `tsconfig.json`) or `src/transifex-token.js`: `export const TRANSIFEX_TOKEN = ""` | as above |
+| Plain JavaScript with no bundler | `transifex-token.js` next to the entry script: `window.TRANSIFEX_TOKEN = "";` | as above |
 | Django | setting `TRANSIFEX_TOKEN = os.environ.get("TRANSIFEX_TOKEN", "")`; env file key only with an env loader | setting `TRANSIFEX_SECRET`, the same way |
 
 - The bundler is the first of `vite`, `react-scripts`, `@vue/cli-service`, `@angular/cli`, `webpack`, `parcel`, `rollup`, `esbuild` in `package.json`'s `dependencies` or `devDependencies`; none of them means no bundler.

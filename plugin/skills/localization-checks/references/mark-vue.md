@@ -15,6 +15,8 @@ Contents:
 
 `@transifex/native`, and `@transifex/vue3` when `vue` in `package.json` is version 3, `@transifex/vue2` when it is version 2. The package manager adds them after its own question, never in the marking diff.
 
+An app with `vue-i18n` (or another library that adds `$t`) can't be marked: `TransifexVue` replaces that `$t`, so the strings it already translates would show their keys. Say "<app> uses vue-i18n, whose `$t` the Native SDK replaces, so I marked nothing." and mark nothing.
+
 ## Forms by place
 
 | Place | Before | After |
@@ -53,7 +55,7 @@ Then `app.use(TransifexVue)` on the `createApp(…)` result, before `mount`. A c
 
 Vue 2: the same lines with `@transifex/vue2`, then `Vue.use(TransifexVue);` before `new Vue(…)`.
 
-When the entry already imports `t`, put `tx` in the same import. Not when the entry already calls `tx.init(` and uses `TransifexVue`; add only the part that is missing.
+When the entry already imports `t`, put `tx` in the same import. Not when a file under `src/` already calls `tx.init(` and the entry uses `TransifexVue`; add only the part that is missing.
 
 ## Where the public token is read
 
@@ -70,8 +72,7 @@ The token file is `src/transifex-token.ts` when the app has a `tsconfig.json`, e
 - Text in a static `.html` entry file (`index.html`): "not marked", with the hint "mark it by hand or set it from code with the SDK".
 - A string already inside `<T>`, `$t(…)`, `t(…)` or another translation call.
 - A string built by concatenation, a template literal with `${}` or a `{{ }}` expression, unless the developer said yes to it.
-- A string in a file that holds a literal Transifex credential.
-- A sentence with an inline element inside it ("text around an element"): never split into fragments; "not marked", with the hint "mark the whole sentence by hand".
+- A string in a module-level constant or a static class field: "not marked", with the hint "translate it where it is rendered": `t()` runs once there, at import, before the translations load.
 
 ## An existing setup
 
@@ -81,5 +82,5 @@ Report each part that exists and add only the missing ones.
 | --- | --- |
 | Packages declared | `@transifex/native` and `@transifex/vue3` (or `@transifex/vue2`) in `package.json`'s `dependencies` or `devDependencies` |
 | Packages installed | `node_modules/@transifex/native/package.json` and the Vue package's `package.json` exist |
-| Initialization | the entry calls `tx.init(` and uses `TransifexVue` |
+| Initialization | a file under `src/` calls `tx.init(` and the entry uses `TransifexVue` |
 | A string marked | its text is already in a `<T _str=…>`, or its literal inside `$t(` or `t(` |

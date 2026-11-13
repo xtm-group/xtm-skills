@@ -65,6 +65,6 @@ With GitApp, step I gives the report, and with Native, step N; skip this step.
 
 At most five lines, then stop:
 - the project: `<organization>/<name>`, created or chosen, with no URL;
-- the config: "`.tx/config` written, with N resources", "unchanged", or "none (Native writes its own)";
+- the config: "`.tx/config` written, with N resources", or "unchanged";
 - the CLI token: "set", "not set (where it goes …)" or "tx CLI not installed", never a value;
-- the next step, offered and not run: file-based, "Next, I can push the source strings to Transifex (source push)."; Native, Native setup.
+- the next step, offered and not run: "Next, I can push the source strings to Transifex (source push)."

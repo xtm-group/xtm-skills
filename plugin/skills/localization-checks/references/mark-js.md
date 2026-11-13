@@ -3,7 +3,7 @@
 How to mark hard-coded strings in a JavaScript app with no UI framework, with or without a bundler. Read only this file for a plain JavaScript app.
 
 Contents:
-- [Packages](#packages)
+- [Package](#package)
 - [With a bundler](#with-a-bundler)
 - [Without a bundler](#without-a-bundler)
 - [Strings with variables](#strings-with-variables)
@@ -11,7 +11,7 @@ Contents:
 - [Not marked](#not-marked)
 - [An existing setup](#an-existing-setup)
 
-## Packages
+## Package
 
 `@transifex/native`. The package manager adds it after its own question, never in the marking diff.
 
@@ -36,7 +36,7 @@ The bundler is the first of `vite`, `webpack`, `parcel`, `rollup`, `esbuild` in 
 
 The app's `index.html` loads its scripts with `<script src>`.
 
-- Every finding kind: `Transifex.t(<literal>)`, the literal unchanged.
+- Every finding kind: `Transifex.t(<literal>)`, the literal unchanged. A `.ts` file also gains `declare const Transifex: any;` after its imports, once.
 - `index.html` gains two lines before the first app script, and nothing else:
 
   ```html
@@ -72,7 +72,7 @@ The token file is `src/transifex-token.ts` when the app has a `tsconfig.json`, e
 - Text in a static `.html` entry file: "not marked", with the hint "mark it by hand or set it from code with the SDK".
 - A string already inside `t(…)` or `Transifex.t(…)`.
 - A string built by concatenation or a template literal with `${}`, unless the developer said yes to it.
-- A string in a file that holds a literal Transifex credential.
+- A string in a module-level constant or a static class field: "not marked", with the hint "translate it where it is rendered": `t()` runs once there, at import, before the translations load.
 
 ## An existing setup
 

@@ -22,7 +22,7 @@ The major comes from the `@angular/core` range in `package.json`.
 | 16 | `~7.1.6` | `^7.0.1` |
 | 19 | `^8.0.0` | `^8.0.0` |
 
-- Angular 17, 18 and 20 or later have no Native SDK release: say so, and declare, install and mark nothing.
+- Any Angular major but 12 to 16 and 19 has no Native SDK release: say "The Native SDK has no release for Angular <major>, so I can't mark this app's strings. Nothing was changed.", and declare, install and mark nothing. On Angular 19, a component is standalone unless it sets `standalone: false`.
 - The package manager command names both packages with their range, quoted: `npm install "@transifex/angular@~7.1.6" "@transifex/native@^7.0.1"`. It runs after its own question, never in the marking diff.
 
 ## Forms by place
@@ -71,11 +71,11 @@ The token comes from the tracked token file `src/transifex-token.ts` (path from 
 
 ## Not marked
 
+- A string in an inline template (a component's `template:`): "not marked", with the hint "move the template to a `.html` file, or mark it in the class with `t()`": the Native CLI reads `<T>` and `| translate` only in `.html` files.
 - Text in `src/index.html`: "not marked", with the hint "mark it by hand or set it from code with the SDK".
 - A string already inside `<T>`, `| translate`, `t(…)` or another translation call.
 - A string built by concatenation, a template literal with `${}` or an `{{ }}` interpolation, unless the developer said yes to it.
-- A string in a file that holds a literal Transifex credential.
-- A sentence with an inline element inside it ("text around an element"): never split into fragments; "not marked", with the hint "mark the whole sentence by hand".
+- A string in a module-level constant or a static class field: "not marked", with the hint "translate it where it is rendered": `t()` runs once there, at import, before the translations load.
 
 ## An existing setup
 
