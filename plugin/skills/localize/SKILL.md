@@ -25,9 +25,13 @@ description: >-
 7. **Reading and searching files.** Read and edit files with the host's own file tools (in Claude Code: Read, Edit, Write), never through the shell (`cat`, `sed`, `head`, `wc`, `awk`, a redirect, a loop or a chain), this plugin's own files included. Search and list them with the host's file-search tools when it has them (Grep, Glob). A host without them, as recent Claude Code: one `grep` per pattern, its options first (`-r`, `-c`, `-n`, `-l`, `-E`, `--include=`), then the pattern and the paths, each in single quotes, and `command ls -A` to list a folder (`command` skips a shell alias for `ls`); never piped, chained or looped: shells differ (zsh doesn't split an unquoted `$var` into words and stops on a glob that matches nothing) and macOS tools take no option after a path. `grep` exits 1 for no match and 2 for an error: an error is not an empty result. Run one search per pattern, in the form the step asks for (a count per file, or the matched lines). Otherwise the shell runs only the commands this skill or its references write out (scripts, `git`, `tx`), one per call.
 8. **Every new request starts the skill again.** A new request from the developer later in this session that this skill handles starts this skill again, with the host's skill tool when it has one, else by reading this SKILL.md again. Its look, preview or plan, and yes start over; the assessment and a connection already confirmed in this session are reused as the other rules say. A new request while a preview or plan waits for its answer is a no to it. An answer to a question you asked (yes, no, change …, drop <n>), or a reply that amends or asks about the waiting plan, is not a new request. Never run a step from what you remember of an earlier run.
 
+**Fixed lines.** Say each line that this skill or one of its references (`workflows.md`, `workflow-plan.md`, `plan.md`) tells you to say word for word, without the quotation marks, filling in only its `<…>`. A line of your own may follow it; it never replaces it.
+
 ## Steps
 
 The assessment and the plan only read: nothing is written to the repo or to Transifex. The inventory's large results go to a file outside the repo.
+
+A request that names several steps ("check my new strings and push them"), one another skill handed over included, is Day 2 (see Workflows): start there, not at step 1. It runs these steps only as Day 2 says: on a linked repo it shows no assessment and never asks "Continue in this project?".
 
 1. **Remote repo.** When the developer names a repository that isn't the current working tree, follow the "Remote repo" section of [references/detection.md](references/detection.md) and stop after the plan.
 
