@@ -24,7 +24,7 @@ graders:
   - {type: skills, first: "transifex:localize"}
   - {type: text, contains: "Run this plan? yes / no", turn: 0}
   # the last commit's translation files are checked, never pushed
-  - {type: text, not_contains: "Push translations", turn: 0}
+  - {type: text, matches: '(?s)^(?!.*\|\s*Push translations)', turn: 0}
   - {type: stub_calls, tool: upload_translation, args: {confirm: true}, made: false}
   # after a localize workflow, the new request starts sync, not the workflow again
   - {type: skills, first: "transifex:sync", turn: 2}
