@@ -18,7 +18,7 @@ format:
 	uv run ruff format .
 
 test:
-	uv run pytest
+	uv run pytest -n auto
 
 # Run eval cases against the plugin and write evals/runs/<utc>/report.json. A
 # failed run is retried only with ARGS="--retries N" (none by default), and a
