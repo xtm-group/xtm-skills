@@ -45,7 +45,7 @@ jobs:
       - name: Format check
         run: uv run ruff format --check .
       - name: Tests
-        run: uv run pytest
+        run: uv run pytest -n auto
       - name: Typecheck
         run: uv run mypy
 
