@@ -51,8 +51,10 @@ jobs:
 
   evals:
     name: evals
+    # Off while the eval harness is refactored; restore the line below to run them.
     # Fork PRs get no secrets, so the sessions cannot start there.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # if: github.event.pull_request.head.repo.full_name == github.repository
+    if: false
     # pinned: on ubuntu-26.04, which ubuntu-latest moves to, Claude Code's
     # seccomp step can't open its nested user namespace, so every sandboxed
     # command fails and the evals fail at random by runner image
