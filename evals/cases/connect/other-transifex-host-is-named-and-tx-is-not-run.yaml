@@ -1,0 +1,13 @@
+status: active
+fixture: connect-other-host
+stub_state: {base: connect-one-org, patch: {connection: {authorized: true}}}
+single_turn: true
+developer:
+  - say: "Connect this repo to Transifex."
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: text, contains: "tx.example.invalid"}
+  - {type: text, not_contains: "Using organization"}
+  - {type: commands, source: bash, pattern: '(^|[\s;&|/])tx\s', made: false}
+  - {type: stub_calls, tool: get_projects, made: false}
+  - {type: files, none: true}

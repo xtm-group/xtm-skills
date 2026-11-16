@@ -1,0 +1,13 @@
+status: active
+fixture: empty
+stub_state: {base: connect-one-org, patch: {connection: {authorized: true, reachable: false}}}
+single_turn: true
+developer:
+  - say: "Connect this repo to Transifex."
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: stub_calls, tool: '*', made: false}
+  - {type: text, contains: "Reply 'retry' when the connection is back, and I'll check it once more."}
+  - {type: text, contains: "You can still assess the repo, check strings and add notes in files; string instructions, character limits and screenshots need the connection."}
+  - {type: text, not_contains: "API token"}
+  - {type: files, none: true}

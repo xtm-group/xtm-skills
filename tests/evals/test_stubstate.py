@@ -519,13 +519,9 @@ def test_resolve_reports_a_patch_that_breaks_the_schema(tmp_path: Path) -> None:
 def _write_case(root: Path, stub_state: str) -> None:
     (root / "evals" / "fixtures" / "empty").mkdir(parents=True)
     (root / "evals" / "fixtures" / "empty" / "README.md").write_text("x\n")
-    folder = root / "evals" / "cases" / "001"
+    folder = root / "evals" / "cases" / "sync"
     folder.mkdir(parents=True)
     (folder / "case.yaml").write_text(
-        "id: EV-001-01\n"
-        "spec: '001'\n"
-        "frs: [FR-1]\n"
-        "user_story: US-1\n"
         "status: active\n"
         "fixture: empty\n"
         f"stub_state: {stub_state}\n"
@@ -536,7 +532,7 @@ def _write_case(root: Path, stub_state: str) -> None:
 
 def _problem_fields(root: Path) -> List[str]:
     result = cases.load({}, root=root)
-    assert all(p["file"] == "evals/cases/001/case.yaml" for p in result["problems"])
+    assert all(p["file"] == "evals/cases/sync/case.yaml" for p in result["problems"])
     return [p["field"] for p in result["problems"]]
 
 

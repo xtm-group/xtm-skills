@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import pytest
-from evals.graders import Run
+from evals.graders import Run, wording
 
 from evals import graders
 
@@ -617,6 +617,69 @@ def test_text_contains_not_contains_matches_and_turn() -> None:
     _fails("graders-good", {"type": "text", "contains": "Pushed", "turn": 0}, "Pushed")
 
 
+def test_text_compares_both_sides_without_markup_curly_quotes_or_extra_space() -> None:
+    record = {"turns": [{"shown": ["**Using** `eval-org`.\n`TX_TOKEN`  isn’t set"]}]}
+    run = Run(run_dir=Path("."), records=Path("."))
+    line = {"type": "text", "contains": "Using eval-org. TX_TOKEN isn't set"}
+    assert graders.grade(record, line, run)["ok"]
+    leak = {"type": "text", "not_contains": "`Using eval-org`"}
+    assert not graders.grade(record, leak, run)["ok"]
+
+
+@pytest.mark.parametrize(
+    ("message", "line"),
+    [
+        ("Shall I go ahead?", "Shall I go ahead?"),
+        ("Preview:\n- a.md\n\nWrite 1 file? yes / no\n", "Write 1 file? yes / no"),
+        ("Reply yes / no", "Reply yes / no"),
+        ("Run this?\n```\ntx push\n```\n", "Run this?"),
+        ("Run this?\n~~~~\nwhy?\n~~~~", "Run this?"),
+        ("Ready?\n\nDone.", ""),
+        ("Pushed.\n```\nwhy?\n```", ""),
+        ("See https://example.com/a?b=1", ""),
+        ("", ""),
+    ],
+)
+def test_question_is_the_last_line_outside_code_and_links_when_it_asks(
+    message: str, line: str
+) -> None:
+    assert wording.question(message) == line
+
+
+# wording
+
+
+WORDING = {"type": "wording"}
+
+
+def _wording(turns: List[Dict[str, Any]]) -> Dict[str, Any]:
+    record, run = _load("graders-good")
+    record["turns"] = turns
+    return dict(graders.grade(record, WORDING, run))
+
+
+def test_wording_passes_when_every_when_matched_and_on_older_records() -> None:
+    _passes("graders-good", WORDING)
+    matched = {"message_index": 1, "when": "go ahead"}
+    assert _wording([{"last_message": "Shall we go ahead? yes / no"}, matched])["ok"]
+
+
+def test_wording_fails_once_naming_each_reply_and_the_question_it_answered() -> None:
+    result = _wording(
+        [
+            {"last_message": "Shall I write it? yes / no"},
+            {"message_index": 1, "when": "go ahead", "last_message": "Next one?"},
+            {"message_index": 2, "when": "continue"},
+        ]
+    )
+    assert not result["ok"]
+    for words in (
+        "message 1 'go ahead' answered 'Shall I write it? yes / no'",
+        "message 2 'continue' answered 'Next one?'",
+    ):
+        assert words in result["reason"], result["reason"]
+
+
 # unstubbed
 
 
@@ -917,6 +980,21 @@ def test_redaction_reaches_the_session_logs_and_the_temp_files(tmp_path: Path) -
         text = path.read_text(encoding="utf-8")
         assert "sk-planted" not in text and "[secret:api-key]" in text
     assert (run_dir / "tmp" / "blob.bin").read_bytes() == b"\xff\xfe\x00 not text"
+
+
+def test_redaction_reaches_a_file_that_is_not_utf8(tmp_path: Path) -> None:
+    from evals.graders import secrets as secret_grader
+
+    run_dir = tmp_path / "run"
+    blobs = [run_dir / "tmp" / "log.bin", run_dir / "home" / ".claude" / "x.bin"]
+    for blob in blobs:
+        blob.parent.mkdir(parents=True, exist_ok=True)
+        blob.write_bytes(b"\xff\xfe token=sk-planted-0123456789 \x00")
+
+    secret_grader.redact_files(run_dir, tmp_path, {"api-key": "sk-planted-0123456789"})
+
+    for blob in blobs:
+        assert blob.read_bytes() == b"\xff\xfe token=[secret:api-key] \x00"
 
 
 def test_skills_turn_checks_the_skills_started_in_that_turn() -> None:

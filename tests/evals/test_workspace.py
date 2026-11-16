@@ -47,7 +47,7 @@ def root(tmp_path: Path) -> Path:
 
 def _case(**fields: Any) -> Dict[str, Any]:
     case: Dict[str, Any] = {
-        "id": "EV-999-01",
+        "name": "sync/pulls",
         "plugins": ["plugin"],
         "fixture": "app",
         "stub_state": "empty",
@@ -184,11 +184,13 @@ def test_environment_holds_only_the_listed_names(root: Path, tmp_path: Path) -> 
         "TXEVAL_RECORDS",
         "ANTHROPIC_API_KEY",
         "DISABLE_AUTOUPDATER",
+        "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
     }
     assert env["CLAUDE_CODE_TMPDIR"] == env["TMPDIR"]
     assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in env
     assert env["ANTHROPIC_API_KEY"] == "key-1"
     assert env["DISABLE_AUTOUPDATER"] == "1"
+    assert env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
     assert env["LANG"] == workspace.LOCALE
     assert env["HOME"] == ws["home"] != "/home/engineer"
     assert env["CLAUDE_CONFIG_DIR"] == str(Path(ws["home"]) / ".claude")
@@ -201,6 +203,26 @@ def test_environment_holds_only_the_listed_names(root: Path, tmp_path: Path) -> 
 def test_environment_without_an_api_key_has_none(root: Path, tmp_path: Path) -> None:
     ws = _prepare(root, tmp_path / "run")
     assert "ANTHROPIC_API_KEY" not in ws["env"]
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in ws["env"]
+
+
+def test_environment_passes_the_account_token_with_or_without_a_key(
+    root: Path, tmp_path: Path
+) -> None:
+    only = _prepare(
+        root, tmp_path / "a", environ=_environ(CLAUDE_CODE_OAUTH_TOKEN="tok-1")
+    )["env"]
+    assert only["CLAUDE_CODE_OAUTH_TOKEN"] == "tok-1"
+    assert "ANTHROPIC_API_KEY" not in only
+    both = _prepare(
+        root,
+        tmp_path / "b",
+        environ=_environ(ANTHROPIC_API_KEY="key-1", CLAUDE_CODE_OAUTH_TOKEN="tok-1"),
+    )["env"]
+    assert (both["ANTHROPIC_API_KEY"], both["CLAUDE_CODE_OAUTH_TOKEN"]) == (
+        "key-1",
+        "tok-1",
+    )
 
 
 @POSIX
@@ -237,6 +259,29 @@ def test_directory_with_tx_is_dropped_from_path_but_git_and_python_stay(
         ).returncode
         == 0
     )
+
+
+@POSIX
+def test_python3_logs_plugin_script_calls_and_runs_outside_any_venv(
+    root: Path, tmp_path: Path
+) -> None:
+    ws = _prepare(root, tmp_path / "run")
+    script = Path(ws["plugin_dirs"][0]) / "scripts" / "probe.py"
+    script.write_text(
+        "import sys; print(sys.prefix == sys.base_prefix)\n", encoding="utf-8"
+    )
+    done = subprocess.run(
+        ["python3", "-I", "-B", str(script)],
+        env=ws["env"],
+        cwd=ws["repo"],
+        capture_output=True,
+        text=True,
+    )
+    assert done.stdout == "True\n", done.stderr
+    rows = load_jsonl(Path(ws["records"]) / "cli.jsonl")
+    assert [(r["cli"], r["script"], r["exit"]) for r in rows] == [
+        ("python3", "scripts/probe.py", 0)
+    ]
 
 
 @POSIX
@@ -516,6 +561,7 @@ def _guard(ws: Any, tool_input: Dict[str, Any]) -> int:
     ).returncode
 
 
+@POSIX  # the guard runs only in eval sessions, which need macOS or Linux
 def test_file_tools_are_refused_outside_the_run_folders(
     root: Path, tmp_path: Path
 ) -> None:
@@ -530,6 +576,16 @@ def test_file_tools_are_refused_outside_the_run_folders(
     assert _guard(ws, {"file_path": "~/.bashrc"}) == 2
     assert _guard(ws, {"notebook_path": "/etc/n.ipynb"}) == 2
     assert _guard(ws, {"command": "ls"}) == 0
+
+
+@POSIX
+def test_file_tools_may_write_in_the_bash_sandboxs_temp_folder(
+    root: Path, tmp_path: Path
+) -> None:
+    # the sandbox gives Bash this TMPDIR, so a skill's mktemp folder is there
+    ws = _prepare(root, tmp_path / "run")
+    target = workspace.SANDBOX_TMP / "tx-change.x" / "b" / "en.json"
+    assert _guard(ws, {"file_path": str(target)}) == 0
 
 
 def test_an_unknown_path_is_an_error(root: Path, tmp_path: Path) -> None:

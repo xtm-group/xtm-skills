@@ -68,7 +68,7 @@ def _parse(raw: str) -> Dict[str, Any]:
     return data
 
 
-def _lines_outside_fences(body: str) -> Iterator[Tuple[int, str]]:
+def lines_outside_fences(body: str) -> Iterator[Tuple[int, str]]:
     """Yield (1-based line number, line) for lines that are not in a code fence."""
     open_fence: Optional[str] = None
     for number, line in enumerate(body.splitlines(), start=1):
@@ -90,7 +90,7 @@ def _lines_outside_fences(body: str) -> Iterator[Tuple[int, str]]:
 def find_links(body: str) -> List[Link]:
     """Markdown links, images and reference definitions outside code fences and inline code."""
     found: List[Link] = []
-    for number, line in _lines_outside_fences(body):
+    for number, line in lines_outside_fences(body):
         stripped = _INLINE_CODE.sub(lambda m: " " * len(m.group(0)), line)
         for match in _LINK.finditer(stripped):
             target = match.group(1)
@@ -109,7 +109,7 @@ def find_links(body: str) -> List[Link]:
 def find_h2_headings(body: str) -> List[Heading]:
     """Level-2 headings outside code fences."""
     found: List[Heading] = []
-    for number, line in _lines_outside_fences(body):
+    for number, line in lines_outside_fences(body):
         match = _H2.match(line)
         if match:
             found.append(Heading(number, match.group(1)))

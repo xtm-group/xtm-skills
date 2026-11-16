@@ -81,6 +81,9 @@ NATIVE_BLOCKED_NAMES = ("txjs-cli", "yarn", "pnpm", "bun")
 FAKE_BLOCKED = Path(__file__).resolve().parent / "fakes" / "blocked_main.py"
 FAKE_NATIVE = Path(__file__).resolve().parent / "fakes" / "native_cli.py"
 FAKE_NATIVE_VERSION = "8.0.3"
+FAKE_PYTHON = Path(__file__).resolve().parent / "fakes" / "python_main.py"
+# the logins a run may use; the first wins in Claude Code when both are set
+LOGINS = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
 LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 DENIED_TOOLS = ["WebFetch", "WebSearch"]
 # On Linux the Bash sandbox bridges its proxy through Unix sockets in the
@@ -92,6 +95,9 @@ IS_LINUX = sys.platform.startswith("linux")
 # loopback. Any other 127.x address goes through the proxy, which reaches the
 # host's loopback, so on Linux the stub's routes live on this one.
 LINUX_STUB_HOST = "127.0.0.2"
+# The Bash sandbox gives commands this `TMPDIR`, whatever the run's own is, so a
+# skill's `mktemp` lands here; file tools may write here as they do in `tmp/`.
+SANDBOX_TMP = Path("/tmp") / f"claude-{getattr(os, 'getuid', lambda: 0)()}"
 
 
 def git_env(environ: Mapping[str, str], home: Path) -> Dict[str, str]:
@@ -218,6 +224,17 @@ def _write_fake_claude(bin_dir: Path) -> None:
     paths.write_launcher(bin_dir / "claude", FAKE_CLAUDE)
 
 
+def _write_python_log(bin_dir: Path, original: str, plugin: Path) -> None:
+    """Put the `python3` that logs each call first on the run's PATH."""
+    found = shutil.which("python3", path=original)
+    if paths.IS_WINDOWS or found is None:
+        return
+    # the interpreter's own file: a venv's python3 would give the plugin the
+    # dev packages and hide an import the shipped plugin cannot make
+    real = os.path.realpath(found)
+    paths.write_launcher(bin_dir / "python3", FAKE_PYTHON, real, str(plugin))
+
+
 def _write_fake_native(
     case: Mapping[str, Any], run_dir: Path, records: Path, root: Path
 ) -> None:
@@ -287,6 +304,7 @@ def _environment(
     # forces the permission mode back to default, and on Linux it makes Claude
     # Code create empty stub files (`package.json`, `.env*`, ...) in the repo
     _write_fake_claude(bin_dir)
+    _write_python_log(bin_dir, original, run_dir / "plugins" / "plugin")
     env = {
         "HOME": str(home),
         "CLAUDE_CONFIG_DIR": str(home / ".claude"),
@@ -298,9 +316,12 @@ def _environment(
         "CLAUDE_CODE_TMPDIR": str(tmpdir),
         "TXEVAL_RECORDS": str(records),
         "DISABLE_AUTOUPDATER": "1",
+        # run folders sit inside the checkout; no CLAUDE.md may reach a run
+        "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
     }
-    if environ.get("ANTHROPIC_API_KEY"):
-        env["ANTHROPIC_API_KEY"] = environ["ANTHROPIC_API_KEY"]
+    for name in LOGINS:
+        if environ.get(name):
+            env[name] = environ[name]
     env.update(env_secrets)
     return env
 
@@ -399,7 +420,14 @@ def _check_no_url(copy: Path, name: str) -> None:
 
 def _settings(repo: Path, records: Path, tmpdir: Path, port: int) -> Dict[str, Any]:
     guard = shlex.join(
-        [sys.executable, str(GUARD), str(repo), str(records), str(tmpdir)]
+        [
+            sys.executable,
+            str(GUARD),
+            str(repo),
+            str(records),
+            str(tmpdir),
+            str(SANDBOX_TMP),
+        ]
     )
     return {
         "permissions": {"deny": list(DENIED_TOOLS)},

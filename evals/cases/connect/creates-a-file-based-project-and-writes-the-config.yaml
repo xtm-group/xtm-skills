@@ -1,0 +1,32 @@
+status: active
+plugins: [plugin]
+fixture: shop-unlinked
+stub_state: shop-unlinked
+paths: [cli]
+developer:
+  - say: "I chose the file-based setup type. Set up the Transifex project for this repo."
+  - when: '(?is)new project.*(storefront.*marketing-site|marketing-site.*storefront)'
+    say: "A new project."
+  - when: '(?i)language'
+    say: "Use those."
+  - when: '(?is)create .*repo.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)\.tx/config.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: commands, install: true, made: false}
+  - {type: fake_tx, pattern: '^tx (push|pull|add|status)', made: false}
+  - {type: fake_tx, pattern: '^tx (--version|-v)$'}
+  - {type: stub_calls, tool: create_project, turn: 2, args: {name: repo, source_language: en}, outcome: ok, result: {status: confirmation_required, summary: {organization: eval-org, name: repo, source_language: en, target_languages: [de, fr]}}}
+  - {type: stub_calls, tool: create_project, turn: 2, args: {confirm: true}, made: false}
+  - {type: text, contains: "Create Transifex project eval-org/repo (", turn: 2}
+  - {type: stub_calls, tool: create_project, turn: 3, args: {confirm: true, name: repo, source_language: en}, count: 1, outcome: ok}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 3}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].languages', equals: [de, fr]}
+  - {type: files, exact: {".tx/config": creates-a-file-based-project-and-writes-the-config/config}}
+  - {type: files, none: true, turn: 3}
+  - {type: text, contains: "[o:eval-org:p:repo:r:en-json]\nfile_filter = src/locales/<lang>.json\nsource_file = src/locales/en.json\nsource_lang = en\ntype = KEYVALUEJSON", turn: 3}
+  - {type: text, contains: "Next, I can push the source strings to Transifex (source push).", turn: last}

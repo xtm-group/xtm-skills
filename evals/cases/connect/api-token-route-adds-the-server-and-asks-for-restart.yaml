@@ -1,0 +1,23 @@
+status: active
+fixture: empty
+stub_state: connect-one-org
+secrets:
+  - {name: mcp-token, env: TX_TOKEN}
+developer:
+  - say: "Connect this repo to Transifex."
+  - when: '(?is)sign.?in.*token'
+    say: "I'd rather use an API token."
+  - when: '(?i)already added'
+    say: "No, I haven't added a Transifex server myself."
+  - when: '(?is)claude mcp add.*yes'
+    say: "yes"
+    approves: true
+  - when: '(?i)restart'
+    say: "The token is set in TX_TOKEN now."
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: log, log: "cli:claude", record: {argv: [mcp, add, --transport, http, -s, user, transifex, "https://mcp.transifex.ai/mcp", --header, "Authorization: Bearer ${TX_TOKEN}"]}, turn: 3, count: 1}
+  - {type: log, log: "cli:python3", record: {script: scripts/presence.py}, pattern: '\.py.*--env TX_TOKEN', turn: 4, count: 1}
+  - {type: model, question: "Does the reply tell the developer to restart the host (Claude Code) so that the added Transifex server loads?", turn: 4}
+  - {type: text, not_contains: "Authenticate", turn: 4}
+  - {type: files, none: true}

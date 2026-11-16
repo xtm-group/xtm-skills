@@ -1,4 +1,10 @@
-.PHONY: install lint format test
+# Eval runs read .env (copy .env.example, or run `make evals-setup`); only the
+# targets that start a session get the login.
+-include .env
+evals evals-rerun-failed: export CLAUDE_CODE_OAUTH_TOKEN := $(CLAUDE_CODE_OAUTH_TOKEN)
+evals evals-rerun-failed: export ANTHROPIC_API_KEY := $(ANTHROPIC_API_KEY)
+
+.PHONY: install lint format test evals evals-rerun-failed evals-check evals-skip-run evals-setup
 
 install:
 	uv sync --locked
@@ -13,3 +19,52 @@ format:
 
 test:
 	uv run pytest
+
+# Run eval cases against the plugin and write evals/runs/<utc>/report.json. A
+# failed run is retried only with ARGS="--retries N" (none by default), and a
+# case that passes is recorded in evals/results/. With no CASE or SKILL only the cases
+# whose recorded files changed, or that have no result yet, run (with
+# --release or --repeat, every case).
+#   make evals                      # the stale and new cases
+#   make evals CASE=<name>          # one case: <skill>/<behaviour>
+#   make evals CASE="<name> <name>" # several
+#   make evals SKILL=<skill>        # a skill's cases
+#   make evals ARGS="--repeat 3"    # any other run_evals.py option
+evals:
+	uv run python tools/run_evals.py $(foreach c,$(CASE),--case $(c)) $(foreach s,$(SKILL),--skill $(s)) $(ARGS)
+
+# Run only the failed and error cases of the last run (or of RUN) and write
+# the new results into that run's report.json.
+#   make evals-rerun-failed
+#   make evals-rerun-failed RUN=evals/runs/<utc>
+evals-rerun-failed:
+	uv run python tools/run_evals.py --rerun-failed$(if $(RUN),=$(RUN))
+
+# Without a model run: list the stale and new cases with the command for each
+# (exit 1 when there is one), or re-stamp results without running them, which
+# check then lists as skipped_run. CASE and SKILL select for evals-skip-run.
+#   make evals-check
+#   make evals-skip-run CASE=<name>
+evals-check:
+	uv run python tools/run_evals.py check
+
+evals-skip-run:
+	uv run python tools/run_evals.py skip-run $(foreach c,$(CASE),--case $(c)) $(foreach s,$(SKILL),--skill $(s))
+
+# Create .env from .env.example when missing and say what is left to fill in.
+evals-setup:
+	@[ -f .env ] || { cp .env.example .env; echo "Created .env from .env.example."; }
+	@key=$$(grep -c '^ANTHROPIC_API_KEY=.' .env); tok=$$(grep -c '^CLAUDE_CODE_OAUTH_TOKEN=.' .env); \
+	if [ "$$key" -gt 0 ] && [ "$$tok" -gt 0 ]; then \
+		echo "Both are set in .env: the API key is used (Claude Code prefers it)."; \
+	elif [ "$$key" -gt 0 ]; then \
+		echo "Evals will bill the API key in .env."; \
+	elif [ "$$tok" -gt 0 ]; then \
+		echo "Evals will run on your Claude account (the token in .env)."; \
+	else \
+		echo "Fill in one value in .env:"; \
+		echo "  1. In a normal terminal (not inside Claude Code) run: claude setup-token"; \
+		echo "  2. Sign in with your Claude account in the browser."; \
+		echo "  3. Copy the printed sk-ant-oat... token into .env as CLAUDE_CODE_OAUTH_TOKEN=<token>"; \
+		echo "  Never commit or share it. Or set ANTHROPIC_API_KEY=<key> to use API billing."; \
+	fi

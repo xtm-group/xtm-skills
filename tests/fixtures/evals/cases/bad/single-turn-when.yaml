@@ -1,7 +1,3 @@
-id: EV-001-39
-spec: '001'
-frs: [FR-1]
-user_story: US-1
 status: active
 fixture: empty
 stub_state: empty

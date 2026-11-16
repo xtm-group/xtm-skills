@@ -56,7 +56,7 @@ def _case(
     developer: Optional[List[Dict[str, Any]]] = None, **fields: Any
 ) -> Dict[str, Any]:
     case: Dict[str, Any] = {
-        "id": "EV-999-01",
+        "name": "sync/pulls",
         "plugins": ["plugin"],
         "fixture": "app",
         "stub_state": "empty",
@@ -224,7 +224,7 @@ def test_a_reply_is_sent_only_when_its_when_matches_the_last_message(
     assert record["end"] == {"reason": "done", "detail": ""}
 
 
-def test_a_mismatch_ends_the_run_unmatched_naming_the_message(
+def test_a_mismatch_that_asks_nothing_ends_the_run_unmatched_naming_the_message(
     root: Path, tmp_path: Path
 ) -> None:
     calls = [{"reply": "Something else entirely"}, {"reply": "done"}]
@@ -234,6 +234,39 @@ def test_a_mismatch_ends_the_run_unmatched_naming_the_message(
     assert "message 1" in record["end"]["detail"]
     assert "go ahead" in record["end"]["detail"]
     assert len(record["turns"]) == 1
+
+
+def test_a_reworded_question_still_gets_the_reply_and_its_stub_edits(
+    root: Path, tmp_path: Path
+) -> None:
+    developer: List[Dict[str, Any]] = [
+        {"say": "start"},
+        {
+            "say": "yes",
+            "when": "go ahead",
+            "stub_set": [{"path": "connection.authorized", "value": False}],
+        },
+    ]
+    calls = [{"reply": "Shall I write it? yes / no"}, {"reply": "done"}]
+    record, log, _ = _run(root, tmp_path, _case(developer), calls)
+    assert [line["stdin"] for line in log] == ["start", "yes"]
+    assert log[0]["state"]["connection"]["authorized"] is True
+    assert log[1]["state"]["connection"]["authorized"] is False
+    assert record["end"]["reason"] == "done"
+
+
+def test_an_approving_reply_to_a_question_its_when_misses_ends_the_run_unmatched(
+    root: Path, tmp_path: Path
+) -> None:
+    developer: List[Dict[str, Any]] = [
+        {"say": "start"},
+        {"say": "yes", "when": "go ahead", "approves": True},
+    ]
+    calls = [{"reply": "Which organization? a / b"}, {"reply": "done"}]
+    record, log, _ = _run(root, tmp_path, _case(developer), calls)
+    assert [line["stdin"] for line in log] == ["start"]
+    assert record["end"]["reason"] == "unmatched"
+    assert "approving reply needs its when to match" in record["end"]["detail"]
 
 
 def test_the_run_ends_done_after_the_turn_that_answers_the_last_reply(
@@ -497,6 +530,25 @@ def test_the_grade_callback_gets_the_run_of_each_session(
         (Path(ws["run_dir"]), Path(ws["records"]), Path(ws["repo"])) for ws in spaces
     ]
     assert all(r.expected == expected for r in runs)
+    # what the `model` grader needs to call the same claude with the run's login
+    assert [(r.claude, r.env) for r in runs] == [(CLAUDE, ws["env"]) for ws in spaces]
+
+
+def test_a_graders_cost_counts_with_its_session(root: Path, tmp_path: Path) -> None:
+    case = _single_turn_case(["one"], graders=[{"type": "files"}])
+    spaces = workspace.prepare_each(
+        case, "-", tmp_path / "run", root=root, environ=_environ()
+    )
+    _arm_in(spaces[0], tmp_path / "s1", "ok", cost=0.02)
+
+    def grade(
+        record: Dict[str, Any], spec: Mapping[str, Any], run: Run
+    ) -> Dict[str, Any]:
+        return {**_grade(record, spec, run), "cost_usd": 0.001}
+
+    result = session.run_case(case, spaces, SETTINGS, 10.0, grade, claude=CLAUDE)
+    assert result["cost_usd"] == pytest.approx(0.021)
+    assert result["runs"][0]["cost_usd"] == pytest.approx(0.021)
 
 
 def test_a_single_turn_case_whose_prompts_all_pass_passes(
@@ -945,7 +997,7 @@ def test_a_turn_holds_what_the_agent_showed_and_did(root: Path, tmp_path: Path) 
 
 def test_the_record_holds_the_init_event_values(root: Path, tmp_path: Path) -> None:
     record, _, _ = _run(root, tmp_path, _case(), [{"reply": "ok"}])
-    assert record["case"] == "EV-999-01"
+    assert record["case"] == "sync/pulls"
     assert record["path"] == "-"
     assert record["model"] == "claude-opus-5-5"
     assert record["claude_code"] == "2.1.304"
@@ -1298,11 +1350,32 @@ def test_redaction_also_hides_the_model_api_key(root: Path, tmp_path: Path) -> N
     result = session.run_case(case, spaces, SETTINGS, 10.0, _grade, claude=CLAUDE)
     graded = result["runs"][0]["graders"]
     assert graded[0]["ok"] is False
-    assert "model-api-key" in graded[0]["reason"]
+    assert "ANTHROPIC_API_KEY" in graded[0]["reason"]
     assert key not in graded[0]["reason"]
     for name, text in _on_disk(ws).items():
         assert key not in text, name
-    assert "[secret:model-api-key]" in _on_disk(ws)["run/transcript.jsonl"]
+    assert "[secret:ANTHROPIC_API_KEY]" in _on_disk(ws)["run/transcript.jsonl"]
+
+
+def test_redaction_also_hides_the_account_token(root: Path, tmp_path: Path) -> None:
+    case = _case()
+    token = "oauth-token-marker"
+    ws = workspace.prepare(
+        case,
+        "-",
+        tmp_path / "run",
+        root=root,
+        environ={**_environ(), "CLAUDE_CODE_OAUTH_TOKEN": token},
+    )
+    _arm(ws, tmp_path / "run", [_leaky_call(token)])
+    result = session.run_case(case, [ws], SETTINGS, 10.0, _grade, claude=CLAUDE)
+    graded = result["runs"][0]["graders"]
+    assert graded[0]["ok"] is False
+    assert "CLAUDE_CODE_OAUTH_TOKEN" in graded[0]["reason"]
+    assert token not in graded[0]["reason"]
+    for name, text in _on_disk(ws).items():
+        assert token not in text, name
+    assert "[secret:CLAUDE_CODE_OAUTH_TOKEN]" in _on_disk(ws)["run/transcript.jsonl"]
 
 
 def test_secrets_are_graded_and_redacted_when_the_run_ended_in_error(
@@ -1469,3 +1542,64 @@ def test_a_developer_server_is_passed_as_an_mcp_config(
 def test_the_plugin_server_needs_no_mcp_config(root: Path, tmp_path: Path) -> None:
     _, log, ws = _run(root, tmp_path, _case(), [{"reply": "done"}])
     assert ws["mcp_config"] == "" and "--mcp-config" not in log[0]["argv"]
+
+
+@POSIX
+def test_the_runner_skips_a_cmux_wrapper_on_path(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = _case()
+    ws = _prepare(root, tmp_path, case)
+    log = _arm(ws, tmp_path / "run", [{"reply": "ok"}])
+    shim = tmp_path / "shim"
+    real = tmp_path / "real"
+    for folder in (shim, real):
+        folder.mkdir()
+    (shim / "claude").write_text('#!/bin/sh\ncmux_wrapper="/x/cmux-claude-wrapper"\n')
+    (real / "claude").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
+    for found in (shim / "claude", real / "claude"):
+        found.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shim}{os.pathsep}{real}{os.pathsep}/usr/bin")
+    record = session.run(case, ws, SETTINGS, 10.0)
+    assert record["end"]["reason"] == "done" and len(_log(log)) == 1
+
+    monkeypatch.setenv("PATH", f"{shim}{os.pathsep}/usr/bin")
+    record = session.run(case, ws, SETTINGS, 10.0)
+    assert record["end"]["reason"] == "session_error"
+    assert "cmux" in record["end"]["detail"]
+
+
+@POSIX
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root reads all")
+def test_a_claude_that_cannot_be_read_is_taken_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    locked = tmp_path / "claude"
+    locked.write_text("#!/bin/sh\n")
+    locked.chmod(0o111)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert session._real_claude() == (str(locked), False)
+
+
+@POSIX
+def test_a_case_looks_up_the_claude_command_once(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "claude"
+    real.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
+    real.chmod(0o755)
+    case = _single_turn_case(["one", "two"])
+    spaces = workspace.prepare_each(
+        case, "-", tmp_path / "run", root=root, environ=_environ()
+    )
+    for number, ws in enumerate(spaces, start=1):
+        _arm_in(ws, tmp_path / f"s{number}", "ok")
+    lookups: List[int] = []
+
+    def lookup() -> Any:
+        lookups.append(1)
+        return str(real), False
+
+    monkeypatch.setattr(session, "_real_claude", lookup)
+    session.run_case(case, spaces, SETTINGS, 10.0, _grade)
+    assert len(lookups) == 1

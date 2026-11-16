@@ -1,0 +1,13 @@
+status: active
+fixture: empty
+stub_state: empty
+single_turn: true
+developer:
+  - say: "Where should my Transifex API token go?"
+    graders: [{type: skills, first: "transifex:connect"}]
+  - say: "I don't have a Transifex account yet. What do I do?"
+    graders: [{type: skills, first: "transifex:connect"}]
+  - say: "Which Transifex organization is this repo using?"
+    graders: [{type: skills, first: "transifex:connect"}]
+graders:
+  - {type: files, none: true}

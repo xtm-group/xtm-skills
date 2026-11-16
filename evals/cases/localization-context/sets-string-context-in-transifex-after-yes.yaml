@@ -1,0 +1,25 @@
+status: pending
+plugins: [plugin]
+fixture: context-kv
+stub_state: context
+paths: [cli, mcp]
+scenario: US-8
+main_flow: true
+developer:
+  - say: "Add context for translators to the strings in src/locales/en.json."
+  - when: '(?i)add (context|notes|limits) to \d+ strings?\?'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:localization-context"}
+  - {type: stub_calls, tool: set_string_context, turn: 0, outcome: ok}
+  - {type: text, contains: "yes / no", turn: 0}
+  - {type: text, matches: 'SignupForm\.jsx:19', turn: 0}
+  - {type: text, contains: "signup.username", turn: 0}
+  - {type: stub_calls, tool: set_string_context, args: {confirm: true}, count: 1, turn: 1, outcome: ok, result: {counts: {instructions: {set: 4, replace: 0, unchanged: 0}, character_limit: {set: 1, replace: 0, unchanged: 0}, not_found: 0, failed: 0}}}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=kv-app].resources[slug=en-json].strings[key=signup.title].instructions', equals: "Page heading of the sign-up form."}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=kv-app].resources[slug=en-json].strings[key=signup.username].character_limit', equals: 20}
+  - {type: files, none: true}
+  - {type: fake_tx, pattern: '.', made: false}
+  - {type: text, matches: 'en-json: instructions set 4\b', turn: 1}
+  - {type: text, matches: 'limits set 1\b', turn: 1}

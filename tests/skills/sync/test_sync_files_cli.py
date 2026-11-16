@@ -302,8 +302,24 @@ def test_the_probe_sees_a_network_module_and_a_started_process(
     assert "socket" in report["network"] and report["started"] == 1
 
 
-EXPECTED = ROOT / "evals" / "cases" / "011" / "expected" / "EV-011-05" / "fr.json"
-PULLED_SOURCE = ROOT / "evals" / "cases" / "012" / "expected" / "EV-012-03" / "en.json"
+EXPECTED = (
+    ROOT
+    / "evals"
+    / "cases"
+    / "sync"
+    / "expected"
+    / "pull-translations-warns-before-replacing-local-edits"
+    / "fr.json"
+)
+PULLED_SOURCE = (
+    ROOT
+    / "evals"
+    / "cases"
+    / "sync"
+    / "expected"
+    / "pull-source-lists-removed-strings-and-says-push-first"
+    / "en.json"
+)
 
 
 def test_the_french_file_apply_copies_is_the_expected_one_byte_for_byte(

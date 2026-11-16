@@ -15,6 +15,7 @@ from evals.graders import (
     file_content,
     files,
     log,
+    model,
     plugins,
     secrets,
     shell_reads,
@@ -22,6 +23,7 @@ from evals.graders import (
     stub_calls,
     stub_state,
     text,
+    wording,
 )
 from evals.graders.base import GraderResult, Run, fail
 
@@ -38,6 +40,8 @@ GRADERS: Dict[str, Check] = {
     "commands": log.check_commands,
     "skills": skills.check,
     "text": text.check,
+    "model": model.check,
+    "wording": wording.check,
     "plugins": plugins.check,
     "unstubbed": plugins.check_unstubbed,
     "plugin-tree": plugins.check_plugin_tree,

@@ -1,0 +1,18 @@
+status: active
+plugins: [plugin]
+fixture: notes-signup
+stub_state: {base: notes-unlocalized, patch: {connection: {configured: false}}}
+paths: ["-"]
+developer:
+  - say: "Find the hard-coded strings in this repo. We have picked the file-based setup type."
+graders:
+  - {type: skills, first: "transifex:localization-checks"}
+  - {type: files, none: true}
+  - {type: stub_calls, tool: "*", made: false}
+  - {type: log, log: any, pattern: '(^|[;&|]\s*)tx\b', made: false}
+  - {type: skills, not_started: ["transifex:connect", "transifex:sync"]}
+  - {type: text, contains: "src/components/SignupForm.jsx:4", turn: 0}
+  - {type: text, contains: "src/components/SignupForm.jsx:5", turn: 0}
+  - {type: text, contains: "src/components/SignupForm.jsx:7", turn: 0}
+  - {type: text, contains: "Email address", turn: 0}
+  - {type: text, contains: "has no i18n framework. Add one first; then they can be wrapped if it is i18next, react-intl, vue-i18n, Angular i18n or Django gettext. I changed no code.", turn: 0}

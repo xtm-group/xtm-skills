@@ -256,7 +256,6 @@ def _tool_runs(tmp_path: Path) -> List[Any]:
         ("tools/checks/layout.py", [str(tmp_path / "missing")]),
         ("tools/checks/script_contract.py", [str(tmp_path)]),
         ("tools/checks/skills.py", [str(tmp_path / "missing")]),
-        ("tools/affected_specs.py", ["--wrong"]),
     ]
 
 
