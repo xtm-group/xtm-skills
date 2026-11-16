@@ -95,6 +95,7 @@ make evals ARGS=--list                        # what would run, and check the ca
 make evals ARGS="--release"                   # every case; a pending case counts as failing
 make evals ARGS="--repeat 3"                  # every case three times, to find flaky ones (CASE or SKILL narrow it)
 make evals ARGS="--retries 2"                 # retry a failed run up to 2 times (the default is none)
+make evals ARGS="--jobs 8"                    # run 8 cases at once (the default is 4)
 make evals-rerun-failed                       # the failed and error rows of the last run
 make evals-rerun-failed RUN=evals/runs/<utc>  # of another run
 make evals-skip-run CASE=<skill>/<behaviour>  # re-stamp a result without a run (see below)
@@ -295,18 +296,19 @@ is listed, never run, and never blocks.
 
 ## Time and cost
 
-The cases run one after another. On 16 Nov 2026, with `claude-opus-5-5`:
+Cases run 4 at a time (`ARGS="--jobs N"`); a case's paths run one after the other, because they share its result file. One session took, on 16 Nov 2026 with `claude-opus-5-5`:
 
 | Run | Time | Cost |
 |---|---|---|
 | One case | about 50 s median, up to about 4 min for a multi-turn `localize` case | about 0.12 USD for one turn, about 0.5 USD typically, up to about 2.5 USD |
 | `make evals` after a skill change | a few minutes | a few USD |
-| Every case (`--release`, or after a harness change) | about an hour | about 35 USD |
+| Every case (`--release`, or after a harness change) | about 22 minutes for 58 runs, 4 at a time (about an hour one at a time) | about 38 USD |
 
 With a token, the runs use your account's allowance, and `cost_usd` is what
 the API would have charged. `max_cost_usd` in `evals/harness.json` caps one run
 and `session_budget_usd` caps one session. Once the cap is spent, the cases not
-started are errors. Their results are not touched, so `make evals` later runs
+started are errors; the cases already running may take it over by up to one
+session budget each. Their results are not touched, so `make evals` later runs
 only what is left. A `--repeat` or `--retries` multiplies the cost of what it
 reruns.
 
