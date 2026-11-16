@@ -59,7 +59,7 @@ def _only(findings: List[Finding], rule: str) -> Finding:
 def test_real_plugin_is_clean() -> None:
     result = check_skills(PLUGIN)
     assert result["findings"] == []
-    assert result["skills"] == 5
+    assert result["skills"] == 6
 
 
 def test_clean_tree(tmp_path: Path) -> None:
@@ -247,7 +247,7 @@ def test_cli_prints_compact_json_and_exit_code(tmp_path: Path) -> None:
         cwd=REPO,
     )
     assert ok.returncode == 0
-    assert json.loads(ok.stdout) == {"skills": 5, "findings": []}
+    assert json.loads(ok.stdout) == {"skills": 6, "findings": []}
     assert ok.stdout.count("\n") == 1 and ": " not in ok.stdout
 
     root = _plugin(tmp_path, _skill_text(name="other"))

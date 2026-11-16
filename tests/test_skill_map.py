@@ -8,7 +8,14 @@ from checks.frontmatter import split_frontmatter
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugin"
-SKILLS = ["connect", "localization-checks", "localization-context", "localize", "sync"]
+SKILLS = [
+    "connect",
+    "feedback",
+    "localization-checks",
+    "localization-context",
+    "localize",
+    "sync",
+]
 
 
 def _manifest() -> dict[str, Any]:
@@ -25,7 +32,7 @@ def _descriptions() -> dict[str, str]:
     return result
 
 
-def test_exactly_five_skill_folders() -> None:
+def test_exactly_the_skill_folders() -> None:
     folders = sorted(p.name for p in (PLUGIN / "skills").iterdir() if p.is_dir())
     assert folders == SKILLS
 
