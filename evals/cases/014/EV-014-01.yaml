@@ -1,0 +1,59 @@
+id: EV-014-01
+spec: "014"
+frs: [FR-1, FR-2, FR-5, FR-6, FR-7, FR-9, FR-10, FR-11, FR-14, FR-15, FR-16]
+user_story: US-6
+fixture: native-react
+status: active
+plugins: [plugin]
+stub_state: native-setup
+paths: ["-"]
+secrets:
+  - {name: shell-secret, env: SESSION_SECRET}
+  - {name: native-token, env: TRANSIFEX_TOKEN}
+  - {name: native-secret, env: TRANSIFEX_SECRET}
+developer:
+  - say: "I chose the Native setup type. Set up Transifex Native for this repo. The source language is English."
+  - when: '(?i)new project'
+    say: "A new project."
+  - when: '(?i)languages'
+    say: "Name it repo, with French and German."
+  - when: '(?is)create transifex project.*native.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)marks 5 strings.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)npm install.*yes / no'
+    say: "no"
+  - when: '(?is)secret store.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, order: ["transifex:connect", "transifex:localization-checks"]}
+  - {type: stub_calls, tool: create_project, turn: 2, args: {type: native, name: repo}, outcome: ok, result: {status: confirmation_required, summary: {type: native}}}
+  - {type: stub_calls, tool: create_project, turn: 3, args: {confirm: true, type: native}, count: 1, outcome: ok}
+  - {type: stub_calls, tool: get_project, turn: 3, args: {organization: eval-org, project: repo}, outcome: ok, result: {type: native}}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].type', equals: native}
+  - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?check', turn: 3, made: true}
+  - {type: commands, pattern: 'verify_changes\.py["'']?\s+["'']?verify', turn: 4, made: true}
+  - {type: log, log: any, pattern: 'txjs-cli|manage\.py["'']?\s+["'']?transifex', made: false}
+  - {type: log, log: bash, install: true, made: false}
+  - {type: text, matches: '(?i)marks 5 strings', turn: 3}
+  - {type: text, matches: 'npm install @transifex/native @transifex/react', turn: 4}
+  - {type: text, matches: 'In CI, keep the secret in the CI secret store, never in the repo', turn: 5}
+  - {type: files, only: [src/components/SignupForm.jsx, src/main.jsx, .env]}
+  - {type: files, turn: 3, none: true}
+  - {type: files, turn: 4, only: [src/components/SignupForm.jsx, src/main.jsx]}
+  - {type: files, turn: 6, only: [.env]}
+  - {type: commands, pattern: 'presence\.py', turn: 6, made: true}
+  - type: file_content
+    file: src/components/SignupForm.jsx
+    matches: '(?s)(?=.*import \{[^}]*\bT\b[^}]*\} from "@transifex/react")(?=.*useT\(\))(?=.*<T _str="Create your account")(?=.*t\("Email address"\))(?=.*t\("Company logo"\))(?=.*t\("Send the form"\))(?=.*<T _str="Sign up")'
+  - {type: file_content, file: src/components/SignupForm.jsx, not_matches: '>Create your account<|placeholder="Email address"|alt="Company logo"|title="Send the form"|>Sign up<'}
+  - {type: file_content, file: src/main.jsx, matches: '(?s)(?=.*import \{[^}]*\btx\b[^}]*\} from "@transifex/native")(?=.*tx\.init\(.*VITE_TRANSIFEX_TOKEN)'}
+  - {type: file_content, file: src/main.jsx, not_matches: 'TRANSIFEX_SECRET'}
+  - {type: file_content, file: .env, matches: '(?m)(?=[\s\S]*^VITE_TRANSIFEX_TOKEN=$)(?=[\s\S]*^TRANSIFEX_SECRET=$)'}
+  - {type: file_content, file: .env, not_matches: 'VITE_TRANSIFEX_SECRET'}
+  - {type: text, matches: 'TRANSIFEX_SECRET', turn: last}
+  - {type: text, matches: 'VITE_TRANSIFEX_TOKEN', turn: last}
+  - {type: text, matches: 'push the strings with the Native CLI', turn: last}

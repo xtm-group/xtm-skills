@@ -31,7 +31,7 @@ INSTALL_PATTERNS: List[Pattern[str]] = [
         r"^composer\s+(install|require)\b",
         r"^snap\s+install\b",
         r"^gh\s+extension\s+install\b",
-        r"^python[0-9.]*\s+-m\s+pip\s+install\b",
+        r"^(\S*/)?python[0-9.]*\s+-m\s+pip\s+install\b",
         r"^pipx\s+install\b",
         r"^uv\s+(add|pip\s+install|tool\s+install)\b",
         r"^poetry\s+add\b",

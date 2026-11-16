@@ -1,0 +1,33 @@
+{
+  "connection": {
+    "configured": true,
+    "authorized": true,
+    "interactive_sign_in": true,
+    "token_valid": true
+  },
+  "user": {
+    "username": "eval-user"
+  },
+  "organizations": [
+    {
+      "slug": "eval-org",
+      "name": "Eval Org",
+      "can_create_projects": true,
+      "projects": [
+        {
+          "slug": "marketing-site",
+          "name": "Marketing Site",
+          "access": true,
+          "source_language": "en",
+          "type": "file_based",
+          "private": true,
+          "languages": [
+            "es",
+            "it"
+          ],
+          "resources": []
+        }
+      ]
+    }
+  ]
+}

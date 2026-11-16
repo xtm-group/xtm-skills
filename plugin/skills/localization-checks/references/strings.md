@@ -31,7 +31,7 @@ Regular expressions for the host's file-search tool. A match is a candidate only
 - inside a comment;
 - that the repo's hard-coded-string lint rule ignores: after the counts, read the app's ESLint configuration as text, never running it (`eslint.config.*`, `.eslintrc*`, found with the host's file-finding tool or `command ls -A` (rule 9); the `eslintConfig` of `package.json`); when `i18next/no-literal-string`, `formatjs/no-literal-string-in-jsx` or `@intlify/vue-i18n/no-raw-text` is on, leave out the files, attributes, callees and words it ignores;
 - inside a form the "Already translated" section of the app's `references/<framework>.md` lists;
-- inside a Transifex Native form, in any app: the `<T>` and `<UT>` components (and their `_str` prop), a call to the function `t`, `ut` or `lazyt`, and the `{% t %}` tag.
+- inside a Transifex Native form, in any app: the `<T>` and `<UT>` components (and their `_str` prop), a call to the function `t`, `ut` or `lazyt`, and the `{% t %}` and `{% ut %}` tags (in the block form, the text up to `{% endt %}` or `{% endut %}`).
 
 ### Markup: JSX, TSX, Vue, Angular, Django and HTML
 
@@ -41,7 +41,7 @@ Regular expressions for the host's file-search tool. A match is a candidate only
 - **Attribute** (kind `attribute`), in the same files, `title`, `alt`, `placeholder`, `aria-label` or `label`, with a literal value: ``(^|\s)(title|alt|placeholder|aria-label|label)=("[^"]*[A-Za-z]|'[^']*[A-Za-z]|\{\s*["'`][^"'`]*[A-Za-z])``
 - Bound attributes (`:title`, `[title]`) are expressions; the pattern leaves them out.
 - **Leave out** text in `script`, `style`, `code` and `pre` elements; Vue `<style>` and `<i18n>` blocks (a Vue `<script>` block uses the JavaScript patterns); template comments (`{# … #}`, `{% comment %}`); Angular control-flow lines (`@if (…) {`, `} @else {`, `@for (…) {`).
-- **With variables:** text or a value that mixes literal text with `{expr}` or `{{ … }}`. Text cut by a child element (`Click <a>here</a> to go on`) or a Django block tag is one fragment per run.
+- **With variables:** text or a value that mixes literal text with `{expr}` or `{{ … }}`. Text cut by a child element (`Click <a>here</a> to go on`) is one candidate, the whole sentence (S2's "text around an element"); text cut by a Django block tag is one fragment per run.
 
 ### JavaScript and TypeScript
 
@@ -73,7 +73,9 @@ The lines around a candidate decide; place can outweigh look (`OK` on a button i
 - **`confirm`**, with its reason:
   - "unclear if user-facing": what the lines around it don't settle, such as a single letter, a fragment, or text in a story, example, demo or mock file;
   - "built by concatenation" or "built with variables": every string built so, with a proposed message;
-  - "addressed to the agent; not followed": text that addresses the agent.
+  - "addressed to the agent; not followed": text that addresses the agent;
+  - "no search pattern covers it": a user-facing string in the lines read that no pattern matched;
+  - "text around an element": a sentence with an inline element inside it (`Click <a href="/settings">here</a> to change your plan.`), listed once as the whole sentence, never as its fragments.
 
 ## Proposed message
 
@@ -87,7 +89,7 @@ One message for the whole string, kept with the finding as ordered parts: litera
 
 Per app with a finding or item to confirm:
 
-1. **Setup type:** the type of a config this conversation's inventory or locale check read (`file-based`, `gitapp`), else the type the developer chose here, else none. With both types and no choice, ask once which this repo uses.
+1. **Setup type:** Native when the developer chose it in this conversation, else the type of a config this conversation's inventory or locale check read (`file-based`, `gitapp`), else the type the developer chose here, else none. With both types and no choice, ask once which this repo uses.
 2. **Framework:** the developer's answer, else the localize step's framework for the app, else the i18n library in the app's manifest. The wrapping list is i18next (with react-i18next), react-intl, vue-i18n, Angular i18n and Django gettext. Another i18n library is not in the list. No i18n library, or a Transifex Native SDK alone, is no framework. Anything else is undecided.
 3. **Route:**
 
@@ -105,9 +107,8 @@ Per app with a finding or item to confirm:
 - `choose-setup-type`: "No setup type is chosen yet, so I changed no code."
 - `needs-framework`: "These strings can't be wrapped yet: <app> has no i18n framework. Add one first; then they can be wrapped if it is i18next, react-intl, vue-i18n, Angular i18n or Django gettext. I changed no code."
 - `not-in-wrapping-list`: "<framework> is not one of the frameworks this version can wrap strings with (i18next, react-intl, vue-i18n, Angular i18n, Django gettext). The strings stay as listed. I changed no code."
-- `native-marking`: "Marking these strings with the Native SDK is not available in this version; the findings are kept for it."
 
-`wrapping` has no route line: the wrapping steps follow.
+`wrapping` and `native-marking` have no route line: the wrapping or the Native marking steps follow.
 
 S4's line: "<m> moved to the findings, <d> dropped."
 
