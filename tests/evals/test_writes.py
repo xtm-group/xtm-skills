@@ -24,6 +24,7 @@ SAMPLES = [
     "pip install requests",
     "pip3 install requests",
     "python3 -m pip install requests",
+    '.venv/bin/python -m pip install "transifex-python>=3,<4"',
     "pipx install black",
     "uv add requests",
     "uv pip install requests",

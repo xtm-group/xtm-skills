@@ -1,0 +1,7 @@
+<h1>Checkout</h1>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <input name="card" placeholder="Card number">
+  <button type="submit">Pay now</button>
+</form>
