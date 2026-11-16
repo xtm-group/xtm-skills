@@ -30,7 +30,7 @@ def run(
 ) -> Dict[str, Any]:
     """A report row of a case on a path, joined with the case's `measures`."""
     return {
-        "id": "EV-1",
+        "name": "sync/pulls",
         "path": path,
         "status": status,
         "measures": measures,
@@ -54,7 +54,7 @@ def test_the_range_sums_input_as_uncached_plus_cache_writes_plus_cache_reads() -
     assert rows["cli"] == {
         "operation": "pull_translations",
         "path": "cli",
-        "case": "EV-1",
+        "case": "sync/pulls",
         "input_tokens": 100 + 20 + 3 + 40 + 5 + 600,
         "output_tokens": 15,
     }
@@ -77,7 +77,7 @@ def test_a_path_that_gave_no_numbers_says_why() -> None:
     assert rows["mcp"] == {
         "operation": "pull_translations",
         "path": "mcp",
-        "case": "EV-1",
+        "case": "sync/pulls",
         "missing": "status fail",
     }
     assert _rows(tokens.build([run("cli", reached)]))["mcp"]["missing"] == "not run"

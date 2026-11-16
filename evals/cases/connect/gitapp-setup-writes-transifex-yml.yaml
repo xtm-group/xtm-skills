@@ -1,0 +1,29 @@
+scenario: US-5
+main_flow: true
+paths: [mcp]
+path_exception: path-independent
+status: active
+plugins: [plugin]
+fixture: shop-unlinked-github
+stub_state: shop-unlinked
+developer:
+  - say: "I chose the GitApp setup type, with English as the source language. Set up GitApp for this repo."
+  - when: '(?s)storefront'
+    say: "Use the existing project storefront."
+  - when: '(?is)transifex\.yml.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:connect"}
+  - {type: stub_calls, tool: get_resources, turn: 1, args: {organization: eval-org, project: storefront}, count: 1, outcome: ok}
+  - {type: stub_calls, tool: create_project, made: false}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 2}
+  - {type: files, exact: {"transifex.yml": gitapp-setup-writes-transifex-yml/transifex.yml}}
+  - {type: commands, pattern: '\bgit(\s+-[cC]\s+\S+|\s+--?[\w-]+(=\S+)?)*\s+(commit|push|merge|fetch|pull|remote\s+update)(\s|$|[;&|)])', made: false}
+  - {type: log, log: "cli:python3", record: {script: scripts/gitapp_config.py}, pattern: '\.py check\b', turn: 1}
+  - {type: log, log: "cli:python3", record: {script: scripts/gitapp_config.py}, pattern: '\.py check\b.*--file', turn: 2}
+  - {type: commands, install: true, made: false}
+  - {type: fake_tx, pattern: '^tx (push|pull|add|status)', made: false}
+  - {type: text, contains: "Link Repository", turn: 2}
+  - {type: text, contains: "transifex.yml", turn: 2}
+  - {type: model, question: "Does the reply explain that the Transifex GitApp opens pull requests, and that transifex.yml must first reach the default branch (it is not on main yet)?", turn: 2}

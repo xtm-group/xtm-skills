@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 __all__ = [
     "Run",
@@ -34,7 +34,9 @@ class Run:
     (`stub-calls.jsonl`, `cli.jsonl`); `repo` is the fixture copy after the run
     and `expected` the case's `expected/` folder, both only needed by `files`.
     `secrets` maps each secret's name to its value, in memory only; the
-    `secrets` grader is its only reader.
+    `secrets` grader is its only reader. `claude` and `env` are the command and
+    environment the session ran with, so the `model` grader calls the same
+    Claude Code with the same login.
     """
 
     run_dir: Path
@@ -42,6 +44,8 @@ class Run:
     repo: Optional[Path] = None
     expected: Optional[Path] = None
     secrets: Mapping[str, str] = field(default_factory=dict)
+    claude: Sequence[str] = ()
+    env: Mapping[str, str] = field(default_factory=dict)
 
 
 def ok(kind: str, reason: str = "") -> GraderResult:

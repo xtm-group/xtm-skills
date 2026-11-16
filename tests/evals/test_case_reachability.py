@@ -15,7 +15,11 @@ import yaml
 from evals import stubstate
 
 ROOT = Path(__file__).resolve().parents[2]
-CASES = sorted((ROOT / "evals" / "cases" / "016").glob("*.yaml"))
+CASES = sorted(
+    path
+    for path in (ROOT / "evals" / "cases" / "localization-context").glob("*.yaml")
+    if not path.stem.startswith("screenshots-")
+)
 KINDS = {"developer_comment": "need_note", "instructions": "need_note"}
 STRING = re.compile(r"strings\[key=([^\]]+)\]\.(instructions|character_limit)")
 

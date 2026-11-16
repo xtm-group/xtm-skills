@@ -1,13 +1,13 @@
 """Eval case schema, loading, validation and selection.
 
 Dev tooling; never shipped. `load(selection)` reads the case files under
-`evals/cases/<spec>/`, validates every selected case before anything runs, and
+`evals/cases/<skill>/<behaviour>.yaml`, validates every selected case before anything runs, and
 returns `{"cases": [...], "problems": [...], "warnings": [...]}`. A problem is
-`{"file": "evals/cases/001/x.yaml", "field": "developer[1].when", "message": "..."}`.
+`{"file": "evals/cases/sync/x.yaml", "field": "developer[1].when", "message": "..."}`.
 
-Selection keys: `ids`, `specs`, `frs` (`NNN:FR-x`), `stories` (`NNN:US-x`). The
-values of one key are alternatives; different keys all have to match; no key
-selects every case.
+A case is named by its path without `.yaml`: `<skill>/<behaviour>`. Selection
+keys: `cases` (names), `skills` (folders). The values of one key are
+alternatives; both keys have to match; no key selects every case.
 """
 
 from __future__ import annotations
@@ -29,10 +29,6 @@ Problem = Dict[str, str]
 ROOT = Path(__file__).resolve().parents[2]
 
 REQUIRED = (
-    "id",
-    "spec",
-    "frs",
-    "user_story",
     "status",
     "fixture",
     "stub_state",
@@ -76,6 +72,7 @@ GRADER_TYPES = (
     "commands",
     "skills",
     "text",
+    "model",
     "plugins",
     "fake_tx",
     "fake_native",
@@ -108,6 +105,7 @@ GRADER_KEYS: Dict[str, Sequence[str]] = {
     ),
     "skills": ("first", "order", "not_started", "turn"),
     "text": ("turn", "contains", "not_contains", "matches"),
+    "model": ("turn", "question"),
     "plugins": ("loaded", "only"),
     # the record filters a fake `tx` record holds
     "fake_tx": ("pattern", "turn", "made", "count", "write", "exit"),
@@ -123,7 +121,7 @@ GRADER_KEYS: Dict[str, Sequence[str]] = {
         "credentials",
     ),
 }
-# Graders that decide on the state after the run; `text` only judges the answer.
+# Graders that decide on the state after the run; `text` and `model` only judge the answer.
 STATE_GRADERS = (
     "files",
     "file_content",
@@ -136,10 +134,8 @@ STATE_GRADERS = (
     "fake_native",
 )
 
-ID_RE = re.compile(r"^EV-(\d{3})-(\d{2})$")
-SPEC_RE = re.compile(r"^\d{3}$")
-FR_RE = re.compile(r"^FR-\d+$")
-STORY_RE = re.compile(r"^US-\d+$")
+# One part of a case name: the skill folder or the behaviour.
+NAME_PART_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 # One folder or file name: a version or a browser folder, never a path.
 PLAIN_NAME_RE = re.compile(r"^(?!\.+$)[\w.-]+$")
 
@@ -151,10 +147,9 @@ def _kind(value: Any) -> str:
 class _Checker:
     """Collects the problems of one case file."""
 
-    def __init__(self, root: Path, file: str, spec: str) -> None:
+    def __init__(self, root: Path, file: str) -> None:
         self.root = root
         self.file = file
-        self.spec = spec
         self.problems: List[Problem] = []
 
     def add(self, field: str, message: str) -> None:
@@ -428,6 +423,10 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
         _check_file_content_grader(chk, grader, field)
     elif kind == "stub_calls":
         _check_stub_calls_grader(chk, grader, field)
+    elif kind == "model":
+        question = grader.get("question")
+        if not isinstance(question, str) or not question.strip():
+            chk.add(f"{field}.question", "must be a yes/no question")
     elif kind == "log" and "record" in grader:
         if not isinstance(grader["record"], dict) or not grader["record"]:
             chk.add(f"{field}.record", "must be a map of record field to value")
@@ -499,14 +498,15 @@ def _check_files_grader(chk: _Checker, grader: Dict[str, Any], field: str) -> No
         if not isinstance(value, dict):
             chk.add(f"{field}.exact", "must be a map of path to expected file or null")
             return
-        expected = chk.root / "evals" / "cases" / chk.spec / "expected"
+        folder = Path(chk.file).parent
+        expected = chk.root / folder / "expected"
         for path, source in value.items():
             if source is None:
                 continue
             if not isinstance(source, str) or not (expected / source).is_file():
                 chk.add(
                     f"{field}.exact.{path}",
-                    f"expected file evals/cases/{chk.spec}/expected/{source} does not exist",
+                    f"expected file {folder.as_posix()}/expected/{source} does not exist",
                 )
 
 
@@ -669,8 +669,19 @@ def _check_reply(
         _check_set(chk, message["stub_set"], f"{field}.stub_set")
 
 
-def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Problem]:
-    chk = _Checker(root, file, folder_spec)
+def _name(file: str) -> str:
+    """The case's name: its path under `evals/cases/` without `.yaml`."""
+    return file[len("evals/cases/") : -len(".yaml")]
+
+
+def _check_case(root: Path, file: str, data: Any) -> List[Problem]:
+    chk = _Checker(root, file)
+    parts = _name(file).split("/")
+    if len(parts) != 2 or not all(NAME_PART_RE.match(part) for part in parts):
+        chk.add(
+            "",
+            "the case name must be <skill>/<behaviour>, in lowercase words with dashes",
+        )
     if not isinstance(data, dict):
         chk.add("", "a case file must hold a map")
         return chk.problems
@@ -681,27 +692,6 @@ def _check_case(root: Path, file: str, folder_spec: str, data: Any) -> List[Prob
         if key not in data:
             chk.add(key, "required field is missing")
 
-    case_id = data.get("id")
-    if "id" in data and (not isinstance(case_id, str) or not ID_RE.match(case_id)):
-        chk.add("id", "must look like EV-NNN-nn (three digits, dash, two digits)")
-    spec = data.get("spec")
-    if "spec" in data:
-        if not isinstance(spec, str) or not SPEC_RE.match(spec):
-            chk.add("spec", "must be a quoted three-digit string")
-        elif spec != folder_spec:
-            chk.add("spec", f"{spec} differs from the folder {folder_spec}")
-    frs = data.get("frs")
-    if "frs" in data and (
-        not isinstance(frs, list)
-        or not frs
-        or not all(isinstance(x, str) and FR_RE.match(x) for x in frs)
-    ):
-        chk.add("frs", "must be a non-empty list of FR-n ids")
-    story = data.get("user_story")
-    if "user_story" in data and (
-        not isinstance(story, str) or not STORY_RE.match(story)
-    ):
-        chk.add("user_story", "must look like US-n")
     status = data.get("status")
     if "status" in data and status not in STATUSES:
         chk.add("status", "must be active or pending")
@@ -781,6 +771,7 @@ def _check_no_fake_native(chk: _Checker, data: Dict[str, Any]) -> None:
 
 def _normalize(data: Dict[str, Any], file: str) -> Dict[str, Any]:
     case = dict(data)
+    case["name"] = _name(file)
     case.setdefault("plugins", ["plugin"])
     case.setdefault("paths", matrix.default_paths(case))
     case.setdefault("main_flow", False)
@@ -794,17 +785,13 @@ def _normalize(data: Dict[str, Any], file: str) -> Dict[str, Any]:
     return case
 
 
-def _as_list(value: Any) -> List[Any]:
-    return list(value) if isinstance(value, list) else [value]
-
-
-def _case_files(root: Path, specs: Sequence[str]) -> List[Path]:
+def _case_files(root: Path, skills: Sequence[str]) -> List[Path]:
     base = root / "evals" / "cases"
     if not base.is_dir():
         return []
     folders = sorted(p for p in base.iterdir() if p.is_dir())
-    if specs:
-        folders = [p for p in folders if p.name in specs]
+    if skills:
+        folders = [p for p in folders if p.name in skills]
     files: List[Path] = []
     for folder in folders:
         files.extend(
@@ -816,70 +803,28 @@ def _case_files(root: Path, specs: Sequence[str]) -> List[Path]:
 
 
 def _matches(case: Mapping[str, Any], selection: Mapping[str, Sequence[str]]) -> bool:
-    ids = selection.get("ids") or []
-    if ids and case["id"] not in ids:
+    names = selection.get("cases") or []
+    if names and case["name"] not in names:
         return False
-    specs = selection.get("specs") or []
-    if specs and case["spec"] not in specs:
-        return False
-    frs = selection.get("frs") or []
-    if frs and not any(
-        case["spec"] == s and fr in case["frs"]
-        for s, _, fr in (v.partition(":") for v in frs)
-    ):
-        return False
-    stories = selection.get("stories") or []
-    if stories and not any(
-        case["spec"] == s and case["user_story"] == us
-        for s, _, us in (v.partition(":") for v in stories)
-    ):
-        return False
-    return True
-
-
-def _check_selection(selection: Mapping[str, Sequence[str]]) -> List[Problem]:
-    problems: List[Problem] = []
-    for key, pattern in (("frs", FR_RE), ("stories", STORY_RE)):
-        for value in selection.get(key) or []:
-            spec, _, item = value.partition(":")
-            if not SPEC_RE.match(spec) or not pattern.match(item):
-                shape = "NNN:FR-x" if key == "frs" else "NNN:US-x"
-                problems.append(
-                    {
-                        "file": "",
-                        "field": key,
-                        "message": f"{value!r} must look like {shape}",
-                    }
-                )
-    for value in selection.get("specs") or []:
-        if not SPEC_RE.match(value):
-            problems.append(
-                {
-                    "file": "",
-                    "field": "specs",
-                    "message": f"{value!r} must be a three-digit spec number",
-                }
-            )
-    return problems
+    skills = selection.get("skills") or []
+    return not skills or case["name"].split("/")[0] in skills
 
 
 def load(selection: Mapping[str, Any], root: Optional[Path] = None) -> Dict[str, Any]:
     """Load, validate and select cases.
 
-    Only the case files of the selected specs are read. Every problem found is
+    Only the case files of the selected skills are read. Every problem found is
     returned; `cases` holds the valid selected cases.
     """
     root = root or ROOT
-    problems: List[Problem] = _check_selection(selection)
+    problems: List[Problem] = []
     warnings: List[str] = []
-    specs = list(selection.get("specs") or [])
+    skills = list(selection.get("skills") or [])
 
     parsed: List[Dict[str, Any]] = []
-    seen: Dict[str, str] = {}
     measured: Dict[str, str] = {}
-    for path in _case_files(root, specs):
+    for path in _case_files(root, skills):
         file = path.relative_to(root).as_posix()
-        folder_spec = path.relative_to(root / "evals" / "cases").parts[0]
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
         except (yaml.YAMLError, UnicodeDecodeError) as error:
@@ -887,19 +832,7 @@ def load(selection: Mapping[str, Any], root: Optional[Path] = None) -> Dict[str,
                 {"file": file, "field": "", "message": f"cannot read the file: {error}"}
             )
             continue
-        found = _check_case(root, file, folder_spec, data)
-        case_id = data.get("id") if isinstance(data, dict) else None
-        if isinstance(case_id, str) and ID_RE.match(case_id):
-            if case_id in seen:
-                found.append(
-                    {
-                        "file": file,
-                        "field": "id",
-                        "message": f"{case_id} is already used by {seen[case_id]}",
-                    }
-                )
-            else:
-                seen[case_id] = file
+        found = _check_case(root, file, data)
         measures = data.get("measures") if isinstance(data, dict) else None
         operation = measures.get("operation") if isinstance(measures, dict) else None
         if isinstance(operation, str):
@@ -918,25 +851,15 @@ def load(selection: Mapping[str, Any], root: Optional[Path] = None) -> Dict[str,
         problems.extend(found)
 
     selected = [case for case in parsed if _matches(case, selection)]
-    for value in selection.get("ids") or []:
-        if value not in seen:
+    names = {case["name"] for case in parsed}
+    for value in selection.get("cases") or []:
+        if value not in names:
             problems.append(
-                {"file": "", "field": "ids", "message": f"no case has the id {value}"}
+                {"file": "", "field": "cases", "message": f"no case is named {value}"}
             )
-    for key, field in (("frs", "frs"), ("stories", "stories")):
-        for value in selection.get(key) or []:
-            spec, _, item = value.partition(":")
-            listed = "frs" if key == "frs" else "user_story"
-            if not any(
-                case["spec"] == spec and item in _as_list(case[listed])
-                for case in parsed
-            ):
-                problems.append(
-                    {"file": "", "field": field, "message": f"no case lists {value}"}
-                )
-    for spec in specs:
-        if not any(case["spec"] == spec for case in parsed) and not any(
-            p["file"].startswith(f"evals/cases/{spec}/") for p in problems
+    for skill in skills:
+        if not any(case["name"].startswith(f"{skill}/") for case in parsed) and not any(
+            p["file"].startswith(f"evals/cases/{skill}/") for p in problems
         ):
-            warnings.append(f"spec {spec} has no eval cases")
+            warnings.append(f"skill {skill} has no eval cases")
     return {"cases": selected, "problems": problems, "warnings": warnings}

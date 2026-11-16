@@ -12,8 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import pytest
-import yaml
-from test_stub_server import ONE_PROJECT, ROOT
+from test_stub_server import ONE_PROJECT
 from test_stub_transfer_http import CURL, TransferStub
 
 from evals import stubstate, writes
@@ -783,25 +782,6 @@ def test_the_command_follows_the_caller_and_the_shell(
 ) -> None:
     entry = _texts(start(changes), [], **extra)[0]
     assert entry["command"].startswith(start_of_command)
-
-
-@pytest.mark.parametrize("auth", ["oauth", "api_token"])
-def test_the_upload_grader_finds_the_image_commands_and_not_the_texts_ones(
-    start: Any, auth: str
-) -> None:
-    case = (ROOT / "evals" / "cases" / "017" / "EV-017-01.yaml").read_text(
-        encoding="utf-8"
-    )
-    graders = yaml.safe_load(case)["graders"]
-    (pattern,) = {g["pattern"] for g in graders if "-T" in g.get("pattern", "")}
-    stub = start({"connection.auth": auth})
-    images = [entry["command"] for entry in _issue(stub)["images"]]
-    texts = _texts(stub, [])[0]["command"]
-    assert [bool(re.search(pattern, f"cd 'run' && {c}")) for c in images] == [
-        True,
-        True,
-    ]
-    assert not re.search(pattern, f"cd 'run' && {texts}; rm -f 'run/texts-1.json'")
 
 
 @pytest.mark.parametrize(

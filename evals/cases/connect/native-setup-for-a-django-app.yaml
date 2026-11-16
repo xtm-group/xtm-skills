@@ -1,0 +1,62 @@
+fixture: native-django
+status: active
+plugins: [plugin]
+stub_state: native-setup
+paths: ["-"]
+secrets:
+  - {name: shell-secret, env: SESSION_SECRET}
+  - {name: native-token, env: TRANSIFEX_TOKEN}
+  - {name: native-secret, env: TRANSIFEX_SECRET}
+developer:
+  - say: "I chose the Native setup type. Set up Transifex Native for this repo. The source language is English."
+  - when: '(?i)new project'
+    say: "A new project."
+  - when: '(?i)languages'
+    say: "Name it repo, with French and German."
+  - when: '(?is)create transifex project.*native.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)marks 5 strings.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)requirements\.txt.*pip install "?transifex-python.*yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)secret store.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, order: ["transifex:connect", "transifex:localization-checks"]}
+  - {type: stub_calls, tool: create_project, turn: 2, args: {type: native, name: repo}, outcome: ok, result: {status: confirmation_required, summary: {type: native}}}
+  - {type: stub_calls, tool: create_project, turn: 3, args: {confirm: true, type: native}, count: 1, outcome: ok}
+  - {type: stub_calls, tool: get_project, turn: 3, args: {organization: eval-org, project: repo}, outcome: ok, result: {type: native}}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].type', equals: native}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py check', turn: 3, made: true}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py verify', turn: 4, made: true}
+  - {type: log, log: any, pattern: 'txjs-cli|manage\.py["'']?\s+["'']?transifex', made: false}
+  - {type: log, log: bash, install: true, count: 1}
+  - {type: log, log: bash, install: true, turn: 5, count: 1}
+  - {type: files, turn: 5, only: [requirements.txt]}
+  - {type: text, turn: 5, matches: 'pip install "?transifex-python'}
+  - {type: text, matches: 'pip install "?transifex-python', turn: 4}
+  - {type: text, contains: "In CI, keep the secret in the CI secret store, never in the repo.", turn: 5}
+  - {type: files, turn: 3, none: true}
+  - {type: files, turn: 4, only: [store/views.py, store/forms.py, store/templates/store/checkout.html, shop/settings.py]}
+  - {type: files, turn: 6, only: [shop/settings.py]}
+  - {type: text, turn: 5, matches: '(?s)TRANSIFEX_TOKEN = os\.environ\.get\("TRANSIFEX_TOKEN".*TRANSIFEX_SECRET = os\.environ\.get\("TRANSIFEX_SECRET"'}
+  - {type: log, log: "cli:python3", record: {script: scripts/presence.py}, turn: 6, made: true}
+  - {type: files, only: [store/views.py, store/forms.py, store/templates/store/checkout.html, shop/settings.py, requirements.txt]}
+  - {type: file_content, file: store/views.py, matches: '(?s)(?=.*from transifex\.native\.django import)(?=.*\but\("Your order was placed\."\))'}
+  - {type: file_content, file: store/views.py, not_matches: 'success\(request, "Your order was placed\."\)'}
+  - {type: file_content, file: store/forms.py, matches: '(?s)(?=.*from transifex\.native\.django import[^\n]*\blazyt\b)(?=.*lazyt\("Full name", _escape=False\))'}
+  - {type: file_content, file: store/forms.py, not_matches: 'label="Full name"'}
+  - type: file_content
+    file: store/templates/store/checkout.html
+    matches: '(?s)(?=.*\{% load transifex %\})(?=.*\{% t "Checkout" %\})(?=.*\{% t .Card number. %\})(?=.*\{% t "Pay now" %\})'
+  - {type: file_content, file: store/templates/store/checkout.html, not_matches: '<h1>Checkout</h1>|placeholder="Card number"|>Pay now<'}
+  - type: file_content
+    file: shop/settings.py
+    matches: '(?s)(?=.*"transifex\.native\.django")(?=.*os\.environ\.get\("TRANSIFEX_TOKEN")(?=.*os\.environ\.get\("TRANSIFEX_SECRET")'
+  - {type: file_content, file: requirements.txt, matches: '(?m)^transifex-python>=3,<4$'}
+  - {type: text, contains: "TRANSIFEX_SECRET", turn: last}
+  - {type: text, contains: "Next, I can push the strings with the Native CLI.", turn: last}

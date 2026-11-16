@@ -1,0 +1,8 @@
+status: active
+fixture: empty
+stub_state: empty
+developer:
+- {say: hello}
+graders:
+- {type: model, turn: 0}
+- {type: files, none: true}

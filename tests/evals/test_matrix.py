@@ -18,10 +18,6 @@ HARNESS = json.loads((ROOT / "evals" / "harness.json").read_text(encoding="utf-8
 MCP_ONLY = HARNESS["mcp_only_scenarios"][0]
 
 BASE: Dict[str, Any] = {
-    "id": "EV-999-01",
-    "spec": "999",
-    "frs": ["FR-1"],
-    "user_story": "US-1",
     "status": "active",
     "fixture": "empty",
     "stub_state": "empty",
@@ -59,10 +55,10 @@ def _load(tmp_path: Path, *changes: Dict[str, Any]) -> Dict[str, Any]:
         ROOT / "evals" / "stub-states" / "empty.json", root / "evals" / "stub-states"
     )
     (root / "plugin").mkdir()
-    folder = root / "evals" / "cases" / "999"
+    folder = root / "evals" / "cases" / "sync"
     folder.mkdir(parents=True)
     for number, change in enumerate(changes, 1):
-        case = {**BASE, "id": f"EV-999-{number:02d}", **change}
+        case = {**BASE, **change}
         (folder / f"case-{number}.yaml").write_text(
             yaml.safe_dump(case), encoding="utf-8"
         )
@@ -89,6 +85,11 @@ BAD: Dict[str, Tuple[Dict[str, Any], str, str]] = {
         main("US-3", "cli", path_exception="mcp-size-limit"),
         "path_exception",
         "mcp-size-limit",
+    ),
+    "path-independent-on-cli": (
+        main("US-3", "cli", path_exception="path-independent"),
+        "path_exception",
+        "path-independent",
     ),
     "mcp-only-with-cli": (main(MCP_ONLY, "cli", "mcp"), "paths", "runs MCP-only"),
     "native-exception": (
@@ -213,6 +214,10 @@ GOOD: Dict[str, Tuple[Dict[str, Any], List[str]]] = {
     ),
     "mcp-only": (main(MCP_ONLY, "mcp", path_exception="mcp-only-scenario"), ["mcp"]),
     "size-limit": (main("US-3", "mcp", path_exception="mcp-size-limit"), ["mcp"]),
+    "path-independent": (
+        main("US-3", "mcp", path_exception="path-independent"),
+        ["mcp"],
+    ),
 }
 
 
@@ -243,10 +248,10 @@ def test_a_second_case_measuring_the_same_operation_is_rejected_naming_both(
     assert "case-1.yaml" in problem["message"]
 
 
-def test_the_repo_cases_load_and_the_first_spec_runs_once() -> None:
+def test_the_repo_cases_load_and_the_plugin_case_runs_once() -> None:
     result = cases.load({})
     assert result["problems"] == []
-    first = [c for c in result["cases"] if c["spec"] == "001"]
+    first = [c for c in result["cases"] if c["name"].startswith("plugin/")]
     assert first and all(c["paths"] == ["-"] for c in first)
 
 
@@ -255,7 +260,7 @@ def run(
 ) -> Dict[str, Any]:
     """A report row of a main-flow case."""
     return {
-        "id": case,
+        "name": case,
         "scenario": scenario,
         "main_flow": True,
         "path_exception": None,
@@ -326,6 +331,14 @@ def test_a_scenario_of_size_limit_cases_needs_only_the_mcp_path() -> None:
         ("US-3", "cli"): "pass",
         ("US-3", "mcp"): "fail",
     }
+
+
+@pytest.mark.parametrize("exception", matrix.EXCEPTIONS)
+def test_a_path_exception_needs_no_path_its_validator_forbids(exception: str) -> None:
+    scenario = MCP_ONLY if exception == "mcp-only-scenario" else "US-3"
+    assert matrix.validate(main(scenario, "mcp", path_exception=exception)) == []
+    built = matrix.build([run("A", scenario, "mcp", path_exception=exception)])
+    assert built is not None and built["missing"] == []
 
 
 def test_a_case_that_is_not_main_flow_never_enters_the_matrix() -> None:

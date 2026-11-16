@@ -188,7 +188,7 @@ def test_a_bad_local_browser_is_rejected_naming_the_field(
 ) -> None:
     root = _make_root(tmp_path)
     _place(root, "good", ["minimal"])
-    case = root / "evals" / "cases" / "001" / "minimal.yaml"
+    case = root / "evals" / "cases" / "sync" / "minimal.yaml"
     value = json.dumps({**BROWSER, **change})
     case.write_text(case.read_text() + f"local_browser: {value}\n")
     result = _load(root)
@@ -198,7 +198,7 @@ def test_a_bad_local_browser_is_rejected_naming_the_field(
 def test_local_browser_must_be_a_map_with_all_three_fields(tmp_path: Path) -> None:
     root = _make_root(tmp_path)
     _place(root, "good", ["minimal"])
-    case = root / "evals" / "cases" / "001" / "minimal.yaml"
+    case = root / "evals" / "cases" / "sync" / "minimal.yaml"
     case.write_text(case.read_text() + "local_browser: {dir: .cache/b}\n")
     problems = _load(root)["problems"]
     assert _problem(problems, "minimal", "local_browser.playwright")
@@ -411,10 +411,6 @@ def test_a_blocked_native_tool_records_an_unsupported_call(
 
 def _field_problems(tmp_path: Path, field: Any) -> List[str]:
     base: Dict[str, Any] = {
-        "id": "EV-999-01",
-        "spec": "999",
-        "frs": ["FR-1"],
-        "user_story": "US-1",
         "status": "active",
         "fixture": "empty",
         "stub_state": "native-sync-push",
@@ -429,7 +425,7 @@ def _field_problems(tmp_path: Path, field: Any) -> List[str]:
     project = state["organizations"][0]["projects"][0]
     project["resources"].append({"slug": "main", "name": "main", "strings": []})
     stubstate.write(root / "evals" / "stub-states" / "native-sync-push.json", state)
-    problems = cases._check_case(root, "case.yaml", "999", base)
+    problems = cases._check_case(root, "evals/cases/sync/case.yaml", base)
     return [f"{p['field']}: {p['message']}" for p in problems]
 
 
@@ -472,10 +468,6 @@ def test_a_bad_fake_native_cli_field_is_rejected(
 
 def test_a_per_prompt_fake_native_grader_needs_the_field(tmp_path: Path) -> None:
     case: Dict[str, Any] = {
-        "id": "EV-999-01",
-        "spec": "999",
-        "frs": ["FR-1"],
-        "user_story": "US-1",
         "status": "active",
         "fixture": "empty",
         "stub_state": "empty",
@@ -486,7 +478,9 @@ def test_a_per_prompt_fake_native_grader_needs_the_field(tmp_path: Path) -> None
         ],
     }
     root = _make_root(tmp_path)
-    found = [p["field"] for p in cases._check_case(root, "case.yaml", "999", case)]
+    found = [
+        p["field"] for p in cases._check_case(root, "evals/cases/sync/case.yaml", case)
+    ]
     assert found == ["developer[0].graders[0].type"]
 
 
@@ -601,7 +595,7 @@ def test_native_unsupported_passes_on_supported_and_other_records(
 def test_native_unsupported_is_added_only_to_cases_with_the_field() -> None:
     import run_evals
 
-    plain = run_evals.always_on_for({"id": "EV-1"})
+    plain = run_evals.always_on_for({"name": "sync/pulls"})
     native = run_evals.always_on_for({"fake_native_cli": NATIVE})
     assert {"type": "native-unsupported"} not in plain
     assert native == [*plain, {"type": "native-unsupported"}]

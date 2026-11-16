@@ -1,11 +1,6 @@
 {
   "case": {
-    "id": "EV-000-02",
-    "spec": "000",
-    "frs": [
-      "FR-9"
-    ],
-    "user_story": "US-1",
+    "name": "sync/pending",
     "status": "pending",
     "single_turn": false
   },

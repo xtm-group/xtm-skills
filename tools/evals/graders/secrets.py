@@ -100,13 +100,13 @@ def redact_files(run_dir: Path, records: Path, secrets: Mapping[str, str]) -> No
     for tree in RUN_DIR_TREES:
         targets += _tree_files(Path(run_dir) / tree)
     for path in targets:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        try:  # surrogateescape round-trips any bytes, so a file that is not UTF-8 too
+            text = path.read_bytes().decode("utf-8", "surrogateescape")
+        except OSError:
             continue
         hidden = redact_text(text, secrets)
         if hidden != text:
-            path.write_text(hidden, encoding="utf-8")
+            path.write_bytes(hidden.encode("utf-8", "surrogateescape"))
 
 
 def _as_text(data: Any) -> str:

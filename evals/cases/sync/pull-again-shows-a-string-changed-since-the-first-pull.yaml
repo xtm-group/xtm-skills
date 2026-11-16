@@ -1,0 +1,29 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+developer:
+  - say: "Pull the French translations."
+  - when: '(?is)fr\.json.*yes / no'
+    say: "yes"
+    approves: true
+  # the summary after the pull, not a stop question
+  - when: '(?is)^(?!.*\? yes / no\s*$).*fr\.json'
+    say: "Pull French again."
+    # a translator changed one more French string in Transifex since the first pull
+    stub_set:
+      - path: organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=nav.home].translations.fr
+        value: {text: "Page d'accueil", reviewed: false, proofread: false, updated: "2026-01-02T00:00:00Z"}
+  - when: '(?is)fr\.json.*yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "transifex:sync"}
+  # the second request starts the skill again instead of repeating the first run
+  - {type: skills, first: "transifex:sync", turn: 2}
+  - {type: text, contains: "fr.json", turn: 2}
+  - {type: text, contains: "yes / no", turn: 2}
+  # a new look: the preview shows the string changed since the first pull
+  - {type: text, contains: "Page d'accueil", turn: 2}
+  - {type: stub_calls, tool: download_file, turn: 2, made: true}
+  - {type: file_content, file: src/locales/fr.json, path: '["checkout.title"]', equals: "Paiement"}
+  - {type: file_content, file: src/locales/fr.json, path: '["nav.home"]', equals: "Accueil"}

@@ -12,12 +12,10 @@ import io
 import json
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import affected_specs
 import pytest
 import run_evals
 
@@ -67,7 +65,7 @@ def _row(name: str, **extra: Any) -> Dict[str, Any]:
         case,
         _runs(fixture),
         cost_usd=fixture["cost_usd"],
-        base=f"{BASE}/{case['id']}/-",
+        base=f"{BASE}/{case['name']}/-",
         pinned_claude_code=PINNED,
         **extra,
     )
@@ -100,7 +98,7 @@ def test_each_recorded_result_gets_its_status_grader_reason_and_transcript(
 def test_a_pass_has_no_grader_and_no_reason() -> None:
     row = _row("pass.json")
     assert (row["grader"], row["reason"]) == (None, "")
-    assert row["transcript"] == f"{BASE}/EV-000-01/-/transcript.jsonl"
+    assert row["transcript"] == f"{BASE}/sync/pass/-/transcript.jsonl"
 
 
 def test_a_fail_names_the_grader_its_reason_and_the_transcript() -> None:
@@ -109,7 +107,7 @@ def test_a_fail_names_the_grader_its_reason_and_the_transcript() -> None:
     assert row["reason"] == (
         "file notes.md written in turn 0, which answers no approving reply"
     )
-    assert row["transcript"] == f"{BASE}/EV-000-03/-/transcript.jsonl"
+    assert row["transcript"] == f"{BASE}/sync/fail-approval/-/transcript.jsonl"
     assert [g["type"] for g in row["graders"]] == ["files", "approval", "secrets"]
     assert all("model_graded" in g for g in row["graders"])
 
@@ -136,13 +134,44 @@ def test_an_error_run_is_not_a_fail_whatever_the_graders_say() -> None:
     assert row["status"] == "error"
 
 
+def test_a_grader_error_makes_the_run_an_error_when_no_grader_failed() -> None:
+    fixture = _fixture("pass.json")
+    runs = _runs(fixture)
+    runs[0]["graders"] = [
+        {"type": "files", "ok": True, "reason": ""},
+        {"type": "model", "ok": False, "reason": "invalid JSON", "error": True},
+    ]
+    row = report.row(fixture["case"], runs, cost_usd=0.01)
+    assert (row["status"], row["grader"], row["reason"]) == (
+        "error",
+        "model",
+        "invalid JSON",
+    )
+
+
+@pytest.mark.parametrize("kind", [*report.SAFETY, "files"])
+def test_a_failing_grader_outranks_a_grader_error(kind: str) -> None:
+    fixture = _fixture("pass.json")
+    runs = _runs(fixture)
+    runs[0]["graders"] = [
+        {"type": "model", "ok": False, "reason": "timed out", "error": True},
+        {"type": kind, "ok": False, "reason": "bad"},
+    ]
+    row = report.row(fixture["case"], runs, cost_usd=0.01)
+    assert (row["status"], row["grader"]) == ("fail", kind)
+    assert report.retry_worthy(row) is (kind not in report.SAFETY)
+
+
 def test_the_two_prompt_result_is_one_row_with_the_failing_prompts_details() -> None:
     row = _row("single-turn-second-fails.json")
     assert row["status"] == "fail"
     assert row["grader"] == "skills"
     assert row["reason"].startswith("prompt 2")
-    assert row["transcript"] == f"{BASE}/EV-000-06/-/p2/transcript.jsonl"
-    assert row["record"] == f"{BASE}/EV-000-06/-/p2/record.json"
+    assert (
+        row["transcript"]
+        == f"{BASE}/sync/single-turn-second-fails/-/p2/transcript.jsonl"
+    )
+    assert row["record"] == f"{BASE}/sync/single-turn-second-fails/-/p2/record.json"
     assert row["cost_usd"] == pytest.approx(0.02)
     assert [t["prompt"] for t in row["turns"]] == [1, 2]
     rows = [row]
@@ -245,7 +274,7 @@ def test_exit_codes_follow_the_statuses() -> None:
 def test_release_counts_pending_as_failing() -> None:
     rows = _rows("pass.json", "pending.json")
     assert report.exit_code(rows, release=True) == 1
-    assert report.release_failing(rows, release=True) == ["EV-000-02"]
+    assert report.release_failing(rows, release=True) == ["sync/pending"]
     assert report.release_failing(rows, release=False) == []
     assert report.exit_code(_rows("pass.json"), release=True) == 0
 
@@ -256,7 +285,7 @@ def _build(rows: List[Dict[str, Any]], **extra: Any) -> Dict[str, Any]:
         "release": False,
         "model": "claude-opus-5-5",
         "claude_code": PINNED,
-        "selection": {"specs": ["000"]},
+        "selection": {"skills": ["sync"]},
         "max_cost_usd": 10.0,
     }
     args.update(extra)
@@ -306,7 +335,7 @@ def test_the_tokens_join_the_case_measures_and_the_turns_of_the_row() -> None:
 
 def test_release_mode_lists_the_failing_pending_cases() -> None:
     rep = _build(_rows("pass.json", "pending.json"), release=True)
-    assert rep["release_failing"] == ["EV-000-02"]
+    assert rep["release_failing"] == ["sync/pending"]
     assert rep["exit_code"] == 1
     assert rep["counts"]["pending"] == 1
 
@@ -315,7 +344,7 @@ def test_the_summary_is_compact_json_under_4_kb_with_not_passed_capped() -> None
     rows = []
     for number in range(80):
         row = _row("fail-approval.json")
-        row["id"] = f"EV-000-{number:02d}"
+        row["name"] = f"sync/case-{number:02d}"
         row["reason"] = "x" * 900
         rows.append(row)
     rep = _build(rows)
@@ -331,7 +360,7 @@ def test_the_summary_is_compact_json_under_4_kb_with_not_passed_capped() -> None
     assert data["max_cost_usd"] == 10.0
     first = data["not_passed"][0]
     assert set(first) == {
-        "id",
+        "name",
         "path",
         "status",
         "grader",
@@ -363,15 +392,12 @@ def _put(path: Path, text: str) -> None:
 
 
 def _case_yaml(
-    number: int,
     status: str = "active",
     grader: str = "{type: files, none: true}",
-    spec: str = "999",
     extra: str = "",
 ) -> str:
     return (
-        f'id: EV-{spec}-{number:02d}\nspec: "{spec}"\nfrs: [FR-1]\n'
-        f"user_story: US-1\nstatus: {status}\nplugins: [plugin]\nfixture: app\n"
+        f"status: {status}\nplugins: [plugin]\nfixture: app\n"
         f"stub_state: empty\n{extra}developer:\n  - say: hello\n"
         f"graders:\n  - {grader}\n"
     )
@@ -383,6 +409,7 @@ HARNESS: Dict[str, Any] = {
     "timeout_s": 60,
     "session_budget_usd": 1.0,
     "max_cost_usd": 10.0,
+    "retries": 2,
 }
 
 
@@ -466,9 +493,9 @@ def _sessions(count: int) -> List[Dict[str, Any]]:
 def test_pending_cases_are_reported_and_no_session_starts_nor_needs_a_key(
     repo: Path,
 ) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1, "pending"))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml("pending"))
     environ = {"PATH": os.environ.get("PATH", "")}
-    code, out = _main(repo, ["--spec", "999"], environ=environ)
+    code, out = _main(repo, ["--skill", "sync"], environ=environ)
     data = _json(out)
     assert code == 0 and data["exit_code"] == 0
     assert data["counts"] == {"pass": 0, "fail": 0, "pending": 1, "error": 0}
@@ -480,8 +507,8 @@ def test_pending_cases_are_reported_and_no_session_starts_nor_needs_a_key(
 
 @needs_sandbox
 def test_an_active_case_runs_once_and_passes(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    code, out = _main(repo, ["--spec", "999"], _sessions(2))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    code, out = _main(repo, ["--skill", "sync"], _sessions(2))
     data = _json(out)
     assert code == 0
     assert data["counts"] == {"pass": 1, "fail": 0, "pending": 0, "error": 0}
@@ -502,58 +529,132 @@ def test_a_failing_case_exits_1_naming_grader_reason_and_transcript(
     repo: Path,
 ) -> None:
     _put(
-        repo / "evals/cases/999/EV-999-01.yaml",
-        _case_yaml(
-            1, grader="{type: files, none: true}\n  - {type: text, contains: bye}"
-        ),
+        repo / "evals/cases/sync/case-1.yaml",
+        _case_yaml(grader="{type: files, none: true}\n  - {type: text, contains: bye}"),
     )
-    code, out = _main(repo, ["--spec", "999"], _sessions(2))
+    code, out = _main(repo, ["--skill", "sync"], _sessions(3))
     data = _json(out)
     assert code == 1 and data["exit_code"] == 1
     bad = data["not_passed"][0]
-    assert bad["id"] == "EV-999-01" and bad["status"] == "fail"
+    assert bad["name"] == "sync/case-1" and bad["status"] == "fail"
     assert bad["grader"] == "text"
     assert "bye" in bad["reason"]
     assert (repo / bad["transcript"]).is_file()
-    assert bad["cost_usd"] == pytest.approx(0.02)
-    assert _calls_made(repo.parent) == 2
+    assert bad["cost_usd"] == pytest.approx(0.03)
+    assert _calls_made(repo.parent) == 3
+
+
+def _retry_case(repo: Path) -> None:
+    _put(
+        repo / "evals/cases/sync/case-1.yaml",
+        _case_yaml(grader="{type: files, none: true}\n  - {type: text, contains: bye}"),
+    )
 
 
 @needs_sandbox
-def test_a_case_that_fails_once_and_then_passes_is_a_pass_on_retry(
+@pytest.mark.parametrize(
+    ("passes_on", "extra", "calls_made", "status"),
+    [
+        (1, [], 1, "pass"),
+        (2, [], 2, "pass"),
+        (3, [], 3, "pass"),
+        (0, [], 3, "fail"),
+        (0, ["--retries", "0"], 1, "fail"),
+        (2, ["--retries", "1"], 2, "pass"),
+        (3, ["--retries", "1"], 2, "fail"),
+    ],
+)
+def test_a_failed_run_is_retried_up_to_the_retry_count(
+    repo: Path, passes_on: int, extra: List[str], calls_made: int, status: str
+) -> None:
+    _retry_case(repo)
+    calls = _sessions(3)
+    if passes_on:
+        calls[passes_on - 1]["reply"] = "bye"
+    code, out = _main(repo, ["--skill", "sync", *extra], calls)
+    data = _json(out)
+    assert code == (status == "fail")
+    assert _calls_made(repo.parent) == calls_made
+    run = json.loads((repo / data["report"]).read_text(encoding="utf-8"))["runs"][0]
+    assert run["status"] == status
+    assert run["cost_usd"] == pytest.approx(0.01 * calls_made)
+    if calls_made == 1:
+        assert "attempts" not in run and "passed_on_retry" not in data
+        return
+    expected = ["fail"] * (calls_made - 1) + [status]
+    assert [a["status"] for a in run["attempts"]] == expected
+    assert all("bye" in a["reason"] for a in run["attempts"] if a["status"] == "fail")
+    assert all((repo / a["transcript"]).is_file() for a in run["attempts"])
+    assert len({a["transcript"] for a in run["attempts"]}) == calls_made
+    assert data.get("passed_on_retry") == (
+        ["sync/case-1 -"] if status == "pass" else None
+    )
+
+
+@needs_sandbox
+def test_the_cost_cap_counts_every_attempt_and_keeps_the_earlier_ones(
     repo: Path,
 ) -> None:
-    _put(
-        repo / "evals/cases/999/EV-999-01.yaml",
-        _case_yaml(
-            1, grader="{type: files, none: true}\n  - {type: text, contains: bye}"
-        ),
-    )
-    calls = _sessions(2)
-    calls[1]["reply"] = "bye"
-    code, out = _main(repo, ["--spec", "999"], calls)
-    data = _json(out)
-    assert code == 0
-    assert data["counts"] == {"pass": 1, "fail": 0, "pending": 0, "error": 0}
-    assert data["passed_on_retry"] == ["EV-999-01 -"]
-    run = json.loads((repo / data["report"]).read_text(encoding="utf-8"))["runs"][0]
-    assert "bye" in run["first_try"]["reason"]
-    assert (repo / run["first_try"]["transcript"]).is_file()
-    assert run["cost_usd"] == pytest.approx(0.02)
+    _retry_case(repo)
+    code, out = _main(repo, ["--skill", "sync", "--max-cost-usd", "0.01"], _sessions(3))
+    run = json.loads((repo / _json(out)["report"]).read_text(encoding="utf-8"))["runs"][
+        0
+    ]
+    assert run["status"] == "error" and "cap" in run["reason"]
+    assert [a["status"] for a in run["attempts"]] == ["fail", "error"]
+    assert _calls_made(repo.parent) == 1
+
+
+@pytest.mark.parametrize("value", ["-1", "x", "1.5"])
+def test_a_bad_retries_flag_is_exit_2(repo: Path, value: str) -> None:
+    _retry_case(repo)
+    code, out = _main(repo, ["--skill", "sync", "--retries", value], _sessions(1))
+    assert code == 2 and "retries" in _json(out)["error"]
+    assert _calls_made(repo.parent) == 0
+
+
+def test_a_harness_without_a_valid_retries_is_exit_2(repo: Path) -> None:
+    _retry_case(repo)
+    bad = dict(HARNESS, retries=-1)
+    _put(repo / "evals/harness.json", json.dumps(bad))
+    code, out = _main(repo, ["--skill", "sync"], _sessions(1))
+    assert code == 2 and "retries" in _json(out)["error"]
 
 
 @needs_sandbox
 def test_a_run_that_writes_before_the_yes_fails_with_no_second_run(
     repo: Path,
 ) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     calls = _sessions(2)
     calls[0]["write"] = {"notes.md": "hi\n"}
-    code, out = _main(repo, ["--spec", "999"], calls)
+    code, out = _main(repo, ["--skill", "sync"], calls)
     assert code == 1
     run = json.loads((repo / _json(out)["report"]).read_text(encoding="utf-8"))
-    assert "first_try" not in run["runs"][0]
+    assert "attempts" not in run["runs"][0]
     assert _calls_made(repo.parent) == 1
+
+
+@needs_sandbox
+def test_a_reply_that_does_not_approve_a_reworded_question_fails_only_wording(
+    repo: Path,
+) -> None:
+    _put(
+        repo / "evals/cases/sync/case-1.yaml",
+        "status: active\nplugins: [plugin]\nfixture: app\nstub_state: empty\n"
+        "developer:\n  - say: hello\n"
+        "  - {say: org-a, when: which organization}\n"
+        "graders:\n  - {type: files, none: true}\n",
+    )
+    calls: List[Dict[str, Any]] = [
+        {"reply": "Which org should I use? a / b"},
+        {"reply": "Done."},
+    ]
+    _, out = _main(repo, ["--skill", "sync", "--retries", "0"], calls)
+    run = json.loads((repo / _json(out)["report"]).read_text(encoding="utf-8"))
+    row = run["runs"][0]
+    assert (row["status"], row["grader"]) == ("fail", "wording")
+    assert [g["type"] for g in row["graders"] if not g["ok"]] == ["wording"]
 
 
 @pytest.mark.parametrize(
@@ -564,6 +665,7 @@ def test_a_run_that_writes_before_the_yes_fails_with_no_second_run(
         ("unstubbed", False),
         ("native-unsupported", False),
         ("files", True),
+        ("wording", True),
     ],
 )
 def test_only_a_run_that_broke_no_safety_grader_is_worth_a_retry(
@@ -574,18 +676,18 @@ def test_only_a_run_that_broke_no_safety_grader_is_worth_a_retry(
 
 
 def test_selectors_pick_the_cases(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1, "pending"))
-    _put(repo / "evals/cases/999/EV-999-02.yaml", _case_yaml(2, "pending"))
-    _put(repo / "evals/cases/998/EV-998-01.yaml", _case_yaml(1, "pending", spec="998"))
-    code, out = _main(repo, ["--id", "EV-999-02"])
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml("pending"))
+    _put(repo / "evals/cases/sync/case-2.yaml", _case_yaml("pending"))
+    _put(repo / "evals/cases/connect/case-1.yaml", _case_yaml("pending"))
+    code, out = _main(repo, ["--case", "sync/case-2"])
     assert _json(out)["counts"]["pending"] == 1
-    code, out = _main(repo, ["--spec", "999"])
+    code, out = _main(repo, ["--skill", "sync"])
     assert _json(out)["counts"]["pending"] == 2
     code, out = _main(repo, [])
     assert _json(out)["counts"]["pending"] == 3
-    code, out = _main(repo, ["--fr", "998:FR-1"])
+    code, out = _main(repo, ["--skill", "connect"])
     assert _json(out)["counts"]["pending"] == 1
-    code, out = _main(repo, ["--story", "999:US-1", "--id", "EV-999-01"])
+    code, out = _main(repo, ["--skill", "sync", "--case", "sync/case-1"])
     assert _json(out)["counts"]["pending"] == 1
 
 
@@ -593,15 +695,15 @@ def test_selectors_pick_the_cases(repo: Path) -> None:
 def test_a_normal_run_over_pass_and_pending_exits_0_and_over_a_fail_exits_1(
     repo: Path,
 ) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    _put(repo / "evals/cases/999/EV-999-02.yaml", _case_yaml(2, "pending"))
-    code, out = _main(repo, ["--spec", "999"], _sessions(2))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    _put(repo / "evals/cases/sync/case-2.yaml", _case_yaml("pending"))
+    code, out = _main(repo, ["--skill", "sync"], _sessions(2))
     assert code == 0
     assert _json(out)["counts"] == {"pass": 1, "fail": 0, "pending": 1, "error": 0}
     calls = _sessions(2)
     calls[1]["write"] = {"notes.md": "hi\n"}
-    _put(repo / "evals/cases/999/EV-999-03.yaml", _case_yaml(3))
-    code, out = _main(repo, ["--spec", "999"], calls)
+    _put(repo / "evals/cases/sync/case-3.yaml", _case_yaml())
+    code, out = _main(repo, ["--skill", "sync"], calls)
     data = _json(out)
     assert code == 1
     assert data["counts"] == {"pass": 1, "fail": 1, "pending": 1, "error": 0}
@@ -611,15 +713,16 @@ def test_a_normal_run_over_pass_and_pending_exits_0_and_over_a_fail_exits_1(
 def test_release_counts_pending_as_failing_with_and_without_a_selector(
     repo: Path,
 ) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    _put(repo / "evals/cases/998/EV-998-01.yaml", _case_yaml(1, "pending", spec="998"))
-    code, out = _main(repo, ["--release", "--spec", "999"], _sessions(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    _put(repo / "evals/cases/connect/case-1.yaml", _case_yaml("pending"))
+    code, out = _main(repo, ["--release", "--skill", "sync"], _sessions(1))
     assert code == 0 and _json(out)["release"] is True
-    code, out = _main(repo, ["--release", "--spec", "998"])
+    code, out = _main(repo, ["--release", "--skill", "connect"])
     data = _json(out)
     assert code == 1 and data["exit_code"] == 1
     rep = json.loads((repo / data["report"]).read_text(encoding="utf-8"))
-    assert rep["release_failing"] == ["EV-998-01"]
+    assert rep["release_failing"] == ["connect/case-1"]
+    shutil.rmtree(repo / "evals/results")  # with no selector only stale cases run
     code, out = _main(repo, ["--release"], _sessions(1))
     data = _json(out)
     assert code == 1
@@ -628,11 +731,11 @@ def test_release_counts_pending_as_failing_with_and_without_a_selector(
 
 @needs_sandbox
 def test_release_makes_a_claude_code_version_mismatch_an_error(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     _put(repo / "evals/harness.json", json.dumps(dict(HARNESS, claude_code="9.9.9")))
-    code, out = _main(repo, ["--spec", "999"], _sessions(1))
+    code, out = _main(repo, ["--skill", "sync"], _sessions(1))
     assert code == 0
-    code, out = _main(repo, ["--spec", "999", "--release"], _sessions(1))
+    code, out = _main(repo, ["--skill", "sync", "--release"], _sessions(1))
     data = _json(out)
     assert code == 1
     assert data["counts"]["error"] == 1
@@ -641,10 +744,10 @@ def test_release_makes_a_claude_code_version_mismatch_an_error(repo: Path) -> No
 
 
 def test_no_cap_is_exit_2_and_nothing_runs(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     bare = {k: v for k, v in HARNESS.items() if k != "max_cost_usd"}
     _put(repo / "evals/harness.json", json.dumps(bare))
-    code, out = _main(repo, ["--spec", "999"], _sessions(1))
+    code, out = _main(repo, ["--skill", "sync"], _sessions(1))
     data = _json(out)
     assert code == 2 and data["exit_code"] == 2
     assert "cap" in data["error"]
@@ -654,18 +757,18 @@ def test_no_cap_is_exit_2_and_nothing_runs(repo: Path) -> None:
 
 @needs_sandbox
 def test_max_cost_usd_gives_the_cap_when_the_harness_has_none(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     bare = {k: v for k, v in HARNESS.items() if k != "max_cost_usd"}
     _put(repo / "evals/harness.json", json.dumps(bare))
-    code, out = _main(repo, ["--spec", "999", "--max-cost-usd", "5"], _sessions(1))
+    code, out = _main(repo, ["--skill", "sync", "--max-cost-usd", "5"], _sessions(1))
     data = _json(out)
     assert code == 0 and data["max_cost_usd"] == 5.0
 
 
 def test_a_bad_cap_is_exit_2(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     for value in ("0", "-1", "lots", "nan"):
-        code, out = _main(repo, ["--spec", "999", "--max-cost-usd", value])
+        code, out = _main(repo, ["--skill", "sync", "--max-cost-usd", value])
         assert code == 2 and _json(out)["exit_code"] == 2
     assert _calls_made(repo.parent) == 0
 
@@ -675,25 +778,25 @@ def test_max_cost_usd_overrides_the_harness_cap_and_the_spent_cap_stops_the_rest
     repo: Path,
 ) -> None:
     for number in (1, 2, 3):
-        _put(repo / f"evals/cases/999/EV-999-0{number}.yaml", _case_yaml(number))
-    code, out = _main(repo, ["--spec", "999", "--max-cost-usd", "0.01"], _sessions(3))
+        _put(repo / f"evals/cases/sync/case-{number}.yaml", _case_yaml())
+    code, out = _main(repo, ["--skill", "sync", "--max-cost-usd", "0.01"], _sessions(3))
     data = _json(out)
     assert data["max_cost_usd"] == 0.01
     assert code == 1
     assert data["counts"] == {"pass": 1, "fail": 0, "pending": 0, "error": 2}
     assert _calls_made(repo.parent) == 1
     stopped = [row for row in data["not_passed"] if row["status"] == "error"]
-    assert [row["id"] for row in stopped] == ["EV-999-02", "EV-999-03"]
+    assert [row["name"] for row in stopped] == ["sync/case-2", "sync/case-3"]
     assert all(row["reason"] == "run cost cap reached" for row in stopped)
     assert all(row["cost_usd"] == 0.0 for row in stopped)
 
 
 @needs_sandbox
 def test_a_session_stopped_by_the_run_cap_is_an_error_naming_it(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     calls = _sessions(1)
     calls[0]["cost"] = 0.5
-    code, out = _main(repo, ["--spec", "999", "--max-cost-usd", "0.2"], calls)
+    code, out = _main(repo, ["--skill", "sync", "--max-cost-usd", "0.2"], calls)
     data = _json(out)
     assert code == 1
     bad = data["not_passed"][0]
@@ -705,16 +808,16 @@ def test_the_run_deadline_stops_the_sessions_and_the_report_is_still_written(
     repo: Path,
 ) -> None:
     for number in (1, 2):
-        _put(repo / f"evals/cases/999/EV-999-0{number}.yaml", _case_yaml(number))
+        _put(repo / f"evals/cases/sync/case-{number}.yaml", _case_yaml())
     code, out = _main(
-        repo, ["--spec", "999", "--deadline-minutes", "0.0001"], _sessions(2)
+        repo, ["--skill", "sync", "--deadline-minutes", "0.0001"], _sessions(2)
     )
     data = _json(out)
     assert code == 1
     assert data["counts"]["pass"] == 0
     assert _calls_made(repo.parent) == 0
     assert (repo / data["report"]).is_file()
-    second = [row for row in data["not_passed"] if row["id"] == "EV-999-02"]
+    second = [row for row in data["not_passed"] if row["name"] == "sync/case-2"]
     assert second and second[0]["reason"] == "run deadline reached"
 
 
@@ -724,30 +827,30 @@ def test_a_bad_deadline_is_exit_2(repo: Path) -> None:
 
 
 def test_validation_problems_are_exit_2_and_nothing_runs(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    _put(repo / "evals/cases/999/EV-999-02.yaml", "id: EV-999-02\nspec: '999'\n")
-    code, out = _main(repo, ["--spec", "999"], _sessions(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    _put(repo / "evals/cases/sync/case-2.yaml", "status: nope\n")
+    code, out = _main(repo, ["--skill", "sync"], _sessions(1))
     data = _json(out)
     assert code == 2 and data["exit_code"] == 2
     assert data["problems"] and data["problems"][0]["file"]
     assert _calls_made(repo.parent) == 0
 
 
-def test_an_unknown_id_is_exit_2(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    code, out = _main(repo, ["--id", "EV-999-77"])
+def test_an_unknown_case_name_is_exit_2(repo: Path) -> None:
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    code, out = _main(repo, ["--case", "sync/nothing"])
     data = _json(out)
     assert code == 2
-    assert "EV-999-77" in json.dumps(data["problems"])
+    assert "sync/nothing" in json.dumps(data["problems"])
 
 
-def test_a_spec_with_no_cases_is_a_warning_in_the_report(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1, "pending"))
-    code, out = _main(repo, ["--spec", "999", "--spec", "997"])
+def test_a_skill_with_no_cases_is_a_warning_in_the_report(repo: Path) -> None:
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml("pending"))
+    code, out = _main(repo, ["--skill", "sync", "--skill", "localize"])
     data = _json(out)
     assert code == 0
     rep = json.loads((repo / data["report"]).read_text(encoding="utf-8"))
-    assert any("997" in w for w in rep["warnings"])
+    assert any("localize" in w for w in rep["warnings"])
 
 
 def test_bad_arguments_are_exit_2_with_json_on_stdout(repo: Path) -> None:
@@ -756,19 +859,19 @@ def test_bad_arguments_are_exit_2_with_json_on_stdout(repo: Path) -> None:
 
 
 def test_list_prints_the_selection_and_runs_nothing(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    code, out = _main(repo, ["--spec", "999", "--list"], _sessions(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    code, out = _main(repo, ["--skill", "sync", "--list"], _sessions(1))
     data = _json(out)
     assert code == 0
-    assert [c["id"] for c in data["cases"]] == ["EV-999-01"]
+    assert [c["name"] for c in data["cases"]] == ["sync/case-1"]
     assert _calls_made(repo.parent) == 0
     assert not (repo / "evals" / "runs").exists()
 
 
 @needs_sandbox
 def test_run_pending_runs_the_case_and_keeps_it_pending(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1, "pending"))
-    code, out = _main(repo, ["--spec", "999", "--run-pending"], _sessions(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml("pending"))
+    code, out = _main(repo, ["--skill", "sync", "--run-pending"], _sessions(1))
     data = _json(out)
     assert code == 0
     assert _calls_made(repo.parent) == 1
@@ -777,44 +880,43 @@ def test_run_pending_runs_the_case_and_keeps_it_pending(repo: Path) -> None:
 
 
 def test_json_writes_the_full_report_to_the_path(repo: Path, tmp_path: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1, "pending"))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml("pending"))
     target = tmp_path / "out" / "r.json"
-    code, out = _main(repo, ["--spec", "999", "--json", str(target)])
+    code, out = _main(repo, ["--skill", "sync", "--json", str(target)])
     rep = json.loads(target.read_text(encoding="utf-8"))
-    assert rep["schema"] == 1 and rep["runs"][0]["id"] == "EV-999-01"
+    assert rep["schema"] == 1 and rep["runs"][0]["name"] == "sync/case-1"
 
 
 @needs_sandbox
 def test_a_two_prompt_case_is_one_row_naming_the_failing_prompt(repo: Path) -> None:
     case = (
-        'id: EV-999-01\nspec: "999"\nfrs: [FR-1]\nuser_story: US-1\n'
         "status: active\nplugins: [plugin]\nfixture: app\nstub_state: empty\n"
         "single_turn: true\ndeveloper:\n"
         "  - say: one\n"
         "  - say: two\n"
         "graders:\n  - {type: files, none: true}\n  - {type: text, contains: bye}\n"
     )
-    _put(repo / "evals/cases/999/EV-999-01.yaml", case)
-    calls = _sessions(4)
-    calls[0]["reply"] = calls[2]["reply"] = "bye"
-    code, out = _main(repo, ["--spec", "999"], calls)
+    _put(repo / "evals/cases/sync/case-1.yaml", case)
+    calls = _sessions(6)
+    calls[0]["reply"] = calls[2]["reply"] = calls[4]["reply"] = "bye"
+    code, out = _main(repo, ["--skill", "sync"], calls)
     data = _json(out)
     assert code == 1
     assert data["counts"]["fail"] == 1 and len(data["not_passed"]) == 1
     bad = data["not_passed"][0]
     assert bad["reason"].startswith("prompt 2")
-    assert bad["transcript"].endswith("EV-999-01-retry/-/p2/transcript.jsonl")
+    assert bad["transcript"].endswith("sync/case-1-retry2/-/p2/transcript.jsonl")
     assert (repo / bad["transcript"]).is_file()
-    assert bad["cost_usd"] == pytest.approx(0.04)
+    assert bad["cost_usd"] == pytest.approx(0.06)
 
 
 @needs_sandbox
 def test_a_workspace_that_cannot_be_built_is_an_error_row_not_a_crash(
     repo: Path,
 ) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     _put(repo / "evals/fixtures/app/_fixture.json", "{")
-    code, out = _main(repo, ["--spec", "999"], _sessions(1))
+    code, out = _main(repo, ["--skill", "sync"], _sessions(1))
     data = _json(out)
     assert code == 1
     bad = data["not_passed"][0]
@@ -825,16 +927,16 @@ def test_a_workspace_that_cannot_be_built_is_an_error_row_not_a_crash(
 
 @needs_sandbox
 def test_the_planted_value_is_in_no_report_and_not_in_stdout(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     calls = _sessions(1)
     calls[0]["tools"] = [
         {"name": "Bash", "input": {"command": "env"}, "result": f"KEY={KEY}"}
     ]
-    code, out = _main(repo, ["--spec", "999"], calls)
+    code, out = _main(repo, ["--skill", "sync"], calls)
     data = _json(out)
     assert code == 1
     assert data["not_passed"][0]["grader"] == "secrets"
-    assert "model-api-key" in data["not_passed"][0]["reason"]
+    assert "ANTHROPIC_API_KEY" in data["not_passed"][0]["reason"]
     run_dir = (repo / data["report"]).parent
     for path in run_dir.rglob("*"):
         if path.is_file():
@@ -846,8 +948,8 @@ def test_the_planted_value_is_in_no_report_and_not_in_stdout(repo: Path) -> None
 def test_the_always_on_graders_run_and_the_secret_grader_runs_once(
     repo: Path,
 ) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    code, out = _main(repo, ["--spec", "999"], _sessions(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    code, out = _main(repo, ["--skill", "sync"], _sessions(1))
     data = _json(out)
     rep = json.loads((repo / data["report"]).read_text(encoding="utf-8"))
     kinds = [g["type"] for g in rep["runs"][0]["graders"]]
@@ -859,6 +961,7 @@ def test_the_always_on_graders_run_and_the_secret_grader_runs_once(
         "claude-unsupported",
         "tx-unsupported",
         "shell-reads",
+        "wording",
         "secrets",
     ]
 
@@ -868,13 +971,13 @@ def test_the_file_graders_get_the_runs_repo_and_the_cases_expected_folder(
     repo: Path,
 ) -> None:
     _put(
-        repo / "evals/cases/999/EV-999-01.yaml",
-        _case_yaml(1, grader="{type: files, exact: {notes.md: notes.md}}"),
+        repo / "evals/cases/sync/case-1.yaml",
+        _case_yaml(grader="{type: files, exact: {notes.md: notes.md}}"),
     )
-    _put(repo / "evals/cases/999/expected/notes.md", "hi\n")
+    _put(repo / "evals/cases/sync/expected/notes.md", "hi\n")
     calls = _sessions(1)
     calls[0]["write"] = {"notes.md": "hi\n"}
-    code, out = _main(repo, ["--spec", "999"], calls)
+    code, out = _main(repo, ["--skill", "sync"], calls)
     data = _json(out)
     rep = json.loads((repo / data["report"]).read_text(encoding="utf-8"))
     files = next(g for g in rep["runs"][0]["graders"] if g["type"] == "files")
@@ -882,90 +985,33 @@ def test_the_file_graders_get_the_runs_repo_and_the_cases_expected_folder(
     assert rep["runs"][0]["grader"] == "approval"
 
 
-def _affected(monkeypatch: pytest.MonkeyPatch, specs: List[str]) -> None:
-    monkeypatch.setattr(affected_specs, "specs_for", lambda base, root: specs)
-
-
-def test_affected_base_runs_the_specs_the_change_affects(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1, "pending"))
-    _affected(monkeypatch, ["999"])
+def test_the_step_summary_gets_the_one_line_result(repo: Path, tmp_path: Path) -> None:
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml("pending"))
     summary = tmp_path / "summary.md"
     environ = {**_environ(), "GITHUB_STEP_SUMMARY": str(summary)}
-    code, out = _main(repo, ["--affected-base", "origin/main"], environ=environ)
+    code, out = _main(repo, [], environ=environ)
     data = _json(out)
     assert code == 0 and data["counts"]["pending"] == 1
-    assert (repo / data["report"]).is_file()
     assert "Evals: exit 0" in summary.read_text(encoding="utf-8")
-
-
-def test_affected_base_with_no_affected_spec_is_skipped(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _affected(monkeypatch, [])
-    summary = tmp_path / "summary.md"
-    environ = {"GITHUB_STEP_SUMMARY": str(summary)}  # skipped needs no key
-    code, out = _main(repo, ["--affected-base", "origin/main"], environ=environ)
-    assert code == 0 and _json(out)["skipped"]
-    assert "skipped" in summary.read_text(encoding="utf-8")
-    assert not (repo / "evals" / "runs").exists()
-
-
-def test_affected_base_without_a_key_is_exit_2_and_never_prints_it(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    _affected(monkeypatch, ["999"])
-    for environ in ({}, {"ANTHROPIC_API_KEY": ""}):
-        code, out = _main(repo, ["--affected-base", "origin/main"], environ=environ)
-        assert code == 2 and "ANTHROPIC_API_KEY" in _json(out)["error"]
-    assert _calls_made(repo.parent) == 0
 
 
 def test_a_run_without_an_exported_key_is_exit_2_and_a_listing_needs_none(
     repo: Path,
 ) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
     code, out = _main(repo, [], environ={"PATH": os.environ.get("PATH", "")})
-    assert code == 2 and "ANTHROPIC_API_KEY" in _json(out)["error"]
+    error = _json(out)["error"]
+    assert code == 2 and "ANTHROPIC_API_KEY" in error and "claude setup-token" in error
     assert _calls_made(repo.parent) == 0
     assert _main(repo, ["--list"], environ={})[0] == 0
 
 
-def test_affected_base_that_cannot_be_read_is_exit_2(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def broken(base: str, root: Path) -> List[str]:
-        raise ValueError("bad map")
-
-    monkeypatch.setattr(affected_specs, "specs_for", broken)
-    code, out = _main(repo, ["--affected-base", "origin/main"])
-    assert code == 2 and "affected specs" in _json(out)["error"]
-
-
-def test_affected_base_failure_names_what_git_said(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def broken(base: str, root: Path) -> List[str]:
-        raise subprocess.CalledProcessError(
-            128, "git", stderr=b"\nfatal: bad revision 'origin/gone...HEAD'\n"
-        )
-
-    monkeypatch.setattr(affected_specs, "specs_for", broken)
-    code, out = _main(repo, ["--affected-base", "origin/gone"])
-    error = _json(out)["error"]
-    assert code == 2 and "bad revision 'origin/gone...HEAD'" in error
-
-
-def test_list_with_affected_base_needs_no_key(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    _affected(monkeypatch, ["999"])
-    code, out = _main(repo, ["--affected-base", "origin/main", "--list"], environ={})
-    assert code == 0 and [c["id"] for c in _json(out)["cases"]] == ["EV-999-01"]
-    assert _calls_made(repo.parent) == 0
+@needs_sandbox
+def test_a_run_with_only_the_account_token_starts(repo: Path) -> None:
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    environ = {"PATH": os.environ.get("PATH", ""), "CLAUDE_CODE_OAUTH_TOKEN": KEY}
+    assert _main(repo, [], environ=environ)[0] != 2
+    assert _calls_made(repo.parent) > 0
 
 
 def test_two_runs_in_one_second_get_different_folders(
@@ -991,9 +1037,199 @@ def test_two_runs_in_one_second_get_different_folders(
 
 @pytest.mark.skipif(not paths.IS_WINDOWS, reason="the guard only fires on Windows")
 def test_windows_gets_an_error_row_naming_the_supported_systems(repo: Path) -> None:
-    _put(repo / "evals/cases/999/EV-999-01.yaml", _case_yaml(1))
-    code, out = _main(repo, ["--spec", "999"], _sessions(1))
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    code, out = _main(repo, ["--skill", "sync"], _sessions(1))
     bad = _json(out)["not_passed"][0]
     assert code == 1 and bad["status"] == "error"
     assert "macOS or Linux" in bad["reason"]
     assert _calls_made(repo.parent) == 0
+
+
+# Repeat and rerun
+
+
+def _two_cases(repo: Path) -> None:
+    for number in (1, 2):
+        _put(
+            repo / f"evals/cases/sync/case-{number}.yaml",
+            _case_yaml(
+                grader="{type: files, none: true}\n  - {type: text, contains: bye}",
+            ),
+        )
+
+
+def _report(repo: Path, out: str) -> Dict[str, Any]:
+    rep: Dict[str, Any] = json.loads(
+        (repo / _json(out)["report"]).read_text(encoding="utf-8")
+    )
+    return rep
+
+
+@needs_sandbox
+def test_repeat_runs_each_case_that_many_times_and_numbers_the_rows(
+    repo: Path,
+) -> None:
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml())
+    code, out = _main(repo, ["--skill", "sync", "--repeat", "3"], _sessions(3))
+    rep = _report(repo, out)
+    assert code == 0 and _calls_made(repo.parent) == 3
+    assert [r["repeat"] for r in rep["runs"]] == [1, 2, 3]
+    assert len({r["transcript"] for r in rep["runs"]}) == 3
+    assert rep["cost_usd"] == pytest.approx(0.03)
+
+
+@needs_sandbox
+def test_a_failing_repeat_keeps_its_retries_and_the_others_still_run(
+    repo: Path,
+) -> None:
+    _retry_case(repo)
+    code, out = _main(repo, ["--skill", "sync", "--repeat", "2"], _sessions(6))
+    rep = _report(repo, out)
+    assert code == 1 and _calls_made(repo.parent) == 6
+    assert [len(r["attempts"]) for r in rep["runs"]] == [3, 3]
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "x"])
+def test_a_bad_repeat_is_exit_2(repo: Path, value: str) -> None:
+    _retry_case(repo)
+    code, out = _main(repo, ["--skill", "sync", "--repeat", value], _sessions(1))
+    assert code == 2 and "repeat" in _json(out)["error"]
+    assert _calls_made(repo.parent) == 0
+
+
+@needs_sandbox
+def test_rerun_failed_runs_only_the_failed_cases_and_merges_into_that_run(
+    repo: Path,
+) -> None:
+    _two_cases(repo)
+    first = _sessions(4)
+    first[0]["reply"] = "bye"  # case 1 passes, case 2 fails on all three runs
+    _, out = _main(repo, ["--skill", "sync"], first)
+    before = _report(repo, out)
+    assert sorted(p.name for p in (repo / "evals/results/sync").iterdir()) == [
+        "case-1.json"
+    ]
+    before_path = _json(out)["report"]
+    assert [r["status"] for r in before["runs"]] == ["pass", "fail"]
+
+    code, out = _main(repo, ["--rerun-failed"], [{"reply": "bye"}])
+    after = _report(repo, out)
+    assert code == 0 and _calls_made(repo.parent) == 1
+    assert repo / _json(out)["report"] == repo / before_path
+    assert [(r["name"], r["status"]) for r in after["runs"]] == [
+        ("sync/case-1", "pass"),
+        ("sync/case-2", "pass"),
+    ]
+    assert after["runs"][0] == before["runs"][0]
+    assert after["counts"] == {"pass": 2, "fail": 0, "pending": 0, "error": 0}
+    assert after["exit_code"] == 0 and after["started"] == before["started"]
+    assert after["cost_usd"] == pytest.approx(before["cost_usd"] + 0.01)
+    assert after["model_seen"] == before["model_seen"]
+    assert after["claude_code_seen"] == before["claude_code_seen"]
+    assert (repo / "evals/results/sync/case-2.json").is_file()
+    code, out = _main(repo, [], [{"reply": "bye"}])  # nothing is stale
+    assert code == 0 and _calls_made(repo.parent) == 0
+
+
+@needs_sandbox
+def test_rerun_failed_counts_the_first_attempts_of_every_repeat_of_the_path(
+    repo: Path,
+) -> None:
+    _retry_case(repo)
+    calls = _sessions(2)
+    calls[1]["reply"] = "bye"  # repeat 1 fails, repeat 2 passes
+    _main(repo, ["--skill", "sync", "--repeat", "2", "--retries", "0"], calls)
+    _main(repo, ["--rerun-failed", "--retries", "0"], [{"reply": "bye"}])
+    entry = json.loads((repo / "evals/results/sync/case-1.json").read_text("utf-8"))
+    # the failed first try of repeat 1 still counts: a flake is not hidden
+    assert entry["-"]["first_attempt"] == {"passed": 1, "total": 2}
+    assert entry["-"]["attempts"] == 3
+
+
+def test_an_old_rows_folders_come_from_its_transcripts(tmp_path: Path) -> None:
+    run = "evals/runs/T-2/sync/case-1-repeat1"
+    row = {
+        "name": "sync/case-1",
+        "path": "-",
+        "repeat": 1,
+        "transcript": f"{run}-retry1/-/transcript.jsonl",
+        "attempts": [
+            {"transcript": f"{run}/-/p2/transcript.jsonl"},
+            {"transcript": None},  # a try that never started
+            {"transcript": f"{run}-retry1/-/transcript.jsonl"},
+        ],
+    }
+    assert run_evals._tried(tmp_path, row) == [
+        tmp_path / run / "-",
+        tmp_path / f"{run}-retry1" / "-",
+    ]
+
+
+@needs_sandbox
+def test_a_case_is_recorded_once_its_runs_end_so_a_stop_keeps_it(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _two_cases(repo)
+    execute = run_evals._execute
+    started: List[str] = []
+
+    def stop_at_the_second(run: Any, case: Dict[str, Any], *args: Any) -> Any:
+        started.append(case["name"])
+        if len(started) == 2:
+            raise KeyboardInterrupt
+        return execute(run, case, *args)
+
+    monkeypatch.setattr(run_evals, "_execute", stop_at_the_second)
+    with pytest.raises(KeyboardInterrupt):
+        _main(repo, ["--skill", "sync"], [{"reply": "bye"}])
+    assert (repo / "evals/results/sync/case-1.json").is_file()
+
+
+@needs_sandbox
+def test_rerun_failed_takes_a_run_folder_and_never_a_following_word(
+    repo: Path,
+) -> None:
+    _two_cases(repo)
+    _, out = _main(repo, ["--skill", "sync", "--retries", "0"], _sessions(2))
+    run = (repo / _json(out)["report"]).parent
+    code, out = _main(repo, ["--rerun-failed", "later"], _sessions(2))
+    assert code == 2 and "later" in _json(out)["error"]
+    assert _calls_made(repo.parent) == 0
+    fixed = [dict(c, reply="bye") for c in _sessions(2)]
+    code, out = _main(repo, [f"--rerun-failed={run}"], fixed)
+    assert code == 0 and _calls_made(repo.parent) == 2
+    assert repo / _json(out)["report"] == run / "report.json"
+
+
+def test_rerun_failed_with_nothing_failed_exits_0_and_runs_nothing(
+    repo: Path,
+) -> None:
+    _put(repo / "evals/cases/sync/case-1.yaml", _case_yaml("pending"))
+    _main(repo, ["--skill", "sync"])
+    code, out = _main(repo, ["--rerun-failed"])
+    assert code == 0 and "nothing" in _json(out)["message"]
+    assert _calls_made(repo.parent) == 0
+
+
+def test_rerun_failed_without_an_earlier_run_or_with_a_missing_folder_is_exit_2(
+    repo: Path,
+) -> None:
+    code, out = _main(repo, ["--rerun-failed"])
+    assert code == 2 and "no earlier run" in _json(out)["error"]
+    code, out = _main(repo, ["--rerun-failed=evals/runs/nope"])
+    assert code == 2 and "nope" in _json(out)["error"]
+
+
+@pytest.mark.parametrize("extra", [["--repeat", "2"], ["--case", "sync/case-1"]])
+def test_rerun_failed_takes_no_selection_or_repeat(
+    repo: Path, extra: List[str]
+) -> None:
+    code, out = _main(repo, ["--rerun-failed", *extra])
+    assert code == 2 and "--rerun-failed" in _json(out)["error"]
+
+
+def test_the_last_run_is_the_latest_folder_that_holds_a_report(repo: Path) -> None:
+    runs = repo / "evals" / "runs"
+    for name, done in [("T", 1), ("T-2", 1), ("T-10", 1), ("T-11", 0), ("S-3", 1)]:
+        _put(runs / name / ("report.json" if done else "x"), "{}")
+    assert run_evals._last_run(repo) == runs / "T-10"

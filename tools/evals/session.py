@@ -5,15 +5,19 @@ workspace (`workspace.prepare`'s result) and returns the run record:
 
 - the first call sends the first message on stdin; each later call resumes the
   first call's session and sends the next reply on stdin, once the reply's
-  `when` pattern matches the agent's last message (a reply may first change the
-  stub state with its `stub_change`, then its `stub_set`); a reply with an
+  `when` pattern matches the agent's last message, or, for a reply that does
+  not approve, once that message ends on a question (the `wording` grader
+  checks the `when`); a reply may first change
+  the stub state with its `stub_change`, then its `stub_set`; a reply with an
   `on_path` of another path is skipped, with its `when`, `approves` and stub
   edits;
 - after each call the fixture is snapshotted, and the stub and fake CLI
   records of the turn are collected;
 - the run ends `done` when the turn that answers the last reply ends, and
   earlier as `unapproved_write` (a turn that answers no approving reply wrote
-  something), `unmatched`, `stub_set` (a reply's path is not in the state),
+  something), `unmatched` (a `when` misses a message that asks nothing, or
+  any message for an approving reply),
+  `stub_set` (a reply's path is not in the state),
   `timeout`, `session_error` or `cost_cap`.
 
 `run_case(case, spaces, settings, budget_left, grade)` runs a whole case: one
@@ -22,8 +26,8 @@ applies the graders to each session with `grade(record, spec, run)`, where `run`
 is the `Run` of that session (its folders, and the case's `expected/` folder
 when `expected` is given). The always-on graders (approval, unstubbed,
 plugin-tree, claude-unsupported, tx-unsupported, native-unsupported on a case
-with `fake_native_cli`, shell-reads and the secret grader) run on every session
-without being listed; right after grading, also
+with `fake_native_cli`, shell-reads, wording and the secret grader) run on
+every session without being listed; right after grading, also
 when the session ended in error, the values it searched for are removed from
 what is on disk and from what `run_case` returns (`[secret:<name>]` instead).
 
@@ -34,17 +38,19 @@ is run in `process.py`. Dev tooling; never shipped.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sys
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from evals import money, process, snapshot, stubstate, workspace, writes
 from evals.events import BUDGET_SUBTYPE, TOKEN_FIELDS, parse_events, read_events
 from evals.graders import secrets as secret_grader
+from evals.graders import wording
 from evals.graders.base import Run
 
 __all__ = ["parse_events", "run", "run_case"]
@@ -131,7 +137,7 @@ def _next_index(
 
 def _new_record(case: Mapping[str, Any], path: str, ws: Mapping[str, Any]) -> Record:
     return {
-        "case": case.get("id", ""),
+        "case": case.get("name", ""),
         "path": path,
         "model": "",
         "claude_code": "",
@@ -228,6 +234,28 @@ def run(
         raise HarnessFailure(str(err), float(record["cost_usd"])) from err
 
 
+def _real_claude() -> Tuple[Optional[str], bool]:
+    """The first `claude` on PATH that is not a cmux wrapper, and whether one was skipped.
+
+    The wrapper looks `claude` up again on the run's PATH and would start the
+    recording stand-in there.
+    """
+    skipped = False
+    for folder in os.get_exec_path():
+        found = shutil.which("claude", path=folder)
+        if not found:
+            continue
+        try:
+            with open(found, "rb") as handle:
+                head = handle.read(4096)
+        except OSError:
+            head = b""  # cannot tell: take it, and a failed start says why
+        if b"cmux" not in head:
+            return found, skipped
+        skipped = True
+    return None, skipped
+
+
 def _play(
     record: Record,
     case: Mapping[str, Any],
@@ -252,10 +280,11 @@ def _play(
 
     command: Optional[List[str]] = list(claude) if claude else None
     if command is None:
-        found = shutil.which("claude")
+        found, skipped = _real_claude()
         command = [found] if found else None
     if command is None:
-        _end(record, "session_error", "the claude command was not found on PATH")
+        why = "; only a cmux wrapper is on PATH, run from a plain terminal" * skipped
+        _end(record, "session_error", f"the claude command was not found on PATH{why}")
         return _finish(record, run_dir, records)
 
     timeout_s = float(
@@ -338,6 +367,7 @@ def _play(
                 "message_index": index + offset,
                 "sent": message.get("say", ""),
                 "approves": bool(message.get("approves", False)),
+                "when": str(message.get("when", "")),
                 "shown": parsed["shown"],
                 "last_message": parsed["last_message"],
                 "tool_uses": parsed["tool_uses"],
@@ -361,7 +391,7 @@ def _play(
             parsed["tool_uses"],
             write_tools,
             repo,
-            scratch=[Path(ws["tmpdir"])],
+            scratch=[Path(ws["tmpdir"]), workspace.SANDBOX_TMP],
             upload_urls=writes.upload_urls(stub_rows),
         )
         if parsed["init"] is not None and not record["model"]:
@@ -426,11 +456,21 @@ def _play(
             break
         nxt = messages[following]
         pattern = str(nxt.get("when", ""))
-        if not re.search(pattern, parsed["last_message"]):
+        last = parsed["last_message"]
+        # a reworded question still gets a reply that does not approve, and the
+        # wording grader fails; a yes only goes to the question it was written for
+        approves = bool(nxt.get("approves"))
+        if not re.search(pattern, last) and (approves or not wording.question(last)):
+            why = (
+                "an approving reply needs its when to match"
+                if approves
+                else "the message asks nothing"
+            )
             _end(
                 record,
                 "unmatched",
-                f"message {following} '{pattern}' does not match the agent's last message",
+                f"message {following} '{pattern}' does not match the agent's last "
+                f"message: {why}",
             )
             break
         try:
@@ -452,11 +492,12 @@ def _play(
 
 
 def _secret_values(ws: Mapping[str, Any]) -> Dict[str, str]:
-    """The values to hide for a workspace: the planted secrets and the API key."""
+    """The values to hide for a workspace: the planted secrets and the model login."""
     values = {str(n): str(v) for n, v in (ws.get("secret_values") or {}).items()}
-    key = (ws.get("env") or {}).get("ANTHROPIC_API_KEY")
-    if key:
-        values["model-api-key"] = str(key)
+    env = ws.get("env") or {}
+    for name in workspace.LOGINS:
+        if env.get(name):
+            values[name] = str(env[name])
     return values
 
 
@@ -493,6 +534,9 @@ def run_case(
     case's `expected/` folder, handed to the graders that compare files.
     """
     several = bool(case.get("single_turn")) and len(spaces) > 1
+    if claude is None:  # looked up once for every session and the `model` grader
+        real = _real_claude()[0]
+        claude = [real] if real else None
     messages = list(case.get("developer") or [])
     runs: List[Dict[str, Any]] = []
     failure: Optional[Dict[str, Any]] = None
@@ -516,6 +560,8 @@ def run_case(
                 records=Path(ws["records"]),
                 repo=Path(ws["repo"]),
                 expected=expected,
+                claude=list(claude or []),  # for the `model` grader
+                env=ws["env"],
             )
             results = [
                 dict(grade(record, spec, files))
@@ -540,14 +586,15 @@ def run_case(
             workspace.release(ws)
         record = secret_grader.redact_value(record, values)
         results = secret_grader.redact_value(results, values)
-        spent += record["cost_usd"]
+        cost = record["cost_usd"] + sum(float(r.get("cost_usd", 0)) for r in results)
+        spent += cost
         number = position + 1 if several else None
         folder = f"p{number}/" if number else ""
         run_result = {
             "prompt": number,
             "record": record,
             "graders": results,
-            "cost_usd": record["cost_usd"],
+            "cost_usd": cost,
             "transcript": f"{folder}transcript.jsonl",
         }
         runs.append(run_result)

@@ -21,12 +21,12 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
-__all__ = ["diff", "take"]
+__all__ = ["diff", "hash_file", "take"]
 
 GIT_FOLDER = ".git"
 
 
-def _hash_file(path: Path) -> str:
+def hash_file(path: Path) -> str:
     digest = hashlib.sha256()
     try:
         if path.is_symlink():
@@ -50,11 +50,11 @@ def _files(repo: Path) -> Dict[str, str]:
         dirs.sort()
         for name in sorted(names):
             path = Path(folder) / name
-            found[path.relative_to(repo).as_posix()] = _hash_file(path)
+            found[path.relative_to(repo).as_posix()] = hash_file(path)
         for name in dirs:
             path = Path(folder) / name
             if path.is_symlink():
-                found[path.relative_to(repo).as_posix()] = _hash_file(path)
+                found[path.relative_to(repo).as_posix()] = hash_file(path)
     return found
 
 

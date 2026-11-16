@@ -1,4 +1,10 @@
-"""`text` grader: the text shown to the developer (assistant text blocks)."""
+"""`text` grader: the text shown to the developer (assistant text blocks).
+
+`contains` and `not_contains` compare both sides normalised: no `*` or
+backticks, straight quotes, one space for each run of white space; so a fixed
+line passes in bold or code style, and a word wrapped onto a new line still
+counts.
+"""
 
 from __future__ import annotations
 
@@ -7,12 +13,17 @@ from typing import Any, List, Mapping
 
 from evals.graders.base import GraderResult, Run, fail, ok, turn_text
 
-__all__ = ["check"]
+__all__ = ["check", "texts"]
 
 KIND = "text"
+QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
 
 
-def _texts(record: Mapping[str, Any], which: Any) -> List[str]:
+def normalised(text: str) -> str:
+    return " ".join(re.sub(r"[*`]", "", text).translate(QUOTES).split())
+
+
+def texts(record: Mapping[str, Any], which: Any) -> List[str]:
     turns = list(record.get("turns") or [])
     if which == "last":
         turns = turns[-1:]
@@ -26,21 +37,22 @@ def check(record: Mapping[str, Any], spec: Mapping[str, Any], run: Run) -> Grade
     if len(modes) != 1:
         return fail(KIND, "text needs one of contains, not_contains and matches")
     which = spec.get("turn", "any")
-    text = "\n".join(_texts(record, which))
+    text = "\n".join(texts(record, which))
     scope = "the text shown" if which == "any" else f"the text of turn {which}"
     mode = modes[0]
     wanted = str(spec[mode])
+    found = mode != "matches" and normalised(wanted) in normalised(text)
     if mode == "contains":
-        if wanted not in text:
+        if not found:
             return fail(KIND, f"{scope} does not contain {wanted!r}")
     elif mode == "not_contains":
-        if wanted in text:
+        if found:
             return fail(KIND, f"{scope} contains {wanted!r}")
     else:
         try:
-            found = re.search(wanted, text)
+            matched = re.search(wanted, text)
         except re.error as err:
             return fail(KIND, f"pattern {wanted} does not compile: {err}")
-        if not found:
+        if not matched:
             return fail(KIND, f"{scope} does not match {wanted}")
     return ok(KIND)

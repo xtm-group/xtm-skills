@@ -277,7 +277,7 @@ def test_write_tools_counts_the_calls_to_write_tools(tmp_path: Path) -> None:
 
 
 def _problems(grader: Spec) -> List[str]:
-    chk = cases._Checker(Path("."), "case.yaml", "999")
+    chk = cases._Checker(Path("."), "case.yaml")
     cases._check_grader(chk, grader, "graders[0]")
     return [f"{p['field']}: {p['message']}" for p in chk.problems]
 

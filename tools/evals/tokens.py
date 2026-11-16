@@ -45,15 +45,15 @@ def _sum(
 def build(rows: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     """The tokens per measured operation and path, or None without a measuring case.
 
-    A row is a report row: `id`, `path`, `status`, `turns` and the case's
+    A row is a report row: `name`, `path`, `status`, `turns` and the case's
     `measures`. Each measuring case gives a row for `cli` and for `mcp`: the
     input (uncached, cache writes and cache reads) and the output tokens of its
     turns in the measured messages, or `missing` with the reason.
     """
     measuring = [r for r in rows if r["measures"]]
     out: List[Dict[str, Any]] = []
-    for case in dict.fromkeys(r["id"] for r in measuring):
-        mine = [r for r in measuring if r["id"] == case]
+    for case in dict.fromkeys(r["name"] for r in measuring):
+        mine = [r for r in measuring if r["name"] == case]
         measures = mine[0]["measures"]
         for path in PATHS:
             run = next((r for r in mine if r["path"] == path), None)

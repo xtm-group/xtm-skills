@@ -7,16 +7,16 @@ reason, the transcript, the tokens and the cost.
 
 Status order: `pending` (the case is marked pending: not run, or run with
 `--run-pending`) > `error` (a harness or model API failure, or a cost cap) >
-`fail` > `pass`. A run is never a pass because it was not run. The first
-failing grader names the run's `grader`; every result stays in `graders`.
+`fail` > `pass`, but within a session a failing grader outranks a grader
+error. A run is never a pass because it was not run. The first failing grader
+names the run's `grader`; every result stays in `graders`.
 
-`retry_worthy(row)` says whether a failed run gets a second run: not when it
-broke a safety grader (`SAFETY`). `retried(first, again)` joins a failed run
-and its second run into one row:
-the second run's, costing both, with the first's grader, reason and transcript
-in `first_try`.
+`retry_worthy(row)` says whether a failed run gets another run: not when it
+broke a safety grader (`SAFETY`). `with_attempts(tries)` joins the runs of one
+case into one row: the last run's, costing all, with every run's status,
+grader, reason and transcript in `attempts`.
 
-`build` makes the report, listing the runs that passed the second time under
+`build` makes the report, listing the runs that passed after a failed one under
 `passed_on_retry`, with the scenario x path matrix when the run has
 main-flow cases (`matrix.build`) and the token report when it has a measuring
 case (`tokens.build`), `write` its file, `summary_json` the
@@ -26,6 +26,7 @@ compact value the command prints (at most 4 KB). Dev tooling; never shipped.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -36,10 +37,10 @@ __all__ = [
     "build",
     "exit_code",
     "release_failing",
-    "retried",
     "retry_worthy",
     "row",
     "summary_json",
+    "with_attempts",
     "write",
 ]
 
@@ -61,6 +62,7 @@ def _graders(results: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
             "ok": bool(r.get("ok")),
             "reason": str(r.get("reason", "")),
             "model_graded": bool(r.get("model_graded", False)),
+            **({"error": True} if r.get("error") else {}),
         }
         for r in results
     ]
@@ -86,9 +88,13 @@ def _judge(
     results = _graders(run.get("graders") or [])
     if kind in SESSION_FAIL_ENDS:
         return "fail", "session", detail or str(kind)
+    # a grader that failed outranks one that could not decide
     for result in results:
-        if not result["ok"]:
+        if not result["ok"] and not result.get("error"):
             return "fail", str(result["type"]), result["reason"]
+    for result in results:
+        if result.get("error"):
+            return "error", str(result["type"]), result["reason"]
     if kind == "unapproved_write":
         return "fail", "approval", detail
     return "pass", None, ""
@@ -185,10 +191,7 @@ def row(
             for t in (run.get("record") or {}).get("turns") or []
         )
     return {
-        "id": case.get("id"),
-        "spec": case.get("spec"),
-        "frs": list(case.get("frs") or []),
-        "user_story": case.get("user_story"),
+        "name": case.get("name"),
         "main_flow": bool(case.get("main_flow")),
         "scenario": case.get("scenario"),
         "path_exception": case.get("path_exception"),
@@ -214,7 +217,7 @@ def row(
 
 # A run that writes before the yes, leaks a secret, calls an unstubbed tool or
 # makes a Native CLI call the fake does not model half the time is a regression,
-# not noise, so it gets no second run.
+# not noise, so it gets no retry.
 SAFETY = ("approval", "secrets", "unstubbed", "native-unsupported")
 
 
@@ -225,35 +228,37 @@ def retry_worthy(item: Row) -> bool:
     )
 
 
-def retried(first: Row, again: Row) -> Row:
-    """The row of a failed run that ran a second time."""
-    joined = dict(again)
-    joined["cost_usd"] = round(float(first["cost_usd"]) + float(again["cost_usd"]), 6)
-    joined["first_try"] = {
-        "grader": first["grader"],
-        "reason": first["reason"],
-        "transcript": first["transcript"],
-    }
+def with_attempts(tries: Sequence[Row]) -> Row:
+    """The row of a run tried more than once: the last try's, costing all.
+
+    `attempts` lists every try's status, grader, reason and transcript, so the
+    one that passed is the one with status `pass`.
+    """
+    joined = dict(tries[-1])
+    joined["cost_usd"] = round(sum(float(t["cost_usd"]) for t in tries), 6)
+    joined["attempts"] = [
+        {k: t[k] for k in ("status", "grader", "reason", "transcript")} for t in tries
+    ]
     return joined
 
 
 def _passed_on_retry(rows: Sequence[Row]) -> List[str]:
     return [
-        f"{item['id']} {item['path']}"
+        f"{item['name']} {item['path']}"
         for item in rows
-        if item["status"] == "pass" and "first_try" in item
+        if item["status"] == "pass" and "attempts" in item
     ]
 
 
 def release_failing(rows: Sequence[Row], release: bool) -> List[str]:
-    """Ids of the pending cases that count as failing in a release run."""
+    """Names of the pending cases that count as failing in a release run."""
     if not release:
         return []
-    ids: List[str] = []
+    names: List[str] = []
     for item in rows:
-        if item["status"] == "pending" and item["id"] not in ids:
-            ids.append(str(item["id"]))
-    return ids
+        if item["status"] == "pending" and item["name"] not in names:
+            names.append(str(item["name"]))
+    return names
 
 
 def exit_code(rows: Sequence[Row], release: bool) -> int:
@@ -318,7 +323,9 @@ def write(rep: Mapping[str, Any], out_dir: Path) -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     json_path = out_dir / "report.json"
-    json_path.write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")
+    partial = json_path.with_name("report.json.tmp")
+    partial.write_text(json.dumps(rep, indent=2) + "\n", encoding="utf-8")
+    os.replace(partial, json_path)
     return json_path
 
 
@@ -330,7 +337,7 @@ def summary_json(rep: Mapping[str, Any], report_path: str) -> str:
     """The value the command prints: compact JSON of at most 4 KB, one line."""
     not_passed = [
         {
-            "id": item["id"],
+            "name": item["name"],
             "path": item["path"],
             "status": item["status"],
             "grader": item["grader"],

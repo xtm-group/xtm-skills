@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PATHS = ("-", "cli", "mcp")
 # worst first: a failing case is never hidden behind a pending one
 WORST_FIRST = ("error", "fail", "pending", "pass")
-EXCEPTIONS = ("mcp-only-scenario", "mcp-size-limit")
+# `path-independent`: the case checks nothing that differs between the paths
+EXCEPTIONS = ("mcp-only-scenario", "mcp-size-limit", "path-independent")
 SCENARIO_RE = re.compile(r"^US-\d+$")
 OPERATIONS = ("push_source", "push_translations", "pull_source", "pull_translations")
 ONE_PATH = (
@@ -71,8 +72,8 @@ def _main_flow(case: Mapping[str, Any], paths: List[str]) -> List[Problem]:
                 "evals/harness.json and paths: [mcp]",
             )
         )
-    elif exception == "mcp-size-limit" and paths != ["mcp"]:
-        out.append(("path_exception", "mcp-size-limit needs paths: [mcp]"))
+    elif exception is not None and paths != ["mcp"]:
+        out.append(("path_exception", f"{exception} needs paths: [mcp]"))
     elif len(paths) == 1 and paths != ["-"] and exception is None:
         out.append(("paths", ONE_PATH))
     return out
@@ -117,9 +118,9 @@ def _measures(case: Mapping[str, Any], paths: List[str]) -> List[Problem]:
 def build(rows: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     """The scenario x path matrix of the main-flow rows, or None without any.
 
-    A row is a report row: `id`, `path`, `status` and the case's `scenario`,
+    A row is a report row: `name`, `path`, `status` and the case's `scenario`,
     `main_flow` and `path_exception`. Each scenario needs `cli` and `mcp`,
-    but `mcp` only when it is MCP-only or its cases all hit the size limit.
+    but `mcp` only when it is MCP-only or its cases all name a path exception.
     A path's status is the worst of its cases (error, fail, pending, pass), with
     `error` shown as `fail`; a required path with no case is `missing`.
     """
@@ -131,8 +132,8 @@ def build(rows: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
     missing: List[str] = []
     for scenario in dict.fromkeys(r["scenario"] for r in main):
         mine = [r for r in main if r["scenario"] == scenario]
-        size_limit = all(r["path_exception"] == "mcp-size-limit" for r in mine)
-        for path in ("mcp",) if scenario in mcp_only or size_limit else ("cli", "mcp"):
+        one_path = all(r["path_exception"] for r in mine)  # each needs paths: [mcp]
+        for path in ("mcp",) if scenario in mcp_only or one_path else ("cli", "mcp"):
             found = [r for r in mine if r["path"] == path]
             if not found:
                 status = "missing"
@@ -144,8 +145,8 @@ def build(rows: Sequence[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
                     "scenario": scenario,
                     "path": path,
                     "status": "fail" if status == "error" else status,
-                    "cases": [r["id"] for r in found],
-                    "not_passed": [r["id"] for r in found if r["status"] != "pass"],
+                    "cases": [r["name"] for r in found],
+                    "not_passed": [r["name"] for r in found if r["status"] != "pass"],
                 }
             )
     return {"rows": out, "missing": missing}
