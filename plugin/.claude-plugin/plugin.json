@@ -10,7 +10,8 @@
     "./skills/localization-checks",
     "./skills/localization-context",
     "./skills/connect",
-    "./skills/sync"
+    "./skills/sync",
+    "./skills/feedback"
   ],
   "mcpServers": "./.mcp.json"
 }
