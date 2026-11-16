@@ -41,7 +41,7 @@ Keep in the conversation only: the setup type, the source language and the apps 
 
 1. **GitApp or Native:** write no `.tx/config` and run no `tx` operation.
    - GitApp: go to step I.
-   - Native: Native setup is not available in this version: say so in one sentence, then step H.
+   - Native: go to step N in `SKILL.md`, which ends with its own report instead of step H.
 2. **File-based, before point 3:** route `configure_cli` by `references/cli.md` (its step 3 runs `detect`). When that gives the install offer, make it now, in a message of its own, and wait for the answer before composing the config. Keep `installed` and `token` from the last `detect`. Whatever the route, `.tx/config` is still composed, checked and previewed (points 3 and 4): the route decides only the install offer.
 3. **Not linked:**
    1. **Compose** the text:
@@ -61,10 +61,10 @@ Keep in the conversation only: the setup type, the source language and the apps 
 
 ## H. Report
 
-With GitApp, step I gives the report; skip this step.
+With GitApp, step I gives the report, and with Native, step N; skip this step.
 
 At most five lines, then stop:
 - the project: `<organization>/<name>`, created or chosen, with no URL;
-- the config: "`.tx/config` written, with N resources", "unchanged", or "none (Native writes its own)";
+- the config: "`.tx/config` written, with N resources", or "unchanged";
 - the CLI token: "set", "not set (where it goes …)" or "tx CLI not installed", never a value;
-- the next step, offered and not run: file-based, "Next, I can push the source strings to Transifex (source push)."; Native, Native setup.
+- the next step, offered and not run: "Next, I can push the source strings to Transifex (source push)."

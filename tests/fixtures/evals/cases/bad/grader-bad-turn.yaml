@@ -1,0 +1,20 @@
+id: EV-001-16
+spec: '001'
+frs: [FR-1]
+user_story: US-1
+status: active
+fixture: empty
+stub_state: empty
+developer:
+- {say: hello}
+graders:
+- {type: skills, not_started: ["transifex:sync"], turn: last}
+- {type: skills, first: "transifex:sync", turn: -1}
+- {type: commands, pattern: ls, turn: true}
+- {type: text, contains: hello, turn: "1"}
+# valid: the text grader takes "last"
+- {type: text, contains: hello, turn: last}
+# a grader that takes no turn: reported once, as an unknown option
+- {type: stub_state, query: project, absent: true, turn: 3}
+# past the one scripted message
+- {type: skills, first: "transifex:sync", turn: 1}

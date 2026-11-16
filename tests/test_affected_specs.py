@@ -260,7 +260,22 @@ def test_real_map_gives_each_spec_the_skill_its_cases_start_with() -> None:
         for grader in case["graders"]:
             if grader["type"] == "skills" and "first" in grader:
                 skill = grader["first"].split(":")[-1]
-                assert f"plugin/skills/{skill}/**" in spec_map[case["spec"]], case["id"]
+                path = f"plugin/skills/{skill}/SKILL.md"
+                patterns = spec_map[case["spec"]]
+                assert any(glob_match(p, path) for p in patterns), case["id"]
+
+
+def test_real_map_gives_each_case_its_fixture_and_stub_state() -> None:
+    spec_map = json.loads((ROOT / "evals" / "spec-paths.json").read_text())
+    for case in cases.load({})["cases"]:
+        patterns = spec_map[case["spec"]]
+        state = case["stub_state"]  # a name, or a map built on a base state
+        state = state if isinstance(state, str) else state["base"]
+        for path in (
+            f"evals/fixtures/{case['fixture']}/_fixture.json",
+            f"evals/stub-states/{state}.json",
+        ):
+            assert any(glob_match(p, path) for p in patterns), (case["id"], path)
 
 
 @pytest.mark.parametrize("bad", ["", "**"])

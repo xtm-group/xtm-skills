@@ -1,0 +1,104 @@
+{
+  "note": [
+    "Standalone, for the Native setup case on React: a Vite React app.",
+    "Five hard-coded strings in src/components/SignupForm.jsx, none to confirm: line 4 \"Create your account\" (JSX text), line 5 \"Email address\" (placeholder), line 6 \"Company logo\" (alt), line 7 \"Send the form\" (title) and \"Sign up\" (JSX text).",
+    "No i18n dependency, no Native SDK, no lock file (npm). .env is git-ignored, so the credentials step asks no ignore-rule question.",
+    "Stub native-setup: one file-based project, so the project step shows a list."
+  ],
+  "facts": [
+    {
+      "id": "create-account",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 4,
+      "text": "Create your account"
+    },
+    {
+      "id": "email-placeholder",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 5,
+      "text": "Email address"
+    },
+    {
+      "id": "logo-alt",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 6,
+      "text": "Company logo"
+    },
+    {
+      "id": "submit-title",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 7,
+      "text": "Send the form"
+    },
+    {
+      "id": "submit-text",
+      "kind": "literal_at",
+      "file": "src/components/SignupForm.jsx",
+      "line": 7,
+      "text": "Sign up"
+    },
+    {
+      "id": "react-and-vite",
+      "kind": "dependencies",
+      "file": "package.json",
+      "has": [
+        "react",
+        "react-dom",
+        "vite"
+      ],
+      "lacks": [
+        "i18next",
+        "react-i18next",
+        "react-intl",
+        "vue-i18n",
+        "@angular/localize",
+        "@transifex/native",
+        "@transifex/react",
+        "@transifex/vue2",
+        "@transifex/vue3",
+        "@transifex/angular"
+      ]
+    },
+    {
+      "id": "no-locale-files",
+      "kind": "no_files",
+      "globs": [
+        "*.po",
+        "*.pot",
+        "*.mo",
+        "*.xlf",
+        "*.xliff",
+        "*.arb",
+        "*.strings",
+        "*.resx",
+        "*.properties",
+        "*locales/*",
+        "*locale/*",
+        "*i18n/*",
+        "*lang/*"
+      ]
+    },
+    {
+      "id": "no-lock-file-or-env",
+      "kind": "no_files",
+      "globs": [
+        "package-lock.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "bun.lock",
+        "bun.lockb",
+        ".env",
+        ".env.*"
+      ]
+    },
+    {
+      "id": "one-commit",
+      "kind": "commits",
+      "count": 1
+    }
+  ]
+}

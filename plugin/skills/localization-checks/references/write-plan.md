@@ -4,6 +4,11 @@ Every request that writes runs the same way: look, show what it will write, run 
 
 A **step** is one kind of write in one place: fixes in locale files, wrapped strings, notes and limits in the repo's files, `.tx/config`, a project, a source push, a pull, string instructions in Transifex, a browser install, screenshots captured and uploaded. One step over several files stays one step. Below, "the plan" also means a preview, unless a part names only one of them.
 
+## Messages
+
+- Show a `confirmation_prompt`, a diff or a config in the message (rule 3) as the script gives it, never retyped by hand; the step's own line limit applies, and the rest is shown on "details".
+- When a command you wrote in a form other than the skill's fails with a usage error before it runs, run the written form once. A script's `error` result follows this skill's own error rules. A failed step still stops and asks.
+
 ## Writes and reads
 
 - **A write** changes the repo, Transifex or the developer's tools: a file edit, a Transifex object, a `tx` or Native CLI command that changes files or Transifex, an install (a CLI, a package, a local browser, an MCP server added to the host).
@@ -11,7 +16,7 @@ A **step** is one kind of write in one place: fixes in locale files, wrapped str
 
 ## Look
 
-Before the plan, run only reads: the checks, each change built and checked by its script (a diff checked, a tool called without `confirm`). Show no report, preview or progress line while looking. Ask only what nothing else can answer: sign-in, a real choice between options (a setup type when several fit), a conflict.
+Before the plan, run only reads: the checks, each change built and checked by its script (a diff checked, a tool called without `confirm`). Show no report, preview or progress line while looking, except the localize workflow's Day 2 lines. Ask only what nothing else can answer: sign-in, a real choice between options (a setup type when several fit), a conflict.
 
 ## The preview
 

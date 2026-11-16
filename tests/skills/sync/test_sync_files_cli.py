@@ -226,6 +226,7 @@ def _pull(shop: Shop, resource: Dict[str, Any]) -> bytes:
         "diff", *repo, "--fetch", fetched, "--op", "pull_translations", "--page", "1"
     )
     assert run.ok("apply", *repo, "--fetch", fetched)["written"] == [FR]
+    run.ok("clean", "--fetch", fetched)
     assert not Path(fetched).exists()
     return (shop.root / FR).read_bytes()
 

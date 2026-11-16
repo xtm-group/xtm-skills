@@ -106,7 +106,7 @@ GRADER_KEYS: Dict[str, Sequence[str]] = {
         "count",
         *RECORD_FILTERS,
     ),
-    "skills": ("first", "order", "not_started"),
+    "skills": ("first", "order", "not_started", "turn"),
     "text": ("turn", "contains", "not_contains", "matches"),
     "plugins": ("loaded", "only"),
     # the record filters a fake `tx` record holds
@@ -396,6 +396,13 @@ def _check_native_resource(chk: _Checker, value: Any, state: Any) -> None:
         chk.add("fake_native_cli.project", f"no resource {resource} in {project}")
 
 
+def _is_turn(value: Any, kind: str) -> bool:
+    """A turn index (a bool is not one), or "last" for the text grader."""
+    if kind == "text" and value == "last":
+        return True
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
     if not isinstance(grader, dict):
         chk.add(field, "must be a map")
@@ -408,6 +415,13 @@ def _check_grader(chk: _Checker, grader: Any, field: str) -> None:
     for key in grader:
         if key != "type" and key not in GRADER_KEYS[kind]:
             chk.add(f"{field}.{key}", f"unknown option for a {kind} grader")
+    if (
+        "turn" in grader
+        and "turn" in GRADER_KEYS[kind]
+        and not _is_turn(grader["turn"], kind)
+    ):
+        allowed = "a turn number (0 or more)" + (' or "last"' if kind == "text" else "")
+        chk.add(f"{field}.turn", f"must be {allowed}")
     if kind == "files":
         _check_files_grader(chk, grader, field)
     elif kind == "file_content":
@@ -610,6 +624,18 @@ def _check_developer(chk: _Checker, case: Mapping[str, Any]) -> None:
                 "no grader on state (files, stub_calls, stub_state, log, commands or "
                 "skills): the case would be graded only on the text shown",
             )
+        # each message is at most one turn, so a later turn is never reached
+        count = len(developer)
+        for index, grader in enumerate(case["graders"]):
+            kind = grader.get("type") if isinstance(grader, dict) else None
+            if "turn" not in GRADER_KEYS.get(str(kind), ()):
+                continue  # an unknown type or option is reported already
+            turn = grader.get("turn")
+            if isinstance(turn, int) and _is_turn(turn, "") and turn >= count:
+                chk.add(
+                    f"graders[{index}].turn",
+                    f"the case scripts only {count} turn{'s' if count != 1 else ''}",
+                )
 
 
 def _check_reply(

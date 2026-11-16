@@ -919,6 +919,47 @@ def test_redaction_reaches_the_session_logs_and_the_temp_files(tmp_path: Path) -
     assert (run_dir / "tmp" / "blob.bin").read_bytes() == b"\xff\xfe\x00 not text"
 
 
+def test_skills_turn_checks_the_skills_started_in_that_turn() -> None:
+    from evals.graders import skills as skills_grader
+
+    record = {
+        "init": {"skills": ["transifex:localize", "transifex:sync"]},
+        "turns": [
+            {"index": 0, "tool_uses": [{"name": "Skill", "input": {"skill": "sync"}}]},
+            {"index": 1, "tool_uses": []},
+            {"index": 2, "tool_uses": [{"name": "Skill", "input": {"skill": "sync"}}]},
+            {
+                "index": 3,
+                "tool_uses": [{"name": "Skill", "input": {"skill": "localize"}}],
+            },
+        ],
+    }
+    _, run = _load("graders-good")
+    # a skill started again in a later turn counts for that turn
+    assert skills_grader.started(record) == ["transifex:sync", "transifex:localize"]
+    # turn 0 filters too, though it is falsy
+    assert skills_grader.started(record, turn=0) == ["transifex:sync"]
+    assert skills_grader.started(record, turn=2) == ["transifex:sync"]
+    assert skills_grader.check(record, {"first": "transifex:sync", "turn": 2}, run)[
+        "ok"
+    ]
+    failed = skills_grader.check(record, {"first": "transifex:sync", "turn": 1}, run)
+    assert not failed["ok"]
+    assert "turn 1" in failed["reason"]
+    # every check names the turn it was scoped to
+    for spec in (
+        {"order": ["transifex:localize"], "turn": 2},
+        {"not_started": ["transifex:sync"], "turn": 2},
+    ):
+        result = skills_grader.check(record, spec, run)
+        assert not result["ok"] and "in turn 2" in result["reason"], spec
+    # a turn the run never reached fails instead of passing `not_started`
+    missing = skills_grader.check(
+        record, {"not_started": ["transifex:localize"], "turn": 5}, run
+    )
+    assert not missing["ok"] and "no turn 5" in missing["reason"]
+
+
 def test_skills_names_a_skill_called_without_its_plugin() -> None:
     from evals.graders import skills as skills_grader
 

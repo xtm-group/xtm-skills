@@ -2,7 +2,10 @@
   "mcpServers": {
     "transifex": {
       "type": "http",
-      "url": "https://mcp.transifex.ai/mcp"
+      "url": "https://mcp.transifex.ai/mcp",
+      "headers": {
+        "X-Transifex-Plugin": "transifex/0.1.0"
+      }
     }
   }
 }

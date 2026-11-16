@@ -59,3 +59,9 @@ def test_a_rule_several_skills_repeat_is_one_text() -> None:
     hand_off = _paragraphs("**Workflow hand-off.**", " Asked for alone")
     assert len(reading) == 5 and len(set(reading.values())) == 1, reading
     assert len(hand_off) == 4 and len(set(hand_off.values())) == 1, hand_off
+    asking = _paragraphs("**Asking questions.**", " Start questions")
+    again = _paragraphs("**Every new request starts the skill again.**", "\0")
+    several = _paragraphs("**Several skills in one request.**", " On a repo with")
+    assert len(asking) == 5 and len(set(asking.values())) == 1, asking
+    assert len(again) == 5 and len(set(again.values())) == 1, again
+    assert len(several) == 3 and len(set(several.values())) == 1, several

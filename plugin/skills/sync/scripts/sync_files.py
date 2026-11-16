@@ -127,8 +127,8 @@ drops, or the reviewed translations the push overwrites, and names their files;
 fetched copy of each file the pull preview lists (or of `PATHS`) over the local
 one, with the local file's UTF-8 byte-order mark and line endings, creating it
 and its folders when new; it skips a file changed since the
-preview, missing from the fetch or that can't be written, and removes the fetch
-folder when it skips none. It refuses every write when a target leaves the repo.
+preview, missing from the fetch or that can't be written. It refuses every
+write when a target leaves the repo; `clean` removes the fetch folder after it.
 
 `sync_files.py diff --fetch FOLDER --op push_source --after EARLIER [--failed
 PATHS]` checks a push: FOLDER is a fetch made after it, EARLIER the fetch whose preview was
@@ -974,7 +974,7 @@ def fetch(
 
 def _record(folder: str) -> Dict[str, Any]:
     """The `fetch.json` of a folder `fetch` made."""
-    # only such a folder, which `apply` and `clean` remove
+    # only such a folder, which `clean` removes
     made = Path(folder).name.startswith("transifex-sync-") and os.path.normcase(
         os.path.realpath(Path(folder).parent)
     ) == os.path.normcase(os.path.realpath(tempfile.gettempdir()))
@@ -2306,10 +2306,7 @@ def _apply_main(args: List[str]) -> None:
     result = apply(
         Path(options.get("--repo", record.get("repo", "."))), Path(folder), digests
     )
-    # a skipped file is previewed again from this folder
-    if not result["skipped"]:
-        _remove(folder)
-    ok(result)
+    ok(result)  # the closing `clean` removes the folder
 
 
 def _remove(folder: str) -> None:

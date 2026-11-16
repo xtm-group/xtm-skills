@@ -106,6 +106,11 @@ BAD: List[Tuple[str, str]] = [
     ("stub-calls-no-tool", "graders[0].tool"),
     ("log-record-bad", "graders[0].record"),
     ("log-record-bad", "graders[1].record"),
+    ("grader-bad-turn", "graders[0].turn"),
+    ("grader-bad-turn", "graders[1].turn"),
+    ("grader-bad-turn", "graders[2].turn"),
+    ("grader-bad-turn", "graders[3].turn"),
+    ("grader-bad-turn", "graders[6].turn"),
 ]
 
 
@@ -118,6 +123,24 @@ def test_bad_case_is_rejected_naming_file_and_field(
     result = _load(root)
     assert _find(result["problems"], name, field), result["problems"]
     assert result["cases"] == []
+
+
+def test_a_text_grader_may_grade_the_last_turn(tmp_path: Path) -> None:
+    root = _make_root(tmp_path)
+    _place(root, "bad", ["grader-bad-turn"])
+    assert _find(_load(root)["problems"], "grader-bad-turn", "graders[4].turn") is None
+
+
+def test_a_turn_on_a_grader_that_takes_none_is_reported_once(tmp_path: Path) -> None:
+    root = _make_root(tmp_path)
+    _place(root, "bad", ["grader-bad-turn"])
+    found = [
+        p
+        for p in _load(root)["problems"]
+        if p["file"].endswith("/grader-bad-turn.yaml")
+        and p["field"] == "graders[5].turn"
+    ]
+    assert [p["message"] for p in found] == ["unknown option for a stub_state grader"]
 
 
 def test_every_bad_fixture_is_listed() -> None:

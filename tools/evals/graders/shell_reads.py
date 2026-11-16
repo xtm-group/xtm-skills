@@ -14,7 +14,9 @@ in the same left-to-right pass as quotes, so a `'` in a comment opens none. A
 part's first word, past redirections, assignments, shell keywords and commands
 that run the next one (`env`, `sudo`, `timeout` and the like), without its
 directory, names what it runs. A part fails the session when that is a file
-tool, a `git` subcommand that prints files, a `$(<file)`, another shell given a
+tool, a `git` subcommand that prints files (`show`, `grep`, `cat-file`, `blame`,
+a patch from `log` and the like, `git diff` that doesn't only list or compare
+copies with `--no-index`), a `$(<file)`, another shell given a
 command string (`bash -c`, `eval`) or a variable, so a chain fails only when one
 of its parts does; it passes for `ls -A` (or `command ls -A`, past an alias)
 with its options first (the listing a step names), the `sed` that drops a created file's
@@ -49,6 +51,23 @@ FILE_TOOLS = {
     "tac", "rev",
 }  # fmt: skip
 GIT_READS = {"show", "grep", "ls-files", "cat-file", "blame"}
+# read by the grader only: the skills show `git diff` to the developer and run
+# it only with `--no-index`, on the copies of the edit loop. These print file
+# content with a patch option, and `git diff` unless it lists or compares only
+GIT_PATCH_READS = {
+    "log",
+    "whatchanged",
+    "stash",
+    "diff-tree",
+    "diff-index",
+    "diff-files",
+}
+PATCH_OPTIONS = {"-p", "-u", "--cc", "--binary"}
+PATCH_PREFIXES = ("--patch", "-U", "--unified", "-L")
+DIFF_WITHOUT_CONTENT = {
+    "--no-index", "--stat", "--numstat", "--shortstat", "--name-only",
+    "--name-status", "--quiet", "--exit-code",
+}  # fmt: skip
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 SEARCH_TOOLS = {"grep", "egrep", "ls", "find"}
 # the options of a tool whose value is the next word
@@ -166,13 +185,14 @@ def problem(command: str, can_search: bool = True) -> Optional[str]:
         if name == "eval" or (name in SHELLS and any(_has_c(w) for w in args[0])):
             return f"a command run through another shell ({name})"
         if name == "git":
-            sub = _git_subcommand(words[1:])
+            sub, rest = git_subcommand(words[1:])
             if sub == "ls-files" and not can_search:
                 if len(parts) > 1:
                     return "a shell search piped or chained (git ls-files)"
                 continue
-            if sub in GIT_READS:
-                return f"a file read through the shell (git {sub})"
+            found = git_read_problem(words[1:]) or _git_content_read(sub, rest)
+            if found:
+                return found
             continue
         gnu = GNU_ONLY.get(name)
         if gnu and any(gnu[0].fullmatch(w) or w in gnu[1] for w in args[0]):
@@ -318,17 +338,45 @@ def _has_c(option: str) -> bool:
     return option.startswith("-") and not option.startswith("--") and "c" in option
 
 
-def _git_subcommand(args: List[str]) -> Optional[str]:
-    """The subcommand of a `git` command, past its global options."""
+def git_read_problem(args: List[str]) -> Optional[str]:
+    """Why a `git` command, given its words past `git`, prints files, else
+    None. Used by the grader and the shipped-text check alike."""
+    subcommand, _ = git_subcommand(args)
+    if subcommand in GIT_READS:
+        return f"a file read through the shell (git {subcommand})"
+    return None
+
+
+def _git_content_read(subcommand: Optional[str], rest: List[str]) -> Optional[str]:
+    """Why a `git` command prints file content as a patch, else None."""
+    patch = any(
+        w in PATCH_OPTIONS or w.startswith(PATCH_PREFIXES) or re.fullmatch(r"-\d+p", w)
+        for w in rest
+    )
+    if (
+        (
+            subcommand == "diff"
+            and (patch or not DIFF_WITHOUT_CONTENT.intersection(rest))
+        )
+        or (subcommand in GIT_PATCH_READS and patch)
+        or (subcommand == "format-patch" and "--stdout" in rest)
+    ):
+        return f"a file read through the shell (git {subcommand})"
+    return None
+
+
+def git_subcommand(args: List[str]) -> Tuple[Optional[str], List[str]]:
+    """The subcommand of a `git` command, past its global options, and the
+    words after it."""
     skip = False
-    for word in args:
+    for index, word in enumerate(args):
         if skip:
             skip = False
         elif word in ("-c", "-C", "--git-dir", "--work-tree", "--namespace"):
             skip = True
         elif not word.startswith("-"):
-            return word
-    return None
+            return word, args[index + 1 :]
+    return None, []
 
 
 def _option_after_path(args: List[str]) -> bool:

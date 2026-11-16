@@ -4,6 +4,7 @@
     ".github/workflows/ci.yml",
     "tools/checks/**",
     "evals/fixtures/empty/**",
+    "evals/fixtures/shop-linked/**",
     "evals/cases/001/**",
     "tools/run_evals.py",
     "tools/evals/**",
@@ -21,6 +22,7 @@
     "evals/stub-states/**"
   ],
   "003": [
+    "plugin/scripts/native_env.py",
     "plugin/.mcp.json",
     "plugin/.claude-plugin/**",
     "plugin/scripts/android_parser.py",
@@ -51,6 +53,7 @@
     "tools/evals/fakes/**"
   ],
   "005": [
+    "plugin/scripts/native_env.py",
     "plugin/scripts/locale_check.py",
     "plugin/scripts/locale_entries.py",
     "plugin/scripts/json_parser.py",
@@ -92,6 +95,7 @@
     "tools/evals/graders/stub_state.py"
   ],
   "006": [
+    "plugin/scripts/native_env.py",
     "plugin/scripts/locale_check.py",
     "plugin/scripts/locale_entries.py",
     "plugin/scripts/json_parser.py",
@@ -134,6 +138,7 @@
     "tools/evals/graders/stub_state.py"
   ],
   "010": [
+    "plugin/scripts/native_env.py",
     "tools/evals/stubs/**",
     "tools/evals/fakes/**",
     "tools/evals/paths.py",
@@ -257,6 +262,7 @@
     "evals/cases/012/**"
   ],
   "013": [
+    "plugin/scripts/native_env.py",
     "tools/evals/stubs/**",
     "tools/evals/fakes/**",
     "tools/evals/paths.py",
@@ -333,12 +339,15 @@
     "evals/fixtures/shop-broken-source/**",
     "evals/fixtures/shop-linked/**",
     "evals/fixtures/shop-linked-wip/**",
+    "evals/fixtures/shop-unlinked/**",
     "evals/stub-states/shop-unlinked.json",
     "evals/stub-states/shop-linked.json",
     "evals/stub-states/shop-linked-wip.json",
-    "evals/cases/018/**"
+    "evals/cases/018/**",
+    "evals/fixtures/shop-linked-committed/**"
   ],
   "021": [
+    "plugin/scripts/native_env.py",
     "plugin/scripts/locale_check.py",
     "plugin/scripts/locale_entries.py",
     "plugin/scripts/json_parser.py",
@@ -378,6 +387,16 @@
     "tools/evals/graders/secrets.py",
     "tools/evals/graders/stub_state.py"
   ],
+  "014": [
+    "plugin/skills/localization-checks/**",
+    "plugin/skills/connect/**",
+    "plugin/scripts/**",
+    "evals/fixtures/native-react/**",
+    "evals/fixtures/native-django/**",
+    "evals/fixtures/notes-unlocalized/**",
+    "evals/stub-states/native-setup.json",
+    "evals/cases/014/**"
+  ],
   "015": [
     "tools/evals/stubs/**",
     "tools/evals/fakes/**",
@@ -392,6 +411,7 @@
     "evals/cases/015/**"
   ],
   "017": [
+    "plugin/scripts/native_env.py",
     "tools/evals/stubs/**",
     "tools/evals/fakes/**",
     "tools/evals/workspace.py",
@@ -435,6 +455,7 @@
     "evals/cases/017/**"
   ],
   "016": [
+    "plugin/scripts/native_env.py",
     "tools/evals/stubs/**",
     "tools/evals/fakes/**",
     "plugin/skills/localization-context/**",

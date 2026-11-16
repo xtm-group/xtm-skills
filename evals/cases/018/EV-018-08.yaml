@@ -1,0 +1,23 @@
+id: EV-018-08
+spec: "018"
+frs: [FR-12]
+user_story: US-4
+status: active
+plugins: [plugin]
+fixture: shop-linked-committed
+stub_state: shop-linked
+paths: [mcp]
+developer:
+  # translator context in the request goes to localize too: one plan, no notes row
+  - say: "/transifex:sync push my strings and add notes for translators"
+  - when: '(?is)Push source.*Run this plan\? yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "transifex:localize"}
+  - {type: skills, not_started: ["transifex:localization-context"]}
+  - {type: text, contains: "Push source", turn: 0}
+  - {type: text, contains: "Run this plan? yes / no", turn: 0}
+  - {type: text, not_contains: "Push 1 file? yes / no"}
+  - {type: text, contains: "Nothing was changed.", turn: 1}
+  - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
+  - {type: files, none: true}
