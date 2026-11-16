@@ -62,6 +62,6 @@ def test_a_rule_several_skills_repeat_is_one_text() -> None:
     asking = _paragraphs("**Asking questions.**", " Start questions")
     again = _paragraphs("**Every new request starts the skill again.**", "\0")
     several = _paragraphs("**Several skills in one request.**", " On a repo with")
-    assert len(asking) == 5 and len(set(asking.values())) == 1, asking
+    assert len(asking) == 6 and len(set(asking.values())) == 1, asking
     assert len(again) == 5 and len(set(again.values())) == 1, again
     assert len(several) == 3 and len(set(several.values())) == 1, several
