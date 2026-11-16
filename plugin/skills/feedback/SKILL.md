@@ -45,7 +45,8 @@ Feedback repository: `xtm-group/tx-skills`.
    - `tx` CLI: `tx --version`; if the command is not found, "not installed";
    - host agent and model: what you know about yourself, otherwise "unknown".
 5. **Draft.** Read [references/issue-template.md](references/issue-template.md) and fill it. Leave out every section with no answer. Then remove from the title and body, replacing each with `<removed>`:
-   - API tokens and keys, bearer strings, and values assigned to names like token, key, secret or password;
+   - API tokens and keys, bearer strings, private key blocks (`-----BEGIN ... KEY-----`), and values assigned to names like token, key, secret or password;
+   - URLs and connection strings with a password in them (`scheme://user:pass@host`);
    - email addresses and IP addresses;
    - paths inside the developer's repository, removed whole: no folder or file name from it stays;
    - other home-directory paths (write `~` instead of the home folder);
@@ -54,7 +55,7 @@ Feedback repository: `xtm-group/tx-skills`.
    Count what you removed, by kind.
 6. **Preview.** Show the title and the full body, and say what was removed. Ask "Open a GitHub issue with this text? yes / no". If the developer asks for a change, apply it, clean the text again, and show the preview again.
 7. **Send.**
-   - **Yes, and `gh` is signed in.** Run, with the title in single quotes (each `'` written as `'\''`) and the body between the quoted heredoc markers, so the shell changes nothing:
+   - **Yes, and `gh` is signed in.** Run, with the title on one line in single quotes (each `'` written as `'\''`) and the body between the quoted heredoc markers, so the shell changes nothing. If a line of the body is exactly `FEEDBACK_BODY`, use another marker that is on no line of the body:
      ```
      gh issue create --repo <feedback repository> --title '<title>' --body-file - <<'FEEDBACK_BODY'
      <body>
