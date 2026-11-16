@@ -3,7 +3,7 @@
     uv run python tools/run_evals.py [--case SKILL/BEHAVIOUR] [--skill SKILL]
         [--release] [--run-pending] [--max-cost-usd N]
         [--json PATH] [--list] [--retries N]
-        [--deadline-minutes N] [--repeat N] [--rerun-failed[=RUN_DIR]]
+        [--deadline-minutes N] [--repeat N] [--jobs N] [--rerun-failed[=RUN_DIR]]
     uv run python tools/run_evals.py check
     uv run python tools/run_evals.py skip-run [--case SKILL/BEHAVIOUR] [--skill SKILL]
 
@@ -12,7 +12,8 @@ may repeat: values of one selector OR, the two selectors AND; with none, only
 the stale and missing paths of each case run (`tools/evals/fingerprints.py`: a path
 that passed is recorded in `evals/results/<skill>/<behaviour>.json` and goes
 stale when a file its run depended on changes; `--release` and `--repeat` run
-every case). Each case runs once per path; a run that fails
+every case). Each case runs once per path, its paths one after the other; the
+cases run `--jobs N` at a time (4 by default). A run that fails
 (not one that errors) runs again, up to `retries` more times (`--retries N`, else
 `retries` in `evals/harness.json`). The row is the last run's, with every run's
 status, grader, reason and transcript in `attempts`, and the report lists a case
@@ -24,7 +25,8 @@ at once, with no more runs. Pending cases are reported `pending` and not run
 pending cases as failing, and a Claude Code version other than the pinned one
 as an error. Every run has a cost cap:
 `--max-cost-usd`, or `max_cost_usd` in `evals/harness.json`; once it is spent,
-the remaining runs are errors and none starts. Without `--list`, a run that starts
+the remaining runs are errors and none starts (the cases already running may
+take it over by up to one session budget each). Without `--list`, a run that starts
 a case needs `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (from `claude
 setup-token`) exported: the runs have no other login.
 `--deadline-minutes N` bounds the whole run: a session ends as `timeout` when it
@@ -62,7 +64,9 @@ import math
 import os
 import re
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import (
@@ -104,6 +108,8 @@ ALWAYS_ON: List[Dict[str, Any]] = [
 NATIVE_UNSUPPORTED: Dict[str, Any] = {"type": "native-unsupported"}
 LIMIT = 4096
 SHOWN_PROBLEMS = 20
+# cases run at once: each is a model session that mostly waits on the API
+JOBS = 4
 
 
 def always_on_for(case: Mapping[str, Any]) -> List[Dict[str, Any]]:
@@ -162,6 +168,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--retries", type=_whole(0), default=None)
     parser.add_argument("--deadline-minutes", type=_cap, default=None)
     parser.add_argument("--repeat", type=_whole(1), default=1)
+    parser.add_argument("--jobs", type=_whole(1), default=JOBS)
     parser.add_argument("--rerun-failed", nargs="?", default=None)
     return parser
 
@@ -257,6 +264,19 @@ class _Run:
     claude: Optional[Sequence[str]]
     old: Mapping[str, Any]  # the report of the run a `--rerun-failed` reruns
     rerun_dir: Path
+
+
+class _Spend:
+    """What the run has spent so far, shared by the cases that run at once."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.total = 0.0
+
+    def add(self, amount: float) -> float:
+        with self._lock:
+            self.total += amount
+            return self.total
 
 
 def _execute(
@@ -539,7 +559,7 @@ def _run_path(
     case: Dict[str, Any],
     path: str,
     repeats: Sequence[Optional[int]],
-    spent: float,
+    spend: _Spend,
 ) -> List[report.Row]:
     """Run the repeats of a case on a path and record its result at once, so a
     run stopped later keeps it."""
@@ -553,10 +573,10 @@ def _run_path(
     rows: List[report.Row] = []
     ran: List[fingerprints.Ran] = []
     for repeat in repeats:
-        row = _row(run, case, path, repeat, spent)
+        row = _row(run, case, path, repeat, spend.total)
         if repeat is not None:
             row["repeat"] = repeat
-        spent += float(row["cost_usd"])
+        spent = spend.add(float(row["cost_usd"]))
         rows.append(row)
         ran.append((case, row, _dirs(run.folder, row)))
         sys.stderr.write(
@@ -761,17 +781,26 @@ def main(
         old=old,
         rerun_dir=rerun_dir,
     )
-    rows: List[report.Row] = []
-    spent = 0.0
-    plan = _plan(selected, failed, args.repeat, args.run_pending)
-    for (_, path), (case, repeats) in plan.items():
-        done = _run_path(run, case, path, repeats, spent)
-        spent += sum(float(r["cost_usd"]) for r in done)
-        rows += done
+    # a case's paths run one after the other (they share its result file); the
+    # cases run `--jobs` at a time
+    by_case: Dict[str, List[Tuple[Dict[str, Any], str, List[Optional[int]]]]] = {}
+    for (name, path), (case, repeats) in _plan(
+        selected, failed, args.repeat, args.run_pending
+    ).items():
+        by_case.setdefault(name, []).append((case, path, repeats))
+    spend = _Spend()
+
+    def run_case(
+        items: List[Tuple[Dict[str, Any], str, List[Optional[int]]]],
+    ) -> List[report.Row]:
+        return [r for c, p, n in items for r in _run_path(run, c, p, n, spend)]
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        rows = [r for done in pool.map(run_case, by_case.values()) for r in done]
     return _write(
         run,
         rows,
-        spent,
+        spend.total,
         moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
         selection,
         warnings,

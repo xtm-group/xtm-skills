@@ -779,7 +779,9 @@ def test_max_cost_usd_overrides_the_harness_cap_and_the_spent_cap_stops_the_rest
 ) -> None:
     for number in (1, 2, 3):
         _put(repo / f"evals/cases/sync/case-{number}.yaml", _case_yaml())
-    code, out = _main(repo, ["--skill", "sync", "--max-cost-usd", "0.01"], _sessions(3))
+    code, out = _main(
+        repo, ["--skill", "sync", "--max-cost-usd", "0.01", "--jobs", "1"], _sessions(3)
+    )
     data = _json(out)
     assert data["max_cost_usd"] == 0.01
     assert code == 1
@@ -1104,7 +1106,7 @@ def test_rerun_failed_runs_only_the_failed_cases_and_merges_into_that_run(
     _two_cases(repo)
     first = _sessions(4)
     first[0]["reply"] = "bye"  # case 1 passes, case 2 fails on all three runs
-    _, out = _main(repo, ["--skill", "sync"], first)
+    _, out = _main(repo, ["--skill", "sync", "--jobs", "1"], first)
     before = _report(repo, out)
     assert sorted(p.name for p in (repo / "evals/results/sync").iterdir()) == [
         "case-1.json"
@@ -1181,7 +1183,7 @@ def test_a_case_is_recorded_once_its_runs_end_so_a_stop_keeps_it(
 
     monkeypatch.setattr(run_evals, "_execute", stop_at_the_second)
     with pytest.raises(KeyboardInterrupt):
-        _main(repo, ["--skill", "sync"], [{"reply": "bye"}])
+        _main(repo, ["--skill", "sync", "--jobs", "1"], [{"reply": "bye"}])
     assert (repo / "evals/results/sync/case-1.json").is_file()
 
 
@@ -1233,3 +1235,18 @@ def test_the_last_run_is_the_latest_folder_that_holds_a_report(repo: Path) -> No
     for name, done in [("T", 1), ("T-2", 1), ("T-10", 1), ("T-11", 0), ("S-3", 1)]:
         _put(runs / name / ("report.json" if done else "x"), "{}")
     assert run_evals._last_run(repo) == runs / "T-10"
+
+
+@needs_sandbox
+def test_cases_run_at_once_and_each_records_its_own_result(repo: Path) -> None:
+    for name in ("case-1", "case-2", "case-3"):
+        _put(repo / f"evals/cases/sync/{name}.yaml", _case_yaml())
+    code, out = _main(repo, ["--skill", "sync", "--jobs", "3"], _sessions(3))
+    assert code == 0 and _json(out)["counts"]["pass"] == 3
+    for name in ("case-1", "case-2", "case-3"):
+        assert (repo / f"evals/results/sync/{name}.json").is_file()
+
+
+def test_jobs_must_be_at_least_one(repo: Path) -> None:
+    code, out = _main(repo, ["--jobs", "0"])
+    assert code == 2 and "jobs" in _json(out)["error"]
