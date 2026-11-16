@@ -147,7 +147,7 @@ SERVER_SHAPE = re.compile(
 )
 
 NATIVE_RUN_LINE = re.compile(
-    r"L=\$\(mktemp\); (?P<command>.+) < /dev/null > \"\$L\" 2>&1; "
+    r"L=\$\(mktemp \"\$\{TMPDIR:-/tmp\}/tx\.XXXXXX\"\); (?P<command>.+) < /dev/null > \"\$L\" 2>&1; "
     r"echo \"exit \$\?\"; grep -E '[^']*' \"\$L\" \| grep -v 'complete log' "
     r"\| cut -c1-200 \| tail -n \d+; rm -f \"\$L\"",
     re.S,

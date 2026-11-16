@@ -370,9 +370,10 @@ ENV_SEARCH = (
 @pytest.mark.parametrize(
     "command",
     [
-        "L=$(mktemp); npx txjs-cli push src/ --fake " + NATIVE_FILTER.format(n=20),
-        "L=$(mktemp); ( cd 'web' && npm install -D @transifex/cli ) "
-        + NATIVE_FILTER.format(n=3),
+        'L=$(mktemp "${TMPDIR:-/tmp}/tx.XXXXXX"); '
+        "npx txjs-cli push src/ --fake " + NATIVE_FILTER.format(n=20),
+        'L=$(mktemp "${TMPDIR:-/tmp}/tx.XXXXXX"); '
+        "( cd 'web' && npm install -D @transifex/cli ) " + NATIVE_FILTER.format(n=3),
         ENV_SEARCH,
     ],
 )
@@ -383,10 +384,13 @@ def test_a_native_line_passes(command: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "L=$(mktemp); cat .env " + NATIVE_FILTER.format(n=20),
-        "L=$(mktemp); npx txjs-cli push src/ "
+        'L=$(mktemp "${TMPDIR:-/tmp}/tx.XXXXXX"); '
+        "cat .env " + NATIVE_FILTER.format(n=20),
+        'L=$(mktemp "${TMPDIR:-/tmp}/tx.XXXXXX"); '
+        "npx txjs-cli push src/ "
         + NATIVE_FILTER.format(n=20).replace('" | grep -v', ' .env" | grep -v'),
-        "L=$(mktemp); npx txjs-cli push src/ "
+        'L=$(mktemp "${TMPDIR:-/tmp}/tx.XXXXXX"); '
+        "npx txjs-cli push src/ "
         + NATIVE_FILTER.format(n=20).replace(" | cut -c1-200", ""),
         ENV_SEARCH.replace(" | cut -c1-200", ""),
         ENV_SEARCH.replace("cut -c1-200", "cut -c1-2000"),
