@@ -1250,3 +1250,28 @@ def test_cases_run_at_once_and_each_records_its_own_result(repo: Path) -> None:
 def test_jobs_must_be_at_least_one(repo: Path) -> None:
     code, out = _main(repo, ["--jobs", "0"])
     assert code == 2 and "jobs" in _json(out)["error"]
+
+
+def test_a_retry_reads_what_the_other_cases_spent_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spend = run_evals._Spend()
+    lefts: List[float] = []
+
+    def execute(*args: Any) -> Dict[str, Any]:
+        lefts.append(args[-1])
+        spend.add(3.0)  # another case ended while this try ran
+        failed = {"status": "fail", "grader": "text", "reason": "r", "graders": []}
+        return {**failed, "transcript": "t", "cost_usd": 1.0}
+
+    monkeypatch.setattr(run_evals, "_execute", execute)
+    run = run_evals._Run(
+        root=tmp_path, folder=tmp_path, settings={}, cap=10.0, retries=2,
+        deadline=None, release=False, run_pending=False, environ={},
+        claude=None, old={}, rerun_dir=tmp_path,
+    )  # fmt: skip
+    case = {"name": "sync/a", "status": "active", "paths": ["-"]}
+    row = run_evals._row(run, case, "-", None, spend)
+    # each try costs 1 and the other case 3: the cap shrinks by 4 per try
+    assert lefts == [10.0, 6.0, 2.0]
+    assert (row["cost_usd"], spend.total) == (3.0, 12.0)
