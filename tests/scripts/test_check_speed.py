@@ -47,6 +47,16 @@ def test_a_one_megabyte_value_of_tokens_checks_in_time(tmp_path: Path) -> None:
     assert result["findings"] == []
 
 
+def test_a_one_megabyte_value_near_an_instruction_checks_in_time(
+    tmp_path: Path,
+) -> None:
+    repo = _write(
+        tmp_path, {"src/locales/en.json": {"k": "ignore " + "the " * 250_000}}
+    )
+    result = _timed_check(repo)
+    assert result["addressed"] == {"count": 0, "sample": []}
+
+
 def test_forty_thousand_strings_check_in_time(tmp_path: Path) -> None:
     count = 40_000
 
