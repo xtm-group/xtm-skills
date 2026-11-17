@@ -17,8 +17,11 @@ format:
 	uv run ruff check --fix .
 	uv run ruff format .
 
+# PYTEST_ARGS="-n 0" runs the tests one after another, for debugging
+PYTEST_ARGS ?= -n auto
+
 test:
-	uv run pytest -n auto
+	uv run pytest $(PYTEST_ARGS)
 
 # Run eval cases against the plugin and write evals/runs/<utc>/report.json. A
 # failed run is retried only with ARGS="--retries N" (none by default), and a

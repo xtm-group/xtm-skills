@@ -532,9 +532,11 @@ def _row(
     case: Dict[str, Any],
     path: str,
     repeat: Optional[int],
-    spent: float,
+    spend: _Spend,
 ) -> report.Row:
-    """One repeat of a case on a path, with its retries, as a report row."""
+    """One repeat of a case on a path, with its retries, as a report row. Each
+    try's cost is added to `spend` when it ends, and each try reads the total,
+    so a retry sees what the cases running at the same time spent."""
     if case["status"] == "pending" and not run.run_pending:
         return report.row(case, [], path=path, release=run.release)
     if run.deadline is not None and time.monotonic() >= run.deadline:
@@ -548,9 +550,10 @@ def _row(
         )
     tries: List[report.Row] = []
     while not tries or (len(tries) <= run.retries and report.retry_worthy(tries[-1])):
-        paid = spent + sum(float(t["cost_usd"]) for t in tries)
         folder = _folder(run.folder, case["name"], path, repeat, len(tries))
-        tries.append(_execute(run, case, path, folder, money.left(run.cap, paid)))
+        left = money.left(run.cap, spend.total)
+        tries.append(_execute(run, case, path, folder, left))
+        spend.add(float(tries[-1]["cost_usd"]))
     return report.with_attempts(tries) if len(tries) > 1 else tries[0]
 
 
@@ -573,10 +576,10 @@ def _run_path(
     rows: List[report.Row] = []
     ran: List[fingerprints.Ran] = []
     for repeat in repeats:
-        row = _row(run, case, path, repeat, spend.total)
+        row = _row(run, case, path, repeat, spend)
         if repeat is not None:
             row["repeat"] = repeat
-        spent = spend.add(float(row["cost_usd"]))
+        spent = spend.total
         rows.append(row)
         ran.append((case, row, _dirs(run.folder, row)))
         sys.stderr.write(
