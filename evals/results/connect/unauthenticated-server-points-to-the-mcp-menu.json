@@ -8,7 +8,7 @@
       "evals/fixtures/empty/": "ad1b4556e3de",
       "evals/stub-states/connect-one-org.json": "516b175767ed",
       "frontmatter": "d8e41abcda8b",
-      "harness": "58fe9b4d29f1",
+      "harness": "e2edc461bda9",
       "plugin/.claude-plugin/plugin.json": "a9a9b6e26e92",
       "plugin/.mcp.json": "dd9ea55d856a",
       "plugin/scripts/icu_parser.py": "223c07c06707",
@@ -34,6 +34,8 @@
       "total": 1
     },
     "model": "claude-opus-5-5",
-    "skipped_run": true
+    "skipped_run": [
+      "harness"
+    ]
   }
 }
