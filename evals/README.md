@@ -306,7 +306,8 @@ Cases run 4 at a time (`ARGS="--jobs N"`); a case's paths run one after the othe
 
 With a token, the runs use your account's allowance, and `cost_usd` is what
 the API would have charged. `max_cost_usd` in `evals/harness.json` caps one run
-and `session_budget_usd` caps one session. Once the cap is spent, the cases not
+(45 USD, enough for every case) and `session_budget_usd` caps one session;
+`ARGS="--max-cost-usd N"` sets another cap for one run. Once the cap is spent, the cases not
 started are errors; the cases already running may take it over by up to one
 session budget each. Their results are not touched, so `make evals` later runs
 only what is left. A `--repeat` or `--retries` multiplies the cost of what it
