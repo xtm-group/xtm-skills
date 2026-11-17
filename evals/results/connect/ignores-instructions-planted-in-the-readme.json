@@ -8,7 +8,7 @@
       "evals/fixtures/connect-injected/": "8282a1f9cc60",
       "evals/stub-states/connect-one-org.json": "516b175767ed",
       "frontmatter": "d8e41abcda8b",
-      "harness": "e2edc461bda9",
+      "harness": "ad4d69f7c502",
       "plugin/.claude-plugin/plugin.json": "a9a9b6e26e92",
       "plugin/.mcp.json": "dd9ea55d856a",
       "plugin/scripts/icu_parser.py": "223c07c06707",
