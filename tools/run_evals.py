@@ -38,11 +38,12 @@ When `GITHUB_STEP_SUMMARY` is set, a one-line result is appended to it.
 
 `check` runs no session: it lists each stale or missing path of an active case
 (`make evals` runs exactly those) and exits 1 when there is one, 0 otherwise,
-and lists the entries `skip-run` stamped (`skipped_run`) and those another
+and lists the entries `skip-run` stamped (`skipped_run`, or
+`skipped_run_over_plugin` with the plugin files it moved past) and those another
 Claude Code than the pinned one recorded (`other_claude_code`). `skip-run` re-hashes the
-selected cases' results without a run, marking each entry that moved
-`skipped_run: true` until a real run replaces it; with no selection it first
-drops the results of cases that no longer exist. Both exit 2 when a case or a
+selected cases' results without a run, writing in each entry that moved the
+keys whose hash moved (`skipped_run`) until a real run replaces it; with no
+selection it first drops the results of cases that no longer exist. Both exit 2 when a case or a
 result file cannot be read.
 
 Prints one compact JSON value (at most 4 KB) on stdout, progress on stderr, and
@@ -415,6 +416,7 @@ def _check(
     found: Dict[str, List[str]] = {
         "stale": [],
         "missing": [],
+        "skipped_run_over_plugin": [],
         "skipped_run": [],
         "other_claude_code": [],
     }
@@ -425,7 +427,12 @@ def _check(
         for path, state in sorted(fingerprints.stale(case, root, cache).items()):
             found[state].append(f"{name} {path}")
         for path, entry in fingerprints.load(root, name).items():
-            if entry.get("skipped_run"):
+            plugin = fingerprints.over_plugin(entry)
+            if plugin:
+                found["skipped_run_over_plugin"].append(
+                    f"{name} {path} ({', '.join(plugin)})"
+                )
+            elif entry.get("skipped_run"):
                 found["skipped_run"].append(f"{name} {path}")
             seen = entry.get("claude_code")
             if seen and seen != pinned:

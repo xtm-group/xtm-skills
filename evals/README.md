@@ -158,6 +158,7 @@ date: the run records it.
 | `stale` | a hash changed | yes |
 | `missing` | the case and path have no entry | yes |
 | `skipped_run` | the entry was re-stamped without a run | no, until a real run replaces it |
+| `skipped_run_over_plugin` | as `skipped_run`, but a plugin file or a skill's frontmatter changed since the last real run; the line names them | no, until a real run replaces it |
 | `other_claude_code` | the entry was recorded on a Claude Code version other than the pinned one | no; it is listed only |
 
 A failed run removes the entry for that path, so the case stays `missing` until
@@ -165,8 +166,9 @@ it passes again.
 
 **`make evals-skip-run`** is for a change that can't alter what a case does,
 such as a comment or a typo in a step the case never reaches. It writes the new
-hashes and marks the entry `skipped_run: true`, so reviewers and CI's job
-summary can see that it wasn't run. With no `CASE` or `SKILL` it re-stamps every
+hashes and writes in the entry's `skipped_run` the keys whose hash moved since
+its last real run, so reviewers and CI's job summary can see what wasn't run
+against. A re-stamp over a plugin change is listed as `skipped_run_over_plugin`. With no `CASE` or `SKILL` it re-stamps every
 result and also drops the results of cases that no longer exist.
 
 ## How a case is graded

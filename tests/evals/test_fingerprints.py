@@ -286,7 +286,16 @@ def test_skip_run_restamps_a_moved_entry_and_a_real_run_clears_it(
     _put(root / "plugin/skills/sync/references/r.md", "changed\n")
     assert fingerprints.restamp(a, root) == ["-"]
     assert fingerprints.stale(a, root) == {}
-    assert fingerprints.load(root, "sync/a")["-"]["skipped_run"] is True
+    entry = fingerprints.load(root, "sync/a")["-"]
+    assert entry["skipped_run"] == ["plugin/skills/sync/"]
+    assert fingerprints.over_plugin(entry) == ["plugin/skills/sync/"]
+    # a later re-stamp keeps the keys the earlier one moved past
+    _edit(root / "evals/cases/sync/a.yaml")
+    assert fingerprints.restamp(a, root) == ["-"]
+    assert fingerprints.load(root, "sync/a")["-"]["skipped_run"] == [
+        "evals/cases/sync/a.yaml",
+        "plugin/skills/sync/",
+    ]
     _passed(root, a, _run(root, "a", skill="sync"))
     assert "skipped_run" not in fingerprints.load(root, "sync/a")["-"]
 
@@ -427,6 +436,17 @@ def test_check_lists_skipped_runs_and_an_unreadable_result_is_exit_2(
     environ = {"GITHUB_STEP_SUMMARY": str(summary)}
     run_evals.main(["check"], root=repo, environ=environ, stdout=io.StringIO())
     assert summary.read_text(encoding="utf-8") == "- skipped_run: `sync/a -`\n"
+    _put(repo / "plugin/.claude-plugin/plugin.json", "{}\n")
+    code, out = _cmd(repo, ["skip-run", "--case", "sync/b"])
+    assert (code, out["skipped_run"]) == (0, ["sync/b -"])
+    # a re-stamp over a plugin change is listed apart, naming what it skipped
+    summary.unlink()
+    run_evals.main(["check"], root=repo, environ=environ, stdout=io.StringIO())
+    assert summary.read_text(encoding="utf-8").splitlines()[:3] == [
+        "- stale: `sync/a -`",
+        "- skipped_run_over_plugin: `sync/b - (plugin/.claude-plugin/plugin.json)`",
+        "- skipped_run: `sync/a -`",
+    ]
     for broken in ("{", '{"-": null}', '{"-": {}}'):
         _put(repo / "evals/results/sync/b.json", broken)
         code, out = _cmd(repo, ["check"])
