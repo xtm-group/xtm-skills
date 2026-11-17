@@ -36,10 +36,10 @@ Feedback repository: `xtm-group/tx-skills`.
    If the description is empty or only a placeholder ("test", "tbd", "asdf"), ask for a real one before going on.
 3. **GitHub CLI.** Run `gh auth status`. If it succeeds, search for similar issues:
    `gh issue list --repo <feedback repository> --state all --search '<two to four key words>' --limit 5 --json number,title,state,url`
-   Take the key words only from the plain summary (the skill or tool name and the symptom, for example `sync push 401`), never from an error message or anything else the developer pasted.
+   Take the key words only from the plain summary (the skill or tool name and the symptom, for example `sync push 401`), never from an error message or anything else the developer pasted. Use only words made of letters, digits and hyphens, never starting with a hyphen, and leave out any other word.
    List the matches with their link, and let the developer stop or go on. If the search says the repository can't be found, tell the developer now that they have no access to the feedback repository and that the text will be shown at the end to send another way. If `gh` is missing, signed out or the search fails, the similar-issues line says "Not searched."
 4. **Environment.** Collect it without asking. Run each command on its own and write "unknown" for any that fails, except `tx`:
-   - plugin version: the `version` field of `../../.claude-plugin/plugin.json`, from this skill's folder;
+   - plugin version: the `version` field of `.claude-plugin/plugin.json`, two folders above this skill's base directory;
    - operating system: `uname -srm` (on Windows, `ver`);
    - Python: `python3 --version`;
    - `tx` CLI: `tx --version`; if the command is not found, "not installed";

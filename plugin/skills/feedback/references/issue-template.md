@@ -4,7 +4,7 @@ Title: `<Category>: <skill or tool> - <one-line summary>`
 
 No labels: the category is in the title.
 
-Body (keep only the chosen category's section):
+Body (keep Summary, Where, Environment, Similar issues and the footer; of the other sections, keep only the chosen category's: Bug "What happened"; Feature request "What you want to do" and "Why, and what you do today"; Question "Question" and "What you tried"; Documentation "Which skill or page" and "What is wrong or missing"; Other "Details"):
 
 ```markdown
 ## Summary
@@ -56,5 +56,3 @@ Body (keep only the chosen category's section):
 ---
 Filed with the Transifex plugin's feedback skill. <n> items were removed before sending. No repository content or session transcript is included.
 ```
-
-The sections map to the categories: Bug "What happened"; Feature request "What you want to do" and "Why"; Question "Question" and "What you tried"; Documentation "Which skill or page" and "What is wrong or missing"; Other "Details".
