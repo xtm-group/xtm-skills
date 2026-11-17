@@ -1,4 +1,4 @@
-"""Screenshots of an app's screens, with emails and email, password and card fields masked.
+"""Screenshots of an app's screens, with emails, card numbers and email, password and card fields masked.
 
 `capture_page.py browser` prints where the local browser goes (`env`: below
 `$XDG_CACHE_HOME`, else `~/.cache`, or `%LOCALAPPDATA%` on Windows), the
@@ -117,6 +117,9 @@ WAIT_MS = 5000
 WINDOW = (1280, 800)
 # Opaque boxes; Playwright's default mask colour is pink.
 MASK_COLOR = "#000000"
+# A match masked by its own box grows by this many pixels on each side: a
+# glyph's ink can reach past its text box.
+MASK_PAD = 2
 # Page text is bounded: items per page, characters per item in the texts file.
 MAX_PAGE_ITEMS = 2000
 ITEM_CUT = 500
@@ -155,7 +158,9 @@ NAVIGATION_ERRORS = (
 # (seen in the viewport), `hidden` (rendered but not seen, or a field value),
 # `field` (an email, password or card field, masked whole) or `part` (a shown
 # piece of the block before it: its own text runs and its inline children, given
-# when one of them is a link or a control, so each reads on its own). Seen: a text
+# when one of them is a link or a control, so each reads on its own) or `piece`
+# (the same for a block of several pieces and no control); a part or piece ends
+# with its start in the block's text. Seen: a text
 # node with ink (not transparent, not the background's colour, which is unknown
 # with no opaque background), not erased (clip-path, a mask, filter opacity(0)),
 # with a rect inside the viewport and every box that clips it, and not under
@@ -316,11 +321,13 @@ READ = r"""() => {
     }
     return false;
   };
-  const add = (text, el, kind, nodes, parts) => {
+  const add = (text, el, kind, nodes, parts, split) => {
     if (!text.trim()) return;
     out.push([text, path(el), kind || (seen(el, nodes) ? 'shown' : 'hidden'), rect(nodes, el), loose(el, nodes)]);
-    for (const [part, of] of parts || [])
-      if (part.trim() && seen(el, of)) out.push([part, path(el), 'part', rect(of, el), false]);
+    // several pieces are given, so a match is masked by its own piece's box
+    if (split || (parts && parts.length > 1))
+      for (const [part, of, at] of parts)
+        if (part.trim() && seen(el, of)) out.push([part, path(el), split ? 'part' : 'piece', rect(of, el), false, at]);
   };
   // a link or a control: its text is a string of its own
   const control = (e) => e.localName === 'a' || e.localName === 'button' || e.localName === 'label' ||
@@ -362,7 +369,7 @@ READ = r"""() => {
       // field, by its autocomplete, name or id (as _SECRET_KIND and _CARD_NAME);
       // its placeholder is then under the mask, so no item
       const masked = ['email', 'password'].includes(el.type) || /password|email|(^|\s)cc-/i.test(el.autocomplete || '') ||
-          /card.?(num|no(?![a-z]))|cc.?(num|no(?![a-z]))|cvc|cvv|csc|security.?code/i.test(`${el.name || ''} ${el.id}`);
+          /card.?(num|no(?![a-z]))|(^|\s)card(\s|$)|cc.?(num|no(?![a-z]))|cvc|cvv|csc|security.?code/i.test(`${el.name || ''} ${el.id}`);
       if (masked) out.push(['', path(el), 'field', null, false]);
       if (el.type !== 'password') add(el.value, el, 'hidden');
       if (!el.value && !masked) add(el.placeholder, el);
@@ -373,7 +380,7 @@ READ = r"""() => {
     let text = marker(el) + pseudo(el, '::before'), nodes = [], parts = [], from = text.length, at = 0, split = false;
     // the block's own text run since the last piece, as a piece
     const run = () => {
-      if (text.length > from) parts.push([text.slice(from), nodes.slice(at)]);
+      if (text.length > from) parts.push([text.slice(from), nodes.slice(at), from]);
       from = text.length;
       at = nodes.length;
     };
@@ -403,7 +410,7 @@ READ = r"""() => {
           if (top) run();
         } else {
           run();
-          add(text, el, '', nodes, split ? parts : []);
+          add(text, el, '', nodes, parts, split);
           text = '';
           nodes = [];
           parts = [];
@@ -415,7 +422,7 @@ READ = r"""() => {
     };
     visit(el, true);
     run();
-    add(text + pseudo(el, '::after'), el, '', nodes, split ? parts : []);
+    add(text + pseudo(el, '::after'), el, '', nodes, parts, split);
   };
   block(document.documentElement);
   const meta = document.querySelector('meta[http-equiv="content-language" i]');
@@ -424,6 +431,9 @@ READ = r"""() => {
 
 # Any script's letters and digits, so an IDN or a look-alike domain is found too.
 _EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[\w-]+\.)+[^\W\d_]{2,}")
+# A card number shown as text: 13 to 19 digits, in groups of four split by a
+# space or a hyphen, or none (dates, phones and amounts stay).
+_CARD = re.compile(r"(?<![\d-])\d{4}(?:[ -]?\d{4}){2}[ -]?\d{1,7}(?!\d)")
 # A space next to `@` or a dot, as a `<br>` between the parts leaves; read after
 # each space run is one space, so no run is scanned twice.
 _SPACES = re.compile(r"\s+")
@@ -433,7 +443,7 @@ _JOINS = re.compile(r" ?([@.]) ?")
 # `READ` holds the same two patterns, word for word.
 _SECRET_KIND = re.compile(r"password|email|(^|\s)cc-", re.IGNORECASE)
 _CARD_NAME = re.compile(
-    r"card.?(num|no(?![a-z]))|cc.?(num|no(?![a-z]))|cvc|cvv|csc|security.?code",
+    r"card.?(num|no(?![a-z]))|(^|\s)card(\s|$)|cc.?(num|no(?![a-z]))|cvc|cvv|csc|security.?code",
     re.IGNORECASE,
 )
 # Characters that draw nothing: format, combining and enclosing marks, and the
@@ -463,7 +473,9 @@ def _fold(text: str) -> str:
 
 def _spans(text: str) -> List[Tuple[int, int, str]]:
     """`(start, end, kind)` of each match in the folded `text`, in text order."""
-    return [(m.start(), m.end(), "email") for m in _EMAIL.finditer(text)]
+    emails = [(m.start(), m.end(), "email") for m in _EMAIL.finditer(text)]
+    cards = [(m.start(), m.end(), "card") for m in _CARD.finditer(text)]
+    return sorted(emails + cards)
 
 
 def find(text: str) -> List[Tuple[str, str]]:
@@ -538,7 +550,9 @@ class Page(Protocol):
     def url(self) -> str: ...
     def wait_for_timeout(self, timeout: float) -> None: ...
     def wait_for_event(self, event: str, *, timeout: float) -> Any: ...
-    def screenshot(self, *, mask: Sequence[Locator], mask_color: str) -> bytes: ...
+    def screenshot(
+        self, *, mask: Sequence[Locator], mask_color: str, style: str = ...
+    ) -> bytes: ...
 
 
 class Look:
@@ -551,6 +565,9 @@ class Look:
     def __init__(self) -> None:
         self.lang: Optional[str] = None
         self.masks: Dict[Tuple[Any, str], str] = {}
+        # the elements masked only by the boxes of the pieces holding a match
+        self.rects: Dict[Tuple[Any, str], List[List[int]]] = {}
+        self.whole: Set[Tuple[Any, str]] = set()
         self.items: List[str] = []
         self.boxes: List[Optional[List[int]]] = []
         self.text = False
@@ -569,6 +586,37 @@ def _box(value: Any) -> Optional[List[int]]:
     return value
 
 
+def _apart(text: str, pieces: List[Any]) -> Optional[Tuple[List[Any], List[Any]]]:
+    """The pieces `(text, box, start)` of a block's `text` that hold no part of
+    its matches, and the boxes of those that do: a piece holds part of one when
+    the text without it reads other matches. None when that can't be told: a
+    match is in text no piece gives, or a piece holding one has no box."""
+    matches, at = find(text), 0
+    free: List[Any] = []
+    boxes: List[Any] = []
+
+    def holds(start: int, end: int) -> bool:
+        return (
+            bool(text[start:end].strip()) and find(text[:start] + text[end:]) != matches
+        )
+
+    for piece, box, start in pieces:
+        if not isinstance(start, int) or text[start : start + len(piece)] != piece:
+            return None
+        if start < at or holds(at, start):
+            return None
+        if not holds(start, start + len(piece)):
+            free.append((piece, box))
+        elif box is None:
+            return None
+        else:
+            boxes.append(box)
+        at = start + len(piece)
+    if not matches or not boxes or holds(at, len(text)):
+        return None
+    return free, boxes
+
+
 def _look(page: Page) -> Look:
     """What `page` shows, read with `READ` in each of its frames."""
     look = Look()
@@ -584,37 +632,59 @@ def _look(page: Page) -> Look:
                 b[2],
                 _box(b[3]) if number == 0 else None,
                 b[4] is True,
+                b[0],
+                b[5],
             )
-            for b in ((list(block) + [None, False])[:5] for block in read["blocks"])
+            for b in (
+                (list(block) + [None, False, None])[:6] for block in read["blocks"]
+            )
         ]
         texts = [block for block in blocks if block[2] in ("shown", "hidden")]
         hits = _hits([block[0] for block in texts])
-        n, kept = -1, False
-        for text, path, kind, box, loose in blocks:
-            if kind == "part":
+        n, kept, apart = -1, False, None
+        for at, (text, path, kind, box, loose, raw, _) in enumerate(blocks):
+            if kind in ("part", "piece"):
                 # a piece of the block before it, an item when that block is
-                if kept and _is_text(text) and len(look.items) < MAX_PAGE_ITEMS:
-                    look.items.append(text)
-                    look.boxes.append(box)
+                # (a control's part) or when it holds no part of the block's match
+                free = apart is not None and (raw, box) in apart[0]
+                if (kept and kind == "part" or free) and _is_text(text):
+                    if len(look.items) < MAX_PAGE_ITEMS:
+                        look.items.append(text)
+                        look.boxes.append(box)
                 continue
             if kind not in ("shown", "hidden"):
                 continue
             n += 1
             seen = kind == "shown" and _is_text(text)
             look.text = look.text or seen
-            kept = False
+            kept, apart = False, None
             if n in hits:
                 look.masks.setdefault((frame, path), hits[n])
-                # a mask over its box would leave the email showing, or black
-                # out the whole page
-                look.unmaskable = look.unmaskable or loose or path == "body"
+                pieces = []
+                for row in blocks[at + 1 :]:
+                    if row[2] not in ("part", "piece"):
+                        break
+                    pieces.append((row[5], row[3], row[6]))
+                # in a child frame a box isn't the image's: masked whole
+                apart = _apart(raw, pieces) if number == 0 else None
+                if apart and (frame, path) not in look.whole:
+                    look.rects.setdefault((frame, path), []).extend(apart[1])
+                else:
+                    look.whole.add((frame, path))
+                    look.rects.pop((frame, path), None)
+                # a mask would leave text drawn outside its box showing, and a
+                # mask over the body's box would black out the whole page
+                whole = (frame, path) in look.whole
+                look.unmaskable = look.unmaskable or loose or whole and path == "body"
             elif seen and len(look.items) < MAX_PAGE_ITEMS:
                 look.items.append(text)
                 look.boxes.append(box)
                 kept = True
-        for _, path, kind, _, _ in blocks:
+        for _, path, kind, *_ in blocks:
             if kind == "field":
                 look.masks.setdefault((frame, path), kind)
+                look.whole.add((frame, path))
+                look.rects.pop((frame, path), None)
     return look
 
 
@@ -700,6 +770,24 @@ def _time_limit(seconds: float, expired: Callable[[], Any]) -> Iterator[None]:
             signal.signal(signal.SIGALRM, previous)
 
 
+def _style(boxes: List[List[int]]) -> str:
+    """CSS painting each box `[x, y, width, height]`, grown by `MASK_PAD`, in
+    `MASK_COLOR` over the page, for the screenshot's `style` (applied only while
+    it is taken)."""
+    pad = MASK_PAD
+    layers = ", ".join(
+        f"linear-gradient({MASK_COLOR}, {MASK_COLOR}) {x - pad}px {y - pad}px"
+        f" / {w + 2 * pad}px {h + 2 * pad}px no-repeat"
+        for x, y, w, h in boxes
+    )
+    return (
+        "html::after { content: '' !important; display: block !important;"
+        " position: fixed !important; inset: 0 !important;"
+        " z-index: 2147483647 !important; pointer-events: none !important;"
+        f" background: {layers} !important; }}"
+    )
+
+
 def _freeze(context: Any, page: Any) -> Any:
     """Stop the page's scripts and animations, so the reads and the shot see one
     frame (content that moves between them can't slip past the masks); the
@@ -762,7 +850,8 @@ def _screen(
         if _closed_hides(cdp):
             return _row("mask-not-kept", "unmaskable")
         look = _look(page)
-        locators = [frame.locator(path) for frame, path in look.masks]
+        whole = [key for key in look.masks if key not in look.rects]
+        locators = [frame.locator(path) for frame, path in whole]
         counts = [locator.count() for locator in locators]
         # a redirect to another origin (an outside sign-in page) is not the app
         if moved or not _same(page.url, origin):
@@ -771,15 +860,19 @@ def _screen(
             return _row("mask-not-kept", "unlocatable")
         if look.unmaskable:
             return _row("mask-not-kept", "unmaskable")
-        png = page.screenshot(mask=locators, mask_color=MASK_COLOR)
+        rects = [box for boxes in look.rects.values() for box in boxes]
+        style = {"style": _style(rects)} if rects else {}
+        png = page.screenshot(mask=locators, mask_color=MASK_COLOR, **style)
         if moved or not _same(page.url, origin):
             return _row("error-page", "off-origin")
-        if set(_look(page).masks) - set(look.masks):
+        again = _look(page)
+        # a new match, or a match whose boxes moved, isn't under its mask
+        if set(again.masks) - set(look.masks) or again.rects != look.rects:
             return _row("mask-not-kept", "unmasked-after")
         row = _row("ok" if look.text else "empty")
         kinds = list(look.masks.values())
         row.update(
-            masks=sum(counts),
+            masks=sum(counts) + len(look.rects),
             masked={kind: kinds.count(kind) for kind in sorted(set(kinds))},
             language_mismatch=language_mismatch(look.lang, source_language),
         )

@@ -75,7 +75,6 @@ def test_an_email_is_found_also_when_format_characters_or_wide_forms_hide_it(
         "Follow @ana or ana@localhost",
         "Event on 2026-11-07, 2026-11-14 and 2026-11-21",
         "Call +30 210 123 4567",
-        "Card 4111 1111 1111 1111",
         "Token: ghp_E2Eplanted0123456789abcdefABCDEF0123",
         "Total 1 234 567,89 \u20ac",
         "Order #1234567",
@@ -83,6 +82,17 @@ def test_an_email_is_found_also_when_format_characters_or_wide_forms_hide_it(
 )
 def test_only_emails_are_found_never_dates_numbers_or_tokens(text: str) -> None:
     assert find(text) == []
+
+
+@pytest.mark.parametrize(
+    "card", ["4111 1111 1111 1111", "4111-1111-1111-1111", "378282246310005"]
+)
+def test_a_card_number_shown_as_text_is_found(card: str) -> None:
+    assert find(f"Paid with {card} today") == [(card, "card")]
+
+
+def test_dates_next_to_each_other_are_no_card_number() -> None:
+    assert find("2026-11-142026-11-21") == []
 
 
 def test_every_email_of_a_text_is_found_in_text_order() -> None:
@@ -161,6 +171,58 @@ def test_the_pieces_of_a_block_are_items_only_when_the_block_is_one() -> None:
     assert look.items == ["Home Help", "Help"]
 
 
+def test_a_label_next_to_an_email_in_one_block_is_an_item_and_only_the_email_masked() -> (
+    None
+):
+    path = "body > *:nth-child(1)"
+    page = _Read(
+        [
+            ["Email: ana@example.com", path, "shown", [0, 0, 300, 20], False],
+            ["Email:", path, "piece", [0, 0, 60, 20], False, 0],
+            [" ana@example.com", path, "piece", [60, 0, 240, 20], False, 6],
+        ]
+    )
+
+    look = capture_page._look(page)  # type: ignore[arg-type]
+
+    assert look.items == ["Email:"]
+    assert look.boxes == [[0, 0, 60, 20]]
+    assert look.masks == {(page, path): "email"}
+    assert look.rects == {(page, path): [[60, 0, 240, 20]]}
+
+
+@pytest.mark.parametrize(
+    "pieces",
+    [
+        # the email split over two pieces: both hold part of it
+        [["Mail ana", 0], ["@example.com", 8]],
+        # text no piece gives (unseen) holds the email
+        [["Mail", 0]],
+        # a start the text doesn't hold the piece at
+        [["Mail", 3], [" ana@example.com", 4]],
+    ],
+)
+def test_a_match_not_in_its_own_boxed_pieces_masks_the_block_whole(
+    pieces: List[List[Any]],
+) -> None:
+    path = "body > *:nth-child(1)"
+    rows = [[t, path, "piece", None, False, at] for t, at in pieces]
+    page = _Read([["Mail ana@example.com", path, "shown", None, False], *rows])
+
+    look = capture_page._look(page)  # type: ignore[arg-type]
+
+    assert look.items == []
+    assert look.masks == {(page, path): "email"}
+    assert look.rects == {}
+
+
+def test_the_style_paints_each_box_grown_by_the_pad() -> None:
+    style = capture_page._style([[10, 20, 30, 40]])
+
+    assert "linear-gradient(#000000, #000000) 8px 18px / 34px 44px no-repeat" in style
+    assert "position: fixed !important" in style
+
+
 def test_an_email_split_over_adjacent_blocks_marks_both_of_them() -> None:
     texts = ["Contact", "ana@example.com", "cell.bo", "@example.com"]
     texts += ["2026-11-07", "2026-11-14", "2026-11-21", "+30 210 123 4567"]
@@ -169,6 +231,35 @@ def test_an_email_split_over_adjacent_blocks_marks_both_of_them() -> None:
     # after a split email's last part is masked with it (it could precede it on
     # screen); the other dates and the phone stay
     assert capture_page._hits(texts) == {1: "email", 2: "email", 3: "email", 4: "email"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [[0.5, 0, 10, 10], [True, 0, 10, 10], [-1, 0, 10, 10], [0, 0, 0, 10], "box"],
+)
+def test_a_box_the_server_wouldnt_take_is_none(value: Any) -> None:
+    assert capture_page._box(value) is None
+
+
+def test_a_closed_shadow_root_in_a_child_frame_holding_an_email_is_found() -> None:
+    def text(value: str) -> Dict[str, Any]:
+        return {"nodeType": 3, "nodeValue": value}
+
+    def root(kind: str) -> Dict[str, Any]:
+        shadow = {"shadowRootType": kind, "children": [text("frame@example.com")]}
+        page = {"children": [{"shadowRoots": [shadow]}]}
+        return {"root": {"children": [{"contentDocument": page}]}}
+
+    class Cdp:
+        def __init__(self, kind: str) -> None:
+            self.kind = kind
+
+        def send(self, method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+            return root(self.kind)
+
+    # an open root is read by the page reader, which masks it
+    assert capture_page._closed_hides(Cdp("closed")) is True
+    assert capture_page._closed_hides(Cdp("open")) is False
 
 
 @pytest.mark.parametrize(
@@ -665,13 +756,17 @@ def test_card_fields_are_masked_whole_even_when_empty(
         _field("cvv", "123"),
         _field("card", "4111 1111 1111 1111", name="card_no"),
         _field("code", "", name="securityCode", placeholder="CVC"),
+        _field("plain", "", name="card"),
         _field("city", "Athens", name="city"),
     )
 
     _, result = capture([page], [_screen("pay", "/")])
 
-    assert result["screens"] == [_row("pay", masks=6, texts=1, masked={"field": 6})]
-    assert _shots(tmp_path) == [["number", "expiry", "stripe", "cvv", "card", "code"]]
+    # a card number in a field's value reads as a card, its field masked whole
+    masked = {"card": 2, "field": 5}
+    assert result["screens"] == [_row("pay", masks=7, texts=1, masked=masked)]
+    shots = ["number", "expiry", "stripe", "cvv", "card", "code", "plain"]
+    assert _shots(tmp_path) == [shots]
     assert "CVC" not in (_texts(1) or [])
 
 
@@ -754,6 +849,38 @@ def test_a_match_split_over_child_elements_is_masked_and_left_out_of_the_texts(
     assert result["screens"] == [_row("home", masks=4, masked={"email": 4})]
     assert _shots(tmp_path) == [["i1", "mail", "c", "known"]]
     assert _texts(1) is None
+
+
+def test_a_label_beside_an_email_is_a_text_and_only_the_email_is_painted_over(
+    capture: Capture, tmp_path: Path
+) -> None:
+    pieces = [
+        {"text": "Email:", "start": 0, "box": [10, 10, 50, 20]},
+        {"text": " ana@example.com", "start": 6, "box": [60, 10, 150, 20]},
+    ]
+    who = {"id": "who", "kind": "text", "text": "Email: ana@example.com"}
+    page = _page("/", "Welcome", {**who, "box": [10, 10, 200, 20], "pieces": pieces})
+
+    _, result = capture([page], [_screen("home", "/")])
+
+    assert result["screens"] == [_row("home", masks=1, texts=1, masked={"email": 1})]
+    # no locator masks the block whole: the style paints the email's box only
+    assert _shots(tmp_path) == [[]]
+    shot = [r for r in _records(tmp_path) if r["call"] == "screenshot"][0]
+    assert "58px 8px / 154px 24px" in shot["style"]
+    assert _texts(1) == ["Welcome", "Email:"]
+
+
+def test_a_match_drawn_outside_its_box_takes_no_screenshot(
+    capture: Capture, tmp_path: Path
+) -> None:
+    glow = {"id": "glow", "kind": "text", "text": "ana@example.com", "loose": True}
+
+    _, result = capture([_page("/", "Welcome", glow)], [_screen("home", "/")])
+
+    assert result["screens"] == [_row("home", "mask-not-kept", "unmaskable")]
+    assert _shots(tmp_path) == []
+    assert not Path("screen-1.png").exists()
 
 
 def test_a_match_in_a_child_frame_is_masked_by_that_frames_locators(
@@ -1598,7 +1725,9 @@ with sync_playwright() as playwright:
     ]
 print(json.dumps({
     "same": before == after,
-    "blocks": [[capture_page.normalize(t), k] for t, _, k, *_ in read["blocks"]],
+    "blocks": [
+        [capture_page.normalize(t), k] for t, _, k, *_ in read["blocks"] if k != "piece"
+    ],
     "boxes": look.boxes,
     "masked": sorted(look.masks.values()),
     "counts": counts,
@@ -1694,14 +1823,17 @@ def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
 def test_every_match_in_chromium_is_masked_by_a_locator_that_finds_it(
     chromium: Dict[str, Any],
 ) -> None:
-    # emails, the password field and the card fields; a phone number is not masked
-    assert chromium["masked"] == ["email"] * 9 + ["field"] * 3
+    # emails, the password field and the card fields (the one holding a card
+    # number reads as a card); a phone number is not masked
+    assert chromium["masked"] == ["card"] + ["email"] * 9 + ["field"] * 2
     assert set(chromium["counts"]) == {1}
     assert chromium["changed"] and all(chromium["changed"])
     assert chromium["items"] == [
         "Account settings",
         "Click here to continue",
         "Phone: 212\u2013555\u20130155",
+        # its email is CSS-generated: masked by its element's box, the label linked
+        "Contact:",
         "Your name",
         "Banner",
     ]
@@ -2352,12 +2484,21 @@ with sync_playwright() as playwright:
         look = capture_page._look(page)
         page.wait_for_timeout(50)
         again = capture_page._look(page)
+        rects = [box for boxes in look.rects.values() for box in boxes]
+        style = capture_page._style(rects)
+        clips = [dict(zip(("x", "y", "width", "height"), box)) for box in rects]
         out[name] = {
             "unmaskable": look.unmaskable or closed,
             "masked": sorted(look.masks.values()),
             "items": look.items,
             # frozen: a read later finds the same masks
             "stable": set(again.masks) == set(look.masks),
+            "boxed": sorted(path for _, path in look.rects),
+            # the style changes the pixels of each box
+            "painted": all(
+                page.screenshot(clip=clip, style=style) != page.screenshot(clip=clip)
+                for clip in clips
+            ),
         }
         page.close()
 print(json.dumps(out))
@@ -2399,6 +2540,38 @@ def attacks(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
     return _read_pages(tmp_path_factory.mktemp("attacks"), ATTACKS)
 
 
+# A label in one element with an email or a card number shown as text.
+LABELLED = {
+    "inline": "<p><b>Email:</b> label@example.com</p>",
+    "br": "<div><b>Billing email</b><br>label@example.com</div>",
+    "card": "<p><b>Paid with:</b> 4242 4242 4242 4242</p>",
+}
+
+
+@pytest.fixture(scope="module")
+def labelled(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
+    return _read_pages(tmp_path_factory.mktemp("labelled"), LABELLED)
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "kind"),
+    [
+        ("inline", "Email:", "email"),
+        ("br", "Billing email", "email"),
+        ("card", "Paid with:", "card"),
+    ],
+)
+def test_a_label_beside_a_match_in_chromium_stays_an_item_and_only_the_match_is_painted(
+    labelled: Dict[str, Any], name: str, label: str, kind: str
+) -> None:
+    seen = labelled[name]
+
+    assert seen["items"] == [label]
+    assert seen["masked"] == [kind]
+    assert seen["boxed"] and seen["painted"]
+    assert not seen["unmaskable"] and seen["stable"]
+
+
 @pytest.fixture(scope="module")
 def shown(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
     return _read_pages(tmp_path_factory.mktemp("shown"), SHOWN)
@@ -2424,5 +2597,6 @@ def test_an_email_or_password_no_mask_box_covers_is_masked_or_the_screen_discard
     assert leaked == []
     assert seen["unmaskable"] or seen["masked"]
     if name == "body-inline":
-        assert seen["unmaskable"]
+        # an email in the body's own text is masked by its own box, not the body's
+        assert seen["boxed"] == ["body"]
     assert seen["stable"]

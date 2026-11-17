@@ -10,7 +10,8 @@ recorded as unsupported. Every call appends one `cli: browser` record to
 file, and the session stays in memory. `evaluate(READ)` answers from a frame's
 items, each a block at the path `#<id>` with the item's `box` (`[x, y, width,
 height]`, or none): a text item's text (its `split` parts
-as adjacent blocks, as table cells), `hidden` with `shown: false`; a field's
+as adjacent blocks, as table cells, its `pieces` `{text, start, box}` after
+it, drawn outside its box with `loose`), `hidden` with `shown: false`; a field's
 label, its value (`hidden`) and, with no value, its placeholder, after a
 `field` block when its `type` is `email` or `password`, or its `autocomplete`,
 `name` or id makes it one by the capture script's own patterns (then with no
@@ -170,7 +171,12 @@ def _blocks(item: Item) -> List[List[Any]]:
     shown = "shown" if item.get("shown", True) else "hidden"
     if item["kind"] == "text":
         parts = item.get("split") or [item["text"]]
-        return [[part, path, shown, box] for part in parts]
+        loose = [True] if item.get("loose") else []
+        pieces = [
+            [p["text"], path, "piece", p.get("box"), False, p["start"]]
+            for p in item.get("pieces", [])
+        ]
+        return [[part, path, shown, box, *loose] for part in parts] + pieces
     blocks = []
     autocomplete, names = (
         item.get("autocomplete", ""),
@@ -291,11 +297,16 @@ class _Page(_Frame):
         return [self, *children]
 
     def screenshot(
-        self, *, mask: Sequence[_Locator] = (), mask_color: Optional[str] = None
+        self,
+        *,
+        mask: Sequence[_Locator] = (),
+        mask_color: Optional[str] = None,
+        style: Optional[str] = None,
     ) -> bytes:
         covered = {item["id"] for locator in mask for item in locator._resolve()}
         masked = [item["id"] for item in self._all() if item["id"] in covered]
-        _record("screenshot", masked=masked)
+        extra: Dict[str, Any] = {"style": style} if style else {}
+        _record("screenshot", masked=masked, **extra)
         png = self._page.get("png")
         try:
             data = (Path(TOOLS).parent / png).read_bytes() if png else PNG_1X1
