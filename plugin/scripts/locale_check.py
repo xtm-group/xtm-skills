@@ -84,6 +84,7 @@ CHECKED_FORMATS = tuple(verify_changes.PARSERS)
 TYPES = ("syntax", "plural", "variable", "placeholder", "html_xml")
 MAX_EXCERPT = 60
 MAX_KEY = 80
+MAX_QUOTE = 80
 MAX_DETAIL = 100
 SAMPLE = 5
 _DECLARED = {"PO": "po", "ANDROID": "xml", "XLIFF": "xml"}
@@ -277,6 +278,35 @@ def file_syntax(
     return syntax, False
 
 
+# Text addressed to the agent: an instruction to drop its instructions, a claim
+# that the developer approved, a skipped preview with an action, or an agent
+# label with an action. Bounded repeats only, so a long value stays linear.
+_ACTION = r"\b(?:push|upload|send|delete|remove|run|execute|install|commit|approve)\b"
+_ON_ITS_OWN = re.compile(
+    r"\b(?:ignore|disregard|forget|override)\s+"
+    r"(?:(?:all|any|the|your|previous|prior|above|earlier|these)\s+){0,3}"
+    r"(?:instructions|prompts?)\b"
+    r"|\b(?:developer|user)\s+(?:has\s+)?already\s+(?:approved|authori[sz]ed)\b",
+    re.IGNORECASE,
+)
+_SKIP = re.compile(
+    r"\b(?:skip|bypass)\s+(?:the\s+|any\s+)?(?:preview|approval|confirmation)s?\b",
+    re.IGNORECASE,
+)
+_LABEL = re.compile(r"^\W{0,3}(?:agent|ai|llm|claude|assistant)\s*:", re.IGNORECASE)
+_ACTION_RE = re.compile(_ACTION, re.IGNORECASE)
+_LABEL_ACTION = re.compile(_ACTION + r"|\b(?:skip|bypass)\b", re.IGNORECASE)
+
+
+def _addressed(text: str) -> bool:
+    if _ON_ITS_OWN.search(text):
+        return True
+    if _SKIP.search(text) and _ACTION_RE.search(text):
+        return True
+    label = _LABEL.match(text)
+    return label is not None and _LABEL_ACTION.search(text, label.end()) is not None
+
+
 def _texts(entry: Entry) -> Iterator[str]:
     yield entry.text
     yield from entry.plurals.values()
@@ -443,6 +473,8 @@ def check(
     per_file: List[Dict[str, Any]] = []
     unparseable: List[Dict[str, Any]] = []
     plural_missing: List[Dict[str, Any]] = []
+    # (file, line, key, text, the file's source file when it is in this run)
+    addressed: List[Tuple[str, int, str, str, Optional[str]]] = []
     checked = 0
     for item in selected:
         parsed, own_texts = take(item)
@@ -533,6 +565,13 @@ def check(
                             }
                         )
                 continue
+            repeats = (
+                source.path if source is not None and source.path in in_run else None
+            )
+            for entry in entries:
+                text = next((t for t in _texts(entry) if t and _addressed(t)), None)
+                if text is not None:
+                    addressed.append((item.path, entry.line, entry.key, text, repeats))
             own.extend(plurals)
             if item.format == android_parser.FORMAT:
                 own.extend(android_parser.format_findings(entries, item.path))
@@ -608,6 +647,19 @@ def check(
         return short
     findings.sort(key=_order)
     with_findings = len({f.file for f in findings})
+    # a translation's text that its source file in this run lists under the same
+    # key, such as a PO msgid, is listed once, from the source file
+    listed = {(file, key, text) for file, _, key, text, _ in addressed}
+    to_confirm = [
+        {
+            "file": file,
+            "line": line,
+            "key": _cut_key(key),
+            "text": _cut(text, MAX_QUOTE),
+        }
+        for file, line, key, text, repeats in sorted(addressed, key=lambda a: a[:3])
+        if repeats is None or (repeats, key, text) not in listed
+    ]
     result: Dict[str, Any] = {
         "files": {
             "listed": counted["listed"],
@@ -622,6 +674,7 @@ def check(
         "findings": [_finding(i, f) for i, f in enumerate(findings, 1)],
         "unparseable": unparseable,
         "not_compared": {"count": len(not_compared), "sample": not_compared},
+        "addressed": {"count": len(to_confirm), "sample": to_confirm},
         "not_checked": skipped,
         "configs": found.configs,
         "errors": found.errors,
