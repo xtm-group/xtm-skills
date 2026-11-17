@@ -4,8 +4,8 @@ A case's result, `evals/results/<skill>/<behaviour>.json`, holds one entry per
 path it passed on: `fingerprint` (what the run depended on, each with the first
 12 hex digits of a sha256), `attempts` (runs made, retries included),
 `first_attempt` (`{passed, total}` over the rows of the run, more than one with
-`--repeat`), `claude_code`, `model`, and `skipped_run: true` when `skip-run`
-moved its hashes without a run. Only a path whose every row passed is written,
+`--repeat`), `claude_code`, `model`, and `skipped_run` when `skip-run` moved
+its hashes without a run: the keys whose hash moved since the last real run. Only a path whose every row passed is written,
 a real run replaces the entry, and a run that failed or errored once started
 removes it.
 
@@ -38,6 +38,7 @@ from evals.graders.base import load_jsonl
 
 __all__ = [
     "Ran",
+    "over_plugin",
     "hashes",
     "load",
     "plugin_modules",
@@ -332,6 +333,14 @@ def record(
         _save(root, name, data)
 
 
+def over_plugin(entry: Mapping[str, Any]) -> List[str]:
+    """The plugin keys (`plugin/…`, `frontmatter`) a re-stamp moved past."""
+    skipped = entry.get("skipped_run")
+    if not isinstance(skipped, list):
+        return []
+    return [k for k in skipped if k == FRONTMATTER or k.startswith("plugin/")]
+
+
 def stale(
     case: Mapping[str, Any], root: Path, cache: Optional[Dict[str, str]] = None
 ) -> Dict[str, str]:
@@ -354,7 +363,8 @@ def restamp(
     """Re-hash the case's entries without a run; return the paths that moved.
 
     The case's own files are hashed as they are now; entries of paths the case
-    no longer runs are dropped."""
+    no longer runs are dropped. A moved entry's `skipped_run` lists the keys
+    whose hash moved, added to those of earlier re-stamps."""
     name = str(case["name"])
     data = {p: e for p, e in load(root, name).items() if p in case["paths"]}
     cache = {} if cache is None else cache
@@ -364,7 +374,11 @@ def restamp(
         keys = {*entry["fingerprint"], *own}
         now = {k: _short(k, root, cache) for k in sorted(keys)}
         if now != entry["fingerprint"]:
-            entry.update(fingerprint=now, skipped_run=True)
+            # the keys no run has seen since the last real one
+            earlier = entry.get("skipped_run")
+            skipped = {k for k in now if now[k] != entry["fingerprint"].get(k)}
+            skipped |= set(earlier) if isinstance(earlier, list) else set()
+            entry.update(fingerprint=now, skipped_run=sorted(skipped))
             moved.append(path)
     _save(root, name, data)
     return moved
