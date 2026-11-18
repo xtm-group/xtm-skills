@@ -62,6 +62,13 @@ def test_every_description_names_transifex() -> None:
         assert "Transifex" in description, name
 
 
+def test_every_description_keeps_pasted_credentials_out_of_tool_input() -> None:
+    # Skill arguments are written before the body loads, so the body's rule is too late.
+    rule = "Never put a pasted token or secret in any tool input"
+    for name, description in _descriptions().items():
+        assert rule in description, name
+
+
 def test_descriptions_differ_pairwise() -> None:
     values = list(_descriptions().values())
     assert len(set(values)) == len(values)

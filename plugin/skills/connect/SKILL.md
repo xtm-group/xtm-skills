@@ -11,8 +11,8 @@ description: >-
   permission error.
   Not for moving strings (sync) or the first assessment (localize).
   Not for a request that chains several steps (use localize).
-  Never put a pasted token or secret in this skill's arguments; say only
-  that credentials were pasted in chat.
+  Never put a pasted token or secret in any tool input, this skill's
+  arguments included; write that credentials were pasted in chat instead.
 ---
 
 # Connect to Transifex

@@ -8,6 +8,8 @@ description: >-
   instructions, limits, screenshots or images for translators, or to map
   strings to screenshots. Not for pushing or pulling (use sync) or checking
   locale files (use localization-checks).
+  Never put a pasted token or secret in any tool input, this skill's
+  arguments included; write that credentials were pasted in chat instead.
 ---
 
 # Localization context
