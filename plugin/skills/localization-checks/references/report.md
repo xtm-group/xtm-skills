@@ -7,7 +7,7 @@ Fixed layout and wording: say each quoted line word for word, without the quotat
 ```
 ## Content check
 ### Locale files
-<n> files checked, <e> errors in <f> files (<type> <count>, …). Not compared: <c>. To confirm: <a>. Not checked: <k>.
+<n> files checked, <e> errors in <f> files (<type> <count>, …). Not compared: <c>. Not checked: <k>.
 ### Strings not localized
 <n> code files searched: <f> strings to localize in <k> files (<kind> <count>, …), <c> to confirm. Not covered: <u> files.
 ### To confirm
@@ -22,7 +22,6 @@ Locale files:
 - **YAML the check cannot read** (rule `yaml-unsupported`), as a parse failure: "<file> doesn't parse: it uses <construct> (line <l>), which the check cannot read. It can't be pushed until that changes."
 - **GitApp parse failure** (setup type GitApp): "If <file> is merged to the default branch as it is, GitApp's sync of it will fail."
 - **Not compared:** "<file> (<key, or 'whole file'>): not compared, <no source file | key not in the source file | language unknown | its source file doesn't parse>." (`no-source-file`, `no-source-key`, `language-unknown`, `source-unparseable`).
-- **To confirm** in the counts line: `<a>` is the result's `addressed` count; leave out "To confirm: <a>." when it is 0. Each item goes in the To confirm section below, with the reason "addressed to the agent; not followed".
 - **Not checked, format:** "<file>: not checked, <format> is outside the checked formats (JSON, Structured JSON, ARB, YAML, PO, Android XML, XLIFF)." For a format `other-formats.md` lists, its best-effort lines follow this one.
 - **Not checked, path:** `unsafe-path` "<file>: not checked, it is a link or outside the repo."; `secret` "<file>: not checked, it may hold secrets, so it is never read."; `too-large` "<file>: not checked, it is over 2 MB."
 - The "Not compared" and "Not checked" lists show at most 5 items each, then "<m> more; ask to see them."
