@@ -191,6 +191,48 @@ def test_a_label_next_to_an_email_in_one_block_is_an_item_and_only_the_email_mas
     assert look.rects == {(page, path): [[60, 0, 240, 20]]}
 
 
+def test_each_string_of_a_block_with_no_link_or_control_is_an_item_with_its_box() -> (
+    None
+):
+    # <p>{t('a')} <b>{t('b')}</b></p> holds two strings, each matched
+    # on its own; the block stays an item for a string equal to all of it
+    shown, hidden = "body > *:nth-child(1)", "body > *:nth-child(2)"
+    page = _Read(
+        [
+            [
+                "Your plan renews soon. Check your billing details.",
+                shown,
+                "shown",
+                [0, 0, 384, 20],
+                False,
+            ],
+            ["Your plan renews soon. ", shown, "piece", [0, 0, 180, 20], False, 0],
+            [
+                "Check your billing details.",
+                shown,
+                "piece",
+                [184, 0, 200, 20],
+                False,
+                23,
+            ],
+            # the pieces of a block the image doesn't show stay out
+            ["Hidden one. Hidden two.", hidden, "hidden", [0, 40, 180, 20], False],
+            ["Hidden one. ", hidden, "piece", [0, 40, 90, 20], False, 0],
+            ["Hidden two.", hidden, "piece", [94, 40, 86, 20], False, 12],
+        ]
+    )
+
+    look = capture_page._look(page)  # type: ignore[arg-type]
+
+    assert look.items == [
+        "Your plan renews soon. Check your billing details.",
+        "Your plan renews soon.",
+        "Check your billing details.",
+    ]
+    assert look.boxes == [[0, 0, 384, 20], [0, 0, 180, 20], [184, 0, 200, 20]]
+    assert look.masks == {}
+
+
 @pytest.mark.parametrize(
     "pieces",
     [
@@ -869,6 +911,39 @@ def test_a_label_beside_an_email_is_a_text_and_only_the_email_is_painted_over(
     shot = [r for r in _records(tmp_path) if r["call"] == "screenshot"][0]
     assert "58px 8px / 154px 24px" in shot["style"]
     assert _texts(1) == ["Welcome", "Email:"]
+
+
+def test_each_string_of_a_block_with_no_match_is_a_text_beside_the_block(
+    capture: Capture, tmp_path: Path
+) -> None:
+    # a block of two strings and no link or control sends each string
+    pieces = [
+        {"text": "Your plan renews soon. ", "start": 0, "box": [10, 40, 180, 20]},
+        {"text": "Check your billing details.", "start": 23, "box": [194, 40, 200, 20]},
+    ]
+    plan = {
+        "id": "plan",
+        "kind": "text",
+        "text": "Your plan renews soon. Check your billing details.",
+    }
+    page = _page("/", "Welcome", {**plan, "box": [10, 40, 384, 20], "pieces": pieces})
+
+    _, result = capture([page], [_screen("home", "/")])
+
+    assert result["screens"] == [_row("home", texts=1)]
+    assert _shots(tmp_path) == [[]]
+    assert _texts(1) == [
+        "Welcome",
+        "Your plan renews soon. Check your billing details.",
+        "Your plan renews soon.",
+        "Check your billing details.",
+    ]
+    assert json.loads(Path("boxes-1.json").read_text(encoding="utf-8")) == [
+        None,
+        [10, 40, 384, 20],
+        [10, 40, 180, 20],
+        [194, 40, 200, 20],
+    ]
 
 
 def test_a_match_drawn_outside_its_box_takes_no_screenshot(
@@ -1771,6 +1846,9 @@ def test_text_the_image_doesnt_show_is_no_item(chromium_hidden: Dict[str, Any]) 
         "All rights reserved",
         "Help center",
         "Click here to continue",
+        "Click",
+        "here",
+        "to continue",
         "Scroll top",
         "Summary shown",
         "Visible text",
@@ -1831,6 +1909,9 @@ def test_every_match_in_chromium_is_masked_by_a_locator_that_finds_it(
     assert chromium["items"] == [
         "Account settings",
         "Click here to continue",
+        "Click",
+        "here",
+        "to continue",
         "Phone: 212\u2013555\u20130155",
         # its email is CSS-generated: masked by its element's box, the label linked
         "Contact:",
@@ -2600,3 +2681,89 @@ def test_an_email_or_password_no_mask_box_covers_is_masked_or_the_screen_discard
         # an email in the body's own text is masked by its own box, not the body's
         assert seen["boxed"] == ["body"]
     assert seen["stable"]
+
+
+# A checkout form as QA reported it unmapped: its six labels float over their fields
+# (position:absolute, pointer-events:none, as Bootstrap's .form-floating and
+# MUI draw them), each field masked whole.
+FLOATING_STYLE = (
+    "<style>h2{margin:0;height:40px}.ff{position:relative;margin:12px 0}"
+    ".ff input{display:block;width:300px;height:48px;padding:20px 8px 4px}"
+    ".ff label{position:absolute;top:0;left:8px;pointer-events:none;font-size:12px}</style>"
+)
+FLOATING_FIELDS = (
+    '<div class="ff"><input id="e" type="email" value="qa.user@example.com">'
+    '<label for="e">Email address</label></div>'
+    '<div class="ff"><input id="p" type="password" value="Hunter2-Secret!">'
+    '<label for="p">Password</label></div>'
+    '<div class="ff"><input id="n" autocomplete="cc-name" value="Jane Q Holder">'
+    '<label for="n">Name on card</label></div>'
+    '<div class="ff"><input id="c" autocomplete="cc-number" value="4111 1111 1111 1111">'
+    '<label for="c">Card number</label></div>'
+    '<div class="ff"><input id="x" autocomplete="cc-exp" value="12/30">'
+    '<label for="x">Expiry</label></div>'
+    '<div class="ff"><input id="v" autocomplete="cc-csc" value="987">'
+    '<label for="v">CVC</label></div>'
+)
+FLOATING_LABELS = [
+    "Email address",
+    "Password",
+    "Name on card",
+    "Card number",
+    "Expiry",
+    "CVC",
+]
+FORMS = {
+    "floating": FLOATING_STYLE + "<h2>Email</h2><form>" + FLOATING_FIELDS + "</form>",
+    # an opaque fixed layer drawn over the form from below the heading (8 to 48px):
+    # the labels under it aren't seen
+    "floating-covered": FLOATING_STYLE
+    + "<h2>Email</h2><form>"
+    + FLOATING_FIELDS
+    + '</form><div style="position:fixed;left:0;right:0;top:52px;bottom:0;background:#000">'
+    "</div>",
+    "two-strings": "<p>Your plan renews soon. <b>Check your billing details.</b></p>",
+}
+# the field values, none of which may be a text
+FLOATING_VALUES = ["@", "Hunter2", "Jane Q Holder", "4111", "12/30", "987"]
+
+
+@pytest.fixture(scope="module")
+def forms(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
+    return _read_pages(tmp_path_factory.mktemp("forms"), FORMS)
+
+
+def test_a_floating_label_over_a_masked_field_in_chromium_is_an_item(
+    forms: Dict[str, Any],
+) -> None:
+    seen = forms["floating"]
+
+    assert seen["items"] == ["Email", *FLOATING_LABELS]
+    # each field masked whole, as before the labels were items
+    assert seen["masked"] == ["card", "email", "field", "field", "field", "field"]
+    assert [i for i in seen["items"] for v in FLOATING_VALUES if v in i] == []
+    assert not seen["unmaskable"] and seen["stable"]
+
+
+def test_a_floating_label_under_an_opaque_layer_in_chromium_is_no_item(
+    forms: Dict[str, Any],
+) -> None:
+    seen = forms["floating-covered"]
+
+    assert [label for label in FLOATING_LABELS if label in seen["items"]] == []
+    assert seen["items"] == ["Email"]
+    assert seen["masked"] == forms["floating"]["masked"]
+    assert not seen["unmaskable"] and seen["stable"]
+
+
+def test_each_string_of_a_block_in_chromium_is_an_item_beside_the_block(
+    forms: Dict[str, Any],
+) -> None:
+    seen = forms["two-strings"]
+
+    assert seen["items"] == [
+        "Your plan renews soon. Check your billing details.",
+        "Your plan renews soon.",
+        "Check your billing details.",
+    ]
+    assert seen["masked"] == []

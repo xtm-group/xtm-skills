@@ -35,8 +35,8 @@ name, size and SHA-256; an `--only` run replaces its screen's entry and keeps
 the others and the supplied images. Each `ok` screen in the source language also gets `texts-<n>.json`:
 the blocks of the image that are seen (drawn in the viewport and not clipped,
 erased, inked in the background's colour, covered or `aria-hidden`; see `READ`)
-and hold no match, with the pieces of a block that holds a link or a control,
-as a JSON list, and `boxes-<n>.json`: where
+and hold no match, with the pieces of a block that holds a link, a control or
+several pieces, as a JSON list, and `boxes-<n>.json`: where
 each of those texts is in the image, `[x, y, width, height]` or null, kept for
 `outputs` and never sent. A screen's image, texts, boxes and match answer
 files from an earlier run are removed before it is captured again.
@@ -165,8 +165,9 @@ NAVIGATION_ERRORS = (
 # with no opaque background), not erased (clip-path, a mask, filter opacity(0)),
 # with a rect inside the viewport and every box that clips it, and not under
 # another element there, a pointer-events:none overlay too unless its z-index is
-# lower. `box` is `[x, y, width, height]` in viewport pixels, the block's
-# own text clipped to the viewport and its clipping boxes (the element's box when
+# lower; a pointer-events:none text (a floating label) is seen when it is
+# painted over the element under it. `box` is `[x, y, width, height]` in
+# viewport pixels, the block's own text clipped to the viewport and its clipping boxes (the element's box when
 # the text is not its own nodes), or null; `loose` is true
 # when its text may be drawn outside its element's box (a text shadow, a
 # positioned pseudo-element, overflow), where a mask doesn't reach.
@@ -259,12 +260,29 @@ READ = r"""() => {
     while (top && !top.contains(own)) top = top.parentElement;
     return zOf(o, top) < zOf(own, top);
   };
+  // `own` is painted over `top`: a higher z-index below their common box, else
+  // positioned over not positioned, else later in the page
+  const above = (own, top) => {
+    if (under(top, own)) return true;
+    if (under(own, top)) return false;
+    let common = own.parentElement;
+    while (common && !common.contains(top)) common = common.parentElement;
+    const lifted = (e) => {
+      for (; e && e !== common; e = e.parentElement) if (getComputedStyle(e).position !== 'static') return true;
+      return false;
+    };
+    const a = lifted(own), b = lifted(top);
+    return a !== b ? a : (top.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  };
   // what is drawn at the middle of `q` is `el` or holds it
   const onTop = (q, el) => {
     const x = Math.min(Math.max((q[0] + q[2]) / 2, 0), W - 1), y = Math.min(Math.max((q[1] + q[3]) / 2, 0), H - 1);
     const top = document.elementFromPoint(x, y), own = outer(el);
-    if (top && !own.contains(top) && !top.contains(own)) return false;
-    // elementFromPoint skips a pointer-events:none element, so those are checked here
+    if (top && !own.contains(top) && !top.contains(own) &&
+        !(getComputedStyle(el).pointerEvents === 'none' && above(own, top))) return false;
+    // elementFromPoint skips a pointer-events:none element: `el` itself (a
+    // floating label over its field), drawn when it is painted over `top`, and
+    // an overlay, checked here
     return !overlays().some((o) => {
       const r = o.getBoundingClientRect();
       return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && !o.contains(own) && !own.contains(o) &&
@@ -325,6 +343,7 @@ READ = r"""() => {
     if (!text.trim()) return;
     out.push([text, path(el), kind || (seen(el, nodes) ? 'shown' : 'hidden'), rect(nodes, el), loose(el, nodes)]);
     // several pieces are given, so a match is masked by its own piece's box
+    // and each piece is matched as a string of its own
     if (split || (parts && parts.length > 1))
       for (const [part, of, at] of parts)
         if (part.trim() && seen(el, of)) out.push([part, path(el), split ? 'part' : 'piece', rect(of, el), false, at]);
@@ -644,10 +663,11 @@ def _look(page: Page) -> Look:
         n, kept, apart = -1, False, None
         for at, (text, path, kind, box, loose, raw, _) in enumerate(blocks):
             if kind in ("part", "piece"):
-                # a piece of the block before it, an item when that block is
-                # (a control's part) or when it holds no part of the block's match
+                # a piece of the block before it, an item when that block is, so
+                # each string in it can match, or when it holds no part of the
+                # block's match
                 free = apart is not None and (raw, box) in apart[0]
-                if (kept and kind == "part" or free) and _is_text(text):
+                if (kept or free) and _is_text(text):
                     if len(look.items) < MAX_PAGE_ITEMS:
                         look.items.append(text)
                         look.boxes.append(box)

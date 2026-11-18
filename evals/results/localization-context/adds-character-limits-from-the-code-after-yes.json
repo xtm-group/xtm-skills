@@ -7,9 +7,9 @@
       "evals/cases/localization-context/expected/adds-character-limits-from-the-code-after-yes/": "absent",
       "evals/fixtures/context-notes/": "557abe71c7b9",
       "evals/stub-states/context.json": "09b38f7092bc",
-      "frontmatter": "d8e41abcda8b",
-      "harness": "ad4d69f7c502",
-      "plugin/.claude-plugin/plugin.json": "a9a9b6e26e92",
+      "frontmatter": "fe2ee9fd44cc",
+      "harness": "630c709dba09",
+      "plugin/.claude-plugin/plugin.json": "195704cbcd90",
       "plugin/.mcp.json": "dd9ea55d856a",
       "plugin/scripts/android_parser.py": "abb25b0239d9",
       "plugin/scripts/gitapp_config.py": "e3391980f3a4",
@@ -31,7 +31,7 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/localization-context/": "004d85fee7c4"
+      "plugin/skills/localization-context/": "0a73e80905fb"
     },
     "first_attempt": {
       "passed": 1,
@@ -39,7 +39,10 @@
     },
     "model": "claude-opus-5-5",
     "skipped_run": [
-      "harness"
+      "frontmatter",
+      "harness",
+      "plugin/.claude-plugin/plugin.json",
+      "plugin/skills/localization-context/"
     ]
   }
 }
