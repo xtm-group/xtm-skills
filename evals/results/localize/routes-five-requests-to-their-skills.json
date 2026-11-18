@@ -1,7 +1,7 @@
 {
   "-": {
     "attempts": 1,
-    "claude_code": "2.1.326",
+    "claude_code": "2.1.327",
     "fingerprint": {
       "evals/cases/localize/expected/routes-five-requests-to-their-skills/": "absent",
       "evals/cases/localize/routes-five-requests-to-their-skills.yaml": "4f9ba546763f",
@@ -31,8 +31,8 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "5cdb3401d96c",
-      "plugin/skills/localization-checks/": "383fe821e0fc",
+      "plugin/skills/connect/": "90849f1d02be",
+      "plugin/skills/localization-checks/": "d91a1acd8973",
       "plugin/skills/localization-context/": "004d85fee7c4",
       "plugin/skills/localize/": "d4cdb48f296b",
       "plugin/skills/sync/": "062aefddbe0f",

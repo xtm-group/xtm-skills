@@ -15,7 +15,7 @@
       "plugin/scripts/presence.py": "af732d72db21",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
-      "plugin/skills/connect/": "8d530e2795b3"
+      "plugin/skills/connect/": "90849f1d02be"
     },
     "first_attempt": {
       "passed": 1,

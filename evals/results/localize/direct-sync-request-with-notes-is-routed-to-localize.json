@@ -1,7 +1,7 @@
 {
   "mcp": {
     "attempts": 1,
-    "claude_code": "2.1.326",
+    "claude_code": "2.1.327",
     "fingerprint": {
       "evals/cases/localize/direct-sync-request-with-notes-is-routed-to-localize.yaml": "d1ed0d4e0f8f",
       "evals/cases/localize/expected/direct-sync-request-with-notes-is-routed-to-localize/": "absent",
@@ -33,7 +33,7 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "5cdb3401d96c",
+      "plugin/skills/connect/": "90849f1d02be",
       "plugin/skills/localize/": "d4cdb48f296b",
       "plugin/skills/sync/scripts/sync_files.py": "0506357ae473",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
