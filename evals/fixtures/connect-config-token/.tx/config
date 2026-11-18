@@ -1,0 +1,8 @@
+[o:eval-agency:p:agency-site:r:messages]
+file_filter = locales/<lang>.json
+source_file = locales/en.json
+source_lang = en
+type = KEYVALUEJSON
+
+[main]
+host = https://app.transifex.com

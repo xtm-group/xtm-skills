@@ -195,3 +195,10 @@ def test_a_good_form_passes(
     (tmp_path / "SKILL.md").write_text(f"Run `{span}`.\n", encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "PLUGIN", tmp_path)
     assert _problems() == []
+
+
+def test_no_command_searches_the_tx_config() -> None:
+    # it can hold a token: the skills read it only through `tx_config.py read`
+    assert not [
+        where for where, _, span in _spans() if "grep" in span and ".tx/config" in span
+    ]

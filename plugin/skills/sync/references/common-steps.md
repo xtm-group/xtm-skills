@@ -10,6 +10,6 @@ Read after file-sync.md, before push-translations.md or pull-source.md, whose st
 
 ## Wording
 
-Each line below, and each in push-translations.md and pull-source.md, is fixed text: copy it exactly, filling in only the \<placeholders>, never reworded or replaced by a heading. Fill a placeholder only from script or tool output, `.tx/config` or this session; when its value is unknown, leave out the clause that holds it (the Transifex editor line then gives `https://app.transifex.com/`).
+Each line below, and each in push-translations.md and pull-source.md, is fixed text: copy it exactly, filling in only the \<placeholders>, never reworded or replaced by a heading. Fill a placeholder only from script or tool output or this session; when its value is unknown, leave out the clause that holds it (the Transifex editor line then gives `https://app.transifex.com/`).
 
 - Transifex editor (setup type): "Make this change in the Transifex editor: \<address>", the address being `https://app.transifex.com/<org>/<project>/` filled in and written bare: no backticks, no Markdown link.
