@@ -17,7 +17,7 @@
       "plugin/scripts/presence.py": "af732d72db21",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
-      "plugin/skills/connect/": "90849f1d02be",
+      "plugin/skills/connect/": "8f11d05f38dd",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
