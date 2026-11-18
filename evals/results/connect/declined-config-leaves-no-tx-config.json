@@ -20,7 +20,7 @@
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/tx_cli.py": "733c92e8331d",
       "plugin/scripts/tx_config.py": "93121d85eaac",
-      "plugin/skills/connect/": "90849f1d02be",
+      "plugin/skills/connect/": "8f11d05f38dd",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
