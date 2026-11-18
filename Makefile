@@ -4,7 +4,7 @@
 evals evals-rerun-failed: export CLAUDE_CODE_OAUTH_TOKEN := $(CLAUDE_CODE_OAUTH_TOKEN)
 evals evals-rerun-failed: export ANTHROPIC_API_KEY := $(ANTHROPIC_API_KEY)
 
-.PHONY: install lint format test evals evals-rerun-failed evals-check evals-setup
+.PHONY: install lint format test coverage evals evals-rerun-failed evals-check evals-setup
 
 install:
 	uv sync --locked
@@ -22,6 +22,11 @@ PYTEST_ARGS ?= -n auto
 
 test:
 	uv run pytest $(PYTEST_ARGS)
+
+# The tests with branch coverage of plugin/ and tools/: lists the files with
+# missed lines and fails below the floor in pyproject.toml, as CI does.
+coverage:
+	uv run pytest $(PYTEST_ARGS) --cov
 
 # Run eval cases against the plugin and write evals/runs/<utc>/report.json. A
 # failed run is retried only with ARGS="--retries N" (none by default), and a
