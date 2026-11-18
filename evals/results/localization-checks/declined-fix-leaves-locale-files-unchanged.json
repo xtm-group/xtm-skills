@@ -1,7 +1,7 @@
 {
   "-": {
     "attempts": 1,
-    "claude_code": "2.1.326",
+    "claude_code": "2.1.327",
     "fingerprint": {
       "evals/cases/localization-checks/declined-fix-leaves-locale-files-unchanged.yaml": "5b0618218f79",
       "evals/cases/localization-checks/expected/declined-fix-leaves-locale-files-unchanged/": "absent",
@@ -32,7 +32,7 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/localization-checks/": "383fe821e0fc"
+      "plugin/skills/localization-checks/": "d91a1acd8973"
     },
     "first_attempt": {
       "passed": 1,
