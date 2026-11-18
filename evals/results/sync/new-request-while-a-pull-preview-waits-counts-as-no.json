@@ -4,7 +4,7 @@
     "claude_code": "2.1.327",
     "fingerprint": {
       "evals/cases/sync/expected/new-request-while-a-pull-preview-waits-counts-as-no/": "absent",
-      "evals/cases/sync/new-request-while-a-pull-preview-waits-counts-as-no.yaml": "a80f694563ad",
+      "evals/cases/sync/new-request-while-a-pull-preview-waits-counts-as-no.yaml": "4c858f0320b7",
       "evals/fixtures/shop-linked/": "67ac80da514c",
       "evals/stub-states/shop-linked.json": "08c2a1aa189c",
       "frontmatter": "fe2ee9fd44cc",
@@ -33,7 +33,7 @@
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
       "plugin/skills/connect/": "8f11d05f38dd",
-      "plugin/skills/sync/": "062aefddbe0f",
+      "plugin/skills/sync/": "29ba2187d750",
       "plugin/skills/sync/scripts/sync_files.py": "0506357ae473",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",

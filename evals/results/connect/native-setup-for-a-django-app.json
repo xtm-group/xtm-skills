@@ -4,7 +4,7 @@
     "claude_code": "2.1.327",
     "fingerprint": {
       "evals/cases/connect/expected/native-setup-for-a-django-app/": "absent",
-      "evals/cases/connect/native-setup-for-a-django-app.yaml": "b7dba7199817",
+      "evals/cases/connect/native-setup-for-a-django-app.yaml": "d7747b5aae08",
       "evals/fixtures/native-django/": "fa7968c1164e",
       "evals/stub-states/native-setup.json": "57a372ac4d42",
       "frontmatter": "fe2ee9fd44cc",
