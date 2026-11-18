@@ -15,6 +15,8 @@ description: >-
   Not for connecting (use connect), checking locale files (use
   localization-checks) or context (use localization-context). Not for a
   request that chains several steps (use localize).
+  Never put a pasted token or secret in this skill's arguments; say only
+  that credentials were pasted in chat.
 ---
 
 # Sync with Transifex
