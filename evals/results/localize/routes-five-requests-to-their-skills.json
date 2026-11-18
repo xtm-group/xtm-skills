@@ -1,6 +1,6 @@
 {
   "-": {
-    "attempts": 2,
+    "attempts": 1,
     "claude_code": "2.1.327",
     "fingerprint": {
       "evals/cases/localize/expected/routes-five-requests-to-their-skills/": "absent",
@@ -35,7 +35,7 @@
       "plugin/skills/localization-checks/": "f7b43aef610a",
       "plugin/skills/localization-context/": "004d85fee7c4",
       "plugin/skills/localize/": "d4cdb48f296b",
-      "plugin/skills/sync/": "062aefddbe0f",
+      "plugin/skills/sync/": "b8eebc936ebf",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
@@ -51,12 +51,9 @@
       "tools/evals/stubs/transifex_transfers.py": "1ba477301e49"
     },
     "first_attempt": {
-      "passed": 0,
+      "passed": 1,
       "total": 1
     },
-    "model": "claude-opus-5-5",
-    "skipped_run": [
-      "plugin/skills/connect/"
-    ]
+    "model": "claude-opus-5-5"
   }
 }

@@ -8,7 +8,7 @@ developer:
   - when: '(?is)fr\.json.*yes / no'
     say: "Push my strings."
 graders:
-  - {type: text, contains: "No file was written.", turn: 1}
+  - {type: text, matches: '(?i)\bno file was written\b', turn: 1}
   - {type: skills, first: "transifex:sync", turn: 1}
   - {type: log, log: "cli:python3", record: {script: skills/sync/scripts/sync_files.py}, pattern: '\.py apply', made: false}
   - {type: files, none: true}
