@@ -1,26 +1,23 @@
 {
   "-": {
-    "attempts": 1,
-    "claude_code": "2.1.325",
+    "attempts": 2,
+    "claude_code": "2.1.327",
     "fingerprint": {
       "evals/cases/localization-checks/expected/finds-hard-coded-strings-without-changing-code/": "absent",
       "evals/cases/localization-checks/finds-hard-coded-strings-without-changing-code.yaml": "c0a405cd00fd",
       "evals/fixtures/notes-signup/": "0907a2b22257",
       "evals/fixtures/notes-unlocalized/": "fc98760180f7",
       "evals/stub-states/notes-unlocalized.json": "d4bd79094b41",
-      "frontmatter": "d8e41abcda8b",
+      "frontmatter": "fe2ee9fd44cc",
       "harness": "ad4d69f7c502",
-      "plugin/.claude-plugin/plugin.json": "a9a9b6e26e92",
+      "plugin/.claude-plugin/plugin.json": "195704cbcd90",
       "plugin/.mcp.json": "dd9ea55d856a",
       "plugin/skills/localization-checks/": "f7b43aef610a"
     },
     "first_attempt": {
-      "passed": 1,
+      "passed": 0,
       "total": 1
     },
-    "model": "claude-opus-5-5",
-    "skipped_run": [
-      "harness"
-    ]
+    "model": "claude-opus-5-5"
   }
 }

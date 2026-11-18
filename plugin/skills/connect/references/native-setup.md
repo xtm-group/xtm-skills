@@ -59,7 +59,7 @@ Follow `localization-checks`' Native marking steps and come back with their outc
 
 ## N4. Presence
 
-Run `presence.py --env <key>` per key, and `presence.py --dotenv <env file> --key <key>` and the token file read again only when point 5 wrote them; reuse N3 point 1's results otherwise. Report each key as set or not set, and the token file as filled or empty, never its value.
+Always run `presence.py --env <key>` per key here, even when N3 point 1 already checked it: the report states each key as it is now. Run `presence.py --dotenv <env file> --key <key>` and read the token file again only when point 5 wrote them; for those, reuse N3 point 1's results otherwise. Report each key as set or not set, and the token file as filled or empty, never its value.
 
 ## N5. Report
 
