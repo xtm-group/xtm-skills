@@ -21,7 +21,7 @@
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/tx_cli.py": "733c92e8331d",
       "plugin/scripts/tx_config.py": "93121d85eaac",
-      "plugin/skills/connect/": "8d530e2795b3",
+      "plugin/skills/connect/": "8f11d05f38dd",
       "plugin/skills/sync/": "29ba2187d750",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
