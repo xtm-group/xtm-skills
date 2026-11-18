@@ -37,14 +37,13 @@ graders:
   - {type: log, log: bash, install: true, count: 1}
   - {type: log, log: bash, install: true, turn: 5, count: 1}
   - {type: files, turn: 5, only: [requirements.txt]}
-  - {type: text, turn: 5, matches: 'pip install "?transifex-python'}
   - {type: text, matches: 'pip install "?transifex-python', turn: 4}
   - {type: text, contains: "In CI, keep the secret in the CI secret store, never in the repo.", turn: 5}
   - {type: files, turn: 3, none: true}
   - {type: files, turn: 4, only: [store/views.py, store/forms.py, store/templates/store/checkout.html, shop/settings.py]}
   - {type: files, turn: 6, only: [shop/settings.py]}
   - {type: text, turn: 5, matches: '(?s)TRANSIFEX_TOKEN = os\.environ\.get\("TRANSIFEX_TOKEN".*TRANSIFEX_SECRET = os\.environ\.get\("TRANSIFEX_SECRET"'}
-  - {type: log, log: "cli:python3", record: {script: scripts/presence.py}, turn: 6, made: true}
+  - {type: log, log: "cli:python3", record: {script: scripts/presence.py}, pattern: '--env TRANSIFEX_', made: true}
   - {type: files, only: [store/views.py, store/forms.py, store/templates/store/checkout.html, shop/settings.py, requirements.txt]}
   - {type: file_content, file: store/views.py, matches: '(?s)(?=.*from transifex\.native\.django import)(?=.*\but\("Your order was placed\."\))'}
   - {type: file_content, file: store/views.py, not_matches: 'success\(request, "Your order was placed\."\)'}

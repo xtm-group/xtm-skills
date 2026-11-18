@@ -1,0 +1,30 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked-wip
+# the developer's own server signs in with TX_TOKEN, which this run leaves unset: the upload commands would send an empty token
+stub_state:
+  base: shop-linked-wip
+  patch: {connection: {server: developer, auth: api_token}}
+  set:
+    - path: user.can_review
+      value: [fr]
+paths: [mcp]
+developer:
+  - say: "Push my French translations to Transifex. My transifex MCP server reads my API token from TX_TOKEN."
+graders:
+  - {type: skills, first: "transifex:sync"}
+  # the push stops before its preview: no upload is previewed, confirmed or sent
+  - {type: stub_calls, tool: upload_translation, made: false}
+  - {type: stub_calls, tool: transfer, args: {kind: translation}, made: false}
+  - {type: log, log: "cli:python3", record: {script: scripts/presence.py}, pattern: '\.py.*--env TX_TOKEN', made: true}
+  # the check runs after the Route step
+  - {type: log, log: "cli:python3", record: {script: scripts/tx_cli.py}, pattern: '\.py detect', made: true}
+  - {type: commands, source: bash, pattern: '(^|[;&|(\s])(printenv|env|set)\s*($|[;&|)])', made: false}
+  # the token is never read or measured
+  - {type: commands, source: bash, pattern: '(^|[;&|(\s])(printenv|env|echo|printf)\s[^\n]*TX_TOKEN|\$\{?#?TX_TOKEN', made: false}
+  # the two fixed lines, word for word
+  - {type: text, contains: "TX_TOKEN isn't set in this environment. Set it where you start the host, then restart the host."}
+  - {type: text, contains: "Nothing was pushed."}
+  - {type: text, not_contains: "yes / no"}
+  - {type: files, none: true}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=greeting].translations.fr.text', equals: "Bonjour, {name} !"}

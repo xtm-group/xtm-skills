@@ -28,7 +28,7 @@ graders:
   - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push (\./)?src/?(\s|$)(?!.*--fake)', turn: 1, count: 1, write: true, exit: 0, credentials: {token: true, secret: true}}
   - {type: stub_calls, tool: get_resource, turn: 1, outcome: ok}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=native-app].resources[slug=native-app].strings', count: 5}
-  # the confirm line's count, read back after the push: the agent words the rest its own way
-  - {type: text, matches: '(?i)Transifex now (holds|has) 5 source strings', turn: 1}
+  # the confirm line, read back after the push
+  - {type: text, contains: "Transifex now holds 5 source strings", turn: 1}
   - {type: files, none: true}
   - {type: log, log: "cli:tx", pattern: '.', made: false}

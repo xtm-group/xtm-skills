@@ -1,9 +1,9 @@
 {
   "mcp": {
     "attempts": 1,
-    "claude_code": "2.1.327",
+    "claude_code": "2.1.304",
     "fingerprint": {
-      "evals/cases/localize/direct-checks-request-with-a-push-is-routed-to-localize.yaml": "b817279054c6",
+      "evals/cases/localize/direct-checks-request-with-a-push-is-routed-to-localize.yaml": "40082ca19b52",
       "evals/cases/localize/expected/direct-checks-request-with-a-push-is-routed-to-localize/": "absent",
       "evals/fixtures/shop-linked-committed/": "dc813768ac84",
       "evals/fixtures/shop-linked/": "67ac80da514c",
@@ -23,6 +23,7 @@
       "plugin/scripts/placeholders.py": "d98948d19dd3",
       "plugin/scripts/plural_check.py": "cf0cca073189",
       "plugin/scripts/po_parser.py": "6e5dbcecca4a",
+      "plugin/scripts/presence.py": "af732d72db21",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/translation_check.py": "ae02755dd1c2",
@@ -34,8 +35,9 @@
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
       "plugin/skills/connect/": "8d530e2795b3",
+      "plugin/skills/localization-checks/": "f7b43aef610a",
       "plugin/skills/localize/": "d4cdb48f296b",
-      "plugin/skills/sync/": "062aefddbe0f",
+      "plugin/skills/sync/": "b8eebc936ebf",
       "plugin/skills/sync/scripts/sync_files.py": "0506357ae473",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
