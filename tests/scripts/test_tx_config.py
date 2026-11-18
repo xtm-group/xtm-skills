@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
-from tx_config import check, cli_value, lang_map, parse, read_ini
+from tx_config import check, cli_value, lang_map, parse, read_ini, safe_read
 
 SCRIPT = Path(__file__).resolve().parents[2] / "plugin" / "scripts" / "tx_config.py"
 
@@ -1097,3 +1097,79 @@ def test_a_bad_main_lang_map_keeps_each_sections_own(tmp_path: Path) -> None:
     assert first["lang_map"] == {"pt_BR": "pt-br"}
     assert first["error"] == second["error"] == "lang-map"
     assert second["lang_map"] == {}
+
+
+SECRET = "txfake-planted-7c41"
+
+
+@pytest.mark.parametrize(
+    "text, other",
+    [
+        # a token key in [main] or a section, a header comment, a trailing comment
+        (f"[main]\nhost = https://app.transifex.com\ntoken = {SECRET}\n", 1),
+        (f"[o:o:p:p:r:r]\nsource_file = en.json\npassword = {SECRET}\n", 1),
+        (f"[main] ; token = {SECRET}\nhost = https://app.transifex.com\n", 0),
+        (f"[o:o:p:p:r:r]\nsource_file = en.json ; token = {SECRET}\n", 0),
+        # a section that is no resource, and keys above the first section
+        (f"[https://api:{SECRET}@app.transifex.com]\nx = 1\n", 1),
+        (f"token = {SECRET}\n[main]\nhost = https://app.transifex.com\n", 1),
+        # the host's user, password, path and query
+        (f"[main]\nhost = https://api:{SECRET}@app.transifex.com/x?t={SECRET}\n", 0),
+        (f"[main]\nhost = https://app.transifex.com:{SECRET}\n", 0),
+        (f"[main]\nhost:{SECRET}\n", 0),
+    ],
+)
+def test_safe_read_never_gives_a_token(text: str, other: int) -> None:
+    read = safe_read(text)
+    assert read["host"] in (None, "unreadable", "https://app.transifex.com")
+    assert SECRET not in json.dumps(read)
+    assert read["other_keys"] == other
+
+
+def test_safe_read_gives_the_host_sections_and_shown_keys() -> None:
+    read = safe_read(CONFIG.replace("app.transifex.com", "u:p@app.transifex.com"))
+    assert (read["host"], read["host_credentials"]) == (
+        "https://app.transifex.com",
+        True,
+    )
+    assert read["other_keys"] == 0
+    assert [s["id"] for s in read["sections"]] == [
+        "o:eval-org:p:web-app:r:en-json",
+        "web-app.messages-po",
+    ]
+    assert read["sections"][1] == {
+        "id": "web-app.messages-po",
+        "organization": None,
+        "project": "web-app",
+        "resource": "messages-po",
+        "file_filter": "locale/<lang>/messages.po",
+        "source_file": "locale/en/messages.po",
+        "source_lang": "en",
+        "type": "PO",
+    }
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        # a BOM, CRLF: read as the CLI reads them
+        ("﻿" + SECTION.replace("\n", "\r\n"), "ok"),
+        # a continuation or form-feed line starting with `[`: refused by line only
+        (f"[main]\ntoken =\n  [{SECRET}\n", "error"),
+        (f"[main]\n\f[{SECRET}\n", "error"),
+    ],
+)
+def test_read_command_prints_no_token(tmp_path: Path, text: str, expected: str) -> None:
+    (tmp_path / ".tx").mkdir()
+    (tmp_path / ".tx" / "config").write_bytes(text.encode("utf-8"))
+    done = subprocess.run(
+        [sys.executable, "-I", "-B", str(SCRIPT), "read", "--repo", str(tmp_path)]
+        + ["--file", ".tx/config"],
+        capture_output=True,
+        timeout=60,
+    )
+    out = json.loads(done.stdout)
+    assert SECRET not in done.stdout.decode() + done.stderr.decode()
+    assert ("error" in out) == (expected == "error")
+    if expected == "ok":
+        assert out["sections"][0]["id"] == "o:eval-org:p:storefront:r:en-json"

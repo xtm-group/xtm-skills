@@ -27,8 +27,8 @@ Contents:
 **S1. Scope.**
 - The setup type, organization and project come from the conversation. With none, no `.tx/config` at the repo root and no project in a localize workflow's plan, say the repo isn't linked to a Transifex project yet, offer project setup (the connect skill), and stop. When the setup type is unknown and `.tx/config` is there, it is file-based.
 - Source files: reuse this conversation's inventory output; otherwise run the shared `../../scripts/inventory.py --repo <repo root>` once, with the root's absolute path, and read only its JSON (when it gives a `file`, only the part you need). Take the source file (`source.path`) of each group the developer named, else of every group.
-- Resources in scope: file-based, the `.tx/config` sections whose `source_file` is one of those files, the resource being the section name's last part (`r:<resource>`, or the part after the `.`); GitApp and Native, the project's resources from `get_resources`, or those the developer names. Read only section names and `source_file`, `source_lang` lines of `.tx/config`.
-- Source language: `source_lang` in `.tx/config`, else the conversation, else `get_project`.
+- Resources in scope: file-based, the `.tx/config` sections whose `source_file` is one of those files, the resource being the section name's last part (`r:<resource>`, or the part after the `.`); GitApp and Native, the project's resources from `get_resources`, or those the developer names. Read them with rule 9's `tx_config.py read` (its path for one below the root).
+- Source language: the section's `source_lang` from that read, else the conversation, else `get_project`.
 
 **S2. Source strings in Transifex.** While a localize workflow looks and an earlier row of its plan creates the project or pushes the source, skip this step: the resources in scope are those that push creates, and this step runs at run time, before S6. Otherwise call `get_resources(organization, project)` once, then `get_resource` for each resource in scope. A resource is ready when it is listed and its `string_count` is above 0.
 - None ready: say the Push first text for the setup type, offer the source push, and stop.

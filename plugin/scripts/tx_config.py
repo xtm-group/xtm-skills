@@ -6,7 +6,10 @@
 `check` compares a config text with the repo's source files and languages and a
 project's languages, and reports problems without changing the text.
 
-As a command, `tx_config.py check [--repo DIR] [--file PATH]` reads a JSON
+`safe_read` gives what a skill may see of a config that can hold a token.
+
+As a command, `tx_config.py read [--repo DIR] --file PATH` prints `safe_read`
+of that file, and `tx_config.py check [--repo DIR] [--file PATH]` reads a JSON
 request on stdin (`text`, `source_files`, `repo_source`, `repo_targets`,
 `project`) and prints `check`'s result. With `--file` the text comes from that
 file under the repo. A project with `languages: null` is a new one, checked
@@ -21,6 +24,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
@@ -497,8 +501,92 @@ def _request(raw: bytes) -> Dict[str, Any]:
     return request
 
 
+# the keys `read` prints, and those it only counts as known
+_SHOWN = ("file_filter", "source_file", "source_lang", "type", "minimum_perc")
+_KNOWN = {
+    "main": {"host", "lang_map"},
+    "section": {*_SHOWN, "lang_map", "resource_name", "replace_edited_strings", "keep_translations"},
+}  # fmt: skip
+
+
+def safe_read(text: str) -> Dict[str, Any]:
+    """What a skill may see of a `.tx/config`, never a value that can hold a token.
+
+    `host` keeps only the scheme, host name and port (`None` with no host,
+    `"unreadable"` when it is not an http(s) URL), and `host_credentials` says whether it held a user or password.
+    Each resource section gives its id parts and the `_SHOWN` keys, read as the
+    CLI reads them, so a trailing comment is cut. `other_keys` counts the keys and
+    sections that are neither: any of them may hold a token. Raises ValueError,
+    naming a line only, on text the CLI can't read.
+    """
+    found = read_ini(text)
+    other = 0
+    host, credentials = None, False
+    sections = []
+    for name, keys in found.items():
+        parts = resource_id(name)
+        kind = "main" if name == "main" else "section" if parts else None
+        if kind is None:  # DEFAULT keys, or a section that is no resource
+            other += max(len(keys), 1)
+            continue
+        other += sum(
+            1
+            for key in keys
+            if key not in _KNOWN[kind]
+            and not (kind == "section" and key.startswith("trans."))
+        )
+        if kind == "main" and "host" in keys:
+            url = urlsplit(cli_value(keys["host"]))
+            credentials = url.username is not None or url.password is not None
+            try:
+                port = f":{url.port}" if url.port else ""
+            except ValueError:  # its message quotes the text
+                port = None
+            host = "unreadable"
+            if url.scheme in ("http", "https") and url.hostname and port is not None:
+                host = f"{url.scheme}://{url.hostname}{port}"
+        elif parts is not None:
+            organization, project, resource = parts
+            sections.append(
+                {
+                    "id": name,
+                    "organization": organization,
+                    "project": project,
+                    "resource": resource,
+                    **{k: cli_value(keys[k]) for k in _SHOWN if k in keys},
+                }
+            )
+    return {
+        "host": host,
+        "host_credentials": credentials,
+        "sections": sections,
+        "other_keys": other,
+    }
+
+
+def _file_text(options: Dict[str, str]) -> str:
+    try:
+        path = guard_path(options.get("--repo", "."), options["--file"], written=False)
+        return read_text(path)[0]
+    except PathRefused as exc:
+        fail("path refused", code=exc.code)
+    except TextDecodeError as exc:
+        fail("not valid text", line=exc.line)
+    except OSError:
+        fail("cannot read the file")
+
+
 def main() -> None:
     args = sys.argv[1:]
+    if args[:1] == ["read"]:
+        options = parse_options(args[1:], ("--repo", "--file"))
+        if "--file" not in options:
+            fail("usage")
+        try:
+            result = safe_read(_file_text(options))
+        except ValueError as exc:  # names a line, never its text
+            fail("not a config the tx CLI reads", detail=str(exc))
+        ok(result)
     if args[:1] != ["check"]:
         fail("usage")
     options = parse_options(args[1:], ("--repo", "--file"))
@@ -507,17 +595,7 @@ def main() -> None:
     if "--file" in options:
         if text is not None:
             fail("bad input", field="text")
-        try:
-            path = guard_path(
-                options.get("--repo", "."), options["--file"], written=False
-            )
-            text = read_text(path)[0]
-        except PathRefused as exc:
-            fail("path refused", code=exc.code)
-        except TextDecodeError as exc:
-            fail("not valid text", line=exc.line)
-        except OSError:
-            fail("cannot read the file")
+        text = _file_text(options)
     project = dict(request["project"])
     if project["languages"] is None:
         project.update(languages=list(CODES), new=True)

@@ -1,5 +1,7 @@
 [
   {"args": ["check", "--repo", "tests/fixtures/tx_config", "--file", ".tx/config"], "stdin": "{\"source_files\": [\"src/locales/en.json\"], \"repo_source\": \"en\", \"repo_targets\": [\"de\", \"fr\"], \"project\": {\"organization\": \"eval-org\", \"slug\": \"storefront\", \"source\": \"en\", \"languages\": [\"de\", \"fr\"]}}", "expect": "ok"},
+  {"args": ["read", "--repo", "tests/fixtures/tx_config", "--file", ".tx/config"], "expect": "ok"},
+  {"args": ["read"], "expect": "error"},
   {"args": ["check"], "stdin": "{\"text\": null, \"source_files\": [], \"repo_source\": \"en\", \"repo_targets\": [\"de\"], \"project\": {\"organization\": \"eval-org\", \"slug\": \"storefront\", \"source\": \"en\", \"languages\": [\"de\"]}}", "expect": "ok"},
   {"args": ["check"], "stdin": "not json", "expect": "error"},
   {"args": ["check", "--repo", "tests/fixtures/tx_config", "--file", "../outside"], "stdin": "{\"source_files\": [], \"repo_source\": \"en\", \"repo_targets\": [], \"project\": {\"slug\": \"storefront\", \"languages\": []}}", "expect": "error"},
