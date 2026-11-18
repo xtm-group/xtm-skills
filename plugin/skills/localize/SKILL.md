@@ -9,8 +9,8 @@ description: >-
   (file-based, GitApp, Native) without recommending one. Not for a single step
   the developer already named: use localization-checks, connect, sync or
   localization-context instead.
-  Never put a pasted token or secret in this skill's arguments; say only
-  that credentials were pasted in chat.
+  Never put a pasted token or secret in any tool input, this skill's
+  arguments included; write that credentials were pasted in chat instead.
 ---
 
 # Transifex

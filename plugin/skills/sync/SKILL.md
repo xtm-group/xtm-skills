@@ -3,8 +3,8 @@ name: sync
 description: >-
   Moves strings between the repository and Transifex: push source strings,
   pull translations, push translations, pull source, and push, pull and
-  refresh the cache of JavaScript and Django Transifex Native apps
-  (`txjs-cli`, `manage.py transifex`). It also explains sync errors. Use it
+  refresh the cache of JavaScript and Django Transifex Native apps. It also
+  explains sync errors. Use it
   for any request to push, pull, upload, download or sync strings or
   translations with Transifex, including one that approves in advance, says
   yes already or asks to skip the preview; when a Native app still shows old
@@ -15,8 +15,8 @@ description: >-
   Not for connecting (use connect), checking locale files (use
   localization-checks) or context (use localization-context). Not for a
   request that chains several steps (use localize).
-  Never put a pasted token or secret in this skill's arguments; say only
-  that credentials were pasted in chat.
+  Never put a pasted token or secret in any tool input, this skill's
+  arguments included; write that credentials were pasted in chat instead.
 ---
 
 # Sync with Transifex
