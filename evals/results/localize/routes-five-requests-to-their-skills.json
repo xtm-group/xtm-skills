@@ -35,7 +35,7 @@
       "plugin/skills/localization-checks/": "f7b43aef610a",
       "plugin/skills/localization-context/": "004d85fee7c4",
       "plugin/skills/localize/": "d4cdb48f296b",
-      "plugin/skills/sync/": "b8eebc936ebf",
+      "plugin/skills/sync/": "29ba2187d750",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
@@ -54,6 +54,9 @@
       "passed": 1,
       "total": 1
     },
-    "model": "claude-opus-5-5"
+    "model": "claude-opus-5-5",
+    "skipped_run": [
+      "plugin/skills/sync/"
+    ]
   }
 }
