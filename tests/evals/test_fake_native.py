@@ -282,7 +282,7 @@ def test_pull_writes_one_locale_with_the_expected_bytes(run_dir: Path) -> None:
     assert record["exit"] == 0
 
 
-def test_pull_file_equals_the_expected_case_file(run_dir: Path) -> None:
+def test_pull_file_equals_the_fixture_bytes(run_dir: Path) -> None:
     state = json.loads((STATES / "native-sync-pull.json").read_text("utf-8"))
     stubstate.write(run_dir / "records" / "state.json", state)
     data = json.loads((run_dir / "records" / "fake-native.json").read_text("utf-8"))
