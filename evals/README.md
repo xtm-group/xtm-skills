@@ -212,8 +212,12 @@ reply's `when`. Prefer exact checks:
 - `contains` for a line the skill dictates word for word;
 - `stub_calls`, `stub_state` and `files` for what the agent did.
 
-Keep a regex for a fact whose wording the agent is free to choose, such as a
-count in a sentence.
+Don't use a regex for a fact whose wording the agent is free to choose, such as
+a count in a sentence: it passes on unrelated words and fails when the agent
+rephrases. Check the fact on state or calls, make the skill say its line word
+for word, or ask the `model` grader. A regex stays for a command the agent
+shows, such as its `txjs-cli pull` line. Older cases still hold some regexes
+over wording; replace them when you edit the case.
 
 **Where the LLM judge is used:** the `model` grader, in 7 cases, for replies
 that must convey something without a fixed line. For example: "Does the reply
@@ -280,6 +284,18 @@ retried.
 
 ## Add a case
 
+First check that a case is needed and that none covers it yet.
+
+- **A change needs a case** when it adds or changes a yes or no question, a
+  write, a line the skill says word for word, the skill a request goes to, or
+  when a skill stops or refuses. Each yes or no question needs a case that
+  answers it. A change to the agent's free wording, a refactor, or a reference
+  moved with the same behaviour needs none: the existing cases cover it.
+- **Add to a case that already reaches it.** Search for the question or the
+  line, for example `grep -rln "Push 1 file?" evals/cases`. When a case reaches
+  it on the same fixture and path, add graders to that case. A new case is for
+  a new fixture, stub state or developer reply.
+
 1. Copy a neighbouring case to `evals/cases/<skill>/<behaviour>.yaml`, in the
    folder of the skill the agent should start. The name is the case's identity:
    lowercase words joined by `-` that say the behaviour.
@@ -297,10 +313,19 @@ retried.
      A reply with `approves: true` is sent only then; otherwise the run stops as
      `unmatched`, a fail. A reply that doesn't approve is also sent when the
      agent asks a reworded question, and the `wording` check fails.
+   - Put the question's own words in each `when`, such as
+     `'(?is)Push 1 file\? yes / no'`. A `when` of `'yes / no'` alone matches
+     every question, so a reply can answer the wrong one.
+   - A case that approves a write also checks that the write happened, with
+     `stub_calls` (`made: true`), `files` or `stub_state`. Without one it passes
+     when nothing is written.
 3. `make evals CASE=<skill>/<behaviour> ARGS=--list` checks the case without a
    run.
-4. `make evals CASE=<skill>/<behaviour>` runs it and writes
-   `evals/results/<skill>/<behaviour>.json`. Commit the case and its result.
+4. `make evals CASE=<skill>/<behaviour> ARGS="--repeat 3"` runs it three times
+   and writes `evals/results/<skill>/<behaviour>.json` only when all three pass.
+   A case that passes two of three is flaky: fix it before you commit (see
+   [A case failed: what now?](#a-case-failed-what-now)). Run an edited case the
+   same way. Commit the case and its result.
 
 A case that isn't ready gets `status: pending`, with a comment saying why. It
 is listed, never run, and never blocks.
