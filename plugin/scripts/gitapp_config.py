@@ -1097,16 +1097,18 @@ def _config_text(args: argparse.Namespace, request: Dict[str, Any]) -> str:
         fail("cannot read the file")
 
 
-def _repo_path(repo: str, value: Any, field: str) -> str:
-    """A repo path from stdin, cleaned; a bad one is `fail`."""
+def _repo_path(repo: str, value: Any, field: str, where: str) -> str:
+    """A repo path from stdin, cleaned; a bad one is `fail`, its `detail` naming
+    `where` (and the cause, unless `code` gives it)."""
     path = _clean(value) if isinstance(value, str) else None
     # only a normal form can equal a path the repo walk gives
     if not path or path != posixpath.normpath(path) or "\\" in path:
-        fail("bad input", field=field)
+        detail = f"{where}: must be a repo path string in normal form"
+        fail("bad input", field=field, detail=detail)
     try:
         guard_path(repo, path, written=False)
     except PathRefused as exc:
-        fail("file refused", code=exc.code, field=field)
+        fail("file refused", code=exc.code, field=field, detail=where)
     return path
 
 
@@ -1115,7 +1117,7 @@ def _list_of(request: Dict[str, Any], field: str) -> List[Any]:
     if value is None:
         return []
     if not isinstance(value, list):
-        fail("bad input", field=field)
+        fail("bad input", field=field, detail=f"{field}: must be a list")
     return value
 
 
@@ -1124,34 +1126,41 @@ def _sources_in(
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
     """stdin's `sources` (each path with its translations) and `left_out`, with
     their paths cleaned; `sources` must be a non-empty list and `left_out` may be
-    missing; a bad one is `fail`."""
-    items = _list_of(request, "sources")
-    if not items:
-        fail("bad input", field="sources")
+    missing; a bad one is `fail`, its `detail` naming the item and the cause."""
+    items = request.get("sources")
+    if not isinstance(items, list) or not items:
+        fail("bad input", field="sources", detail="sources: must be a non-empty list")
     sources: List[Dict[str, Any]] = []
-    for item in items:
+    for i, item in enumerate(items):
         if not isinstance(item, dict):
-            fail("bad input", field="sources")
+            detail = f"sources[{i}]: must be an object"
+            fail("bad input", field="sources", detail=detail)
+        listed = item.get("translations")
+        if listed is not None and not isinstance(listed, list):
+            detail = f"sources[{i}].translations: must be a list"
+            fail("bad input", field="sources", detail=detail)
         translations: List[Dict[str, str]] = []
-        for each in _list_of(item, "translations"):
-            language = each.get("language") if isinstance(each, dict) else None
-            code = each.get("transifex_code") if isinstance(each, dict) else None
-            if not isinstance(language, str) or not isinstance(code or "", str):
-                fail("bad input", field="sources")
+        for j, each in enumerate(listed or []):
+            at = f"sources[{i}].translations[{j}]"
+            if not isinstance(each, dict):
+                fail("bad input", field="sources", detail=f"{at}: must be an object")
+            language, code = each.get("language"), each.get("transifex_code")
+            if not isinstance(language, str):
+                detail = f"{at}: 'language' must be a string"
+                fail("bad input", field="sources", detail=detail)
+            if code is not None and not isinstance(code, str):
+                detail = f"{at}: 'transifex_code' must be a string"
+                fail("bad input", field="sources", detail=detail)
+            path = _repo_path(repo, each.get("path"), "sources", f"{at}.path")
             translations.append(
-                {
-                    "path": _repo_path(repo, each.get("path"), "sources"),
-                    "language": language,
-                    "transifex_code": code or "",
-                }
+                {"path": path, "language": language, "transifex_code": code or ""}
             )
-        sources.append(
-            {
-                "path": _repo_path(repo, item.get("path"), "sources"),
-                "translations": translations,
-            }
-        )
-    left_out = [_repo_path(repo, p, "left_out") for p in _list_of(request, "left_out")]
+        path = _repo_path(repo, item.get("path"), "sources", f"sources[{i}].path")
+        sources.append({"path": path, "translations": translations})
+    left_out = [
+        _repo_path(repo, p, "left_out", f"left_out[{k}]")
+        for k, p in enumerate(_list_of(request, "left_out"))
+    ]
     return sources, left_out
 
 

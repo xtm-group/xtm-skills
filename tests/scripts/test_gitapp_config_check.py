@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import gitapp_config
+import inventory
 import pytest
 
 SCRIPT = Path(gitapp_config.__file__)
@@ -1125,48 +1126,24 @@ def test_check_matches_through_the_command(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
+    ("value", "detail_start"),
     [
-        ("sources", "a.json"),
-        ("sources", ["a.json"]),
-        ("sources", [{"format": "PO"}]),
-        ("sources", [{"path": 3}]),
-        ("sources", [{"path": ""}]),
-        ("sources", [{"path": "../a.json"}]),
-        ("sources", [{"path": ".env"}]),
-        ("sources", [{"path": "a.json", "translations": "x"}]),
-        ("sources", [{"path": "a.json", "translations": [{"path": "b.json"}]}]),
-        (
-            "sources",
-            [{"path": "a.json", "translations": [{"path": ".env", "language": "fr"}]}],
-        ),
-        (
-            "sources",
-            [
-                {
-                    "path": "a.json",
-                    "translations": [
-                        {"path": "b.json", "language": "fr", "transifex_code": 3}
-                    ],
-                }
-            ],
-        ),
-        ("left_out", "a.json"),
-        ("left_out", [3]),
-        ("left_out", ["../a.json"]),
-        ("left_out", [".env.local"]),
+        ("a.json", "left_out: must be a list"),
+        ([3], "left_out[0]: must be"),
+        (["../a.json"], "left_out[0]"),
+        ([".env.local"], "left_out[0]"),
     ],
 )
-def test_check_bad_sources_or_left_out_fail(
-    tmp_path: Path, field: str, value: Any
+def test_check_bad_left_out_fails(
+    tmp_path: Path, value: Any, detail_start: str
 ) -> None:
-    request = {"config": GOOD, "sources": [_src("src/locales/en.json")], field: value}
-    done = _run(tmp_path, request)
-    assert done.returncode == 1, (field, value)
+    request = {"config": GOOD, "sources": [_src("src/locales/en.json")]}
+    done = _run(tmp_path, {**request, "left_out": value})
+    assert done.returncode == 1, value
     out = json.loads(done.stdout)
-    # the field that failed, not an earlier one ("translations" sits in sources)
-    assert out["field"] in ({field, "translations"} if field == "sources" else {field})
+    assert out["field"] == "left_out"
     assert out["error"] in ("bad input", "file refused")
+    assert out["detail"].startswith(detail_start), out
 
 
 @pytest.mark.parametrize(
@@ -1187,7 +1164,11 @@ def test_check_refuses_a_path_not_in_normal_form(tmp_path: Path, path: str) -> N
     config = "filters:\n" + _file("src/en.json", "src/<lang>.json")
     done = _run(tmp_path, {"config": config, "sources": [_src(path)]})
     assert done.returncode == 1, path
-    assert json.loads(done.stdout) == {"error": "bad input", "field": "sources"}
+    assert json.loads(done.stdout) == {
+        "error": "bad input",
+        "field": "sources",
+        "detail": "sources[0].path: must be a repo path string in normal form",
+    }
 
 
 def test_a_long_result_goes_to_a_file_with_its_counts(tmp_path: Path) -> None:
@@ -1568,3 +1549,94 @@ def test_check_bad_project_fails(tmp_path: Path, project: Any) -> None:
     done = _run(tmp_path, stdin)
     assert done.returncode == 1, project
     assert json.loads(done.stdout) == {"error": "bad input", "field": "project"}
+
+
+def test_check_takes_the_sources_as_the_inventory_lists_them(tmp_path: Path) -> None:
+    # the shape the connect references give: one item per group with a source
+    for lang, text in (("en", "Hello"), ("fr", "Bonjour"), ("pt-br", "Olá")):
+        path = tmp_path / "src" / "locales" / lang / "app.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"hi": text}), encoding="utf-8")
+    groups = inventory.collect(tmp_path, source_language="en")["groups"]
+    sources = [
+        {"path": g["source"]["path"], "translations": g["translations"]}
+        for g in groups
+        if g["source"]
+    ]
+    codes = [t.get("transifex_code") for t in sources[0]["translations"]]
+    assert "pt_BR" in codes, groups
+    config = "filters:\n" + _file(
+        "src/locales/en/app.json", "src/locales/<lang>/app.json"
+    )
+    project = {"source_language": "en", "languages": ["fr", "pt_BR"]}
+    stdin = {"config": config, "sources": sources, "project": project}
+    done = _run(tmp_path, stdin)
+    assert done.returncode == 0, done.stdout
+    # pt-br is read through its code, pt_BR, so it needs a mapping
+    assert "language-mapping-missing" in _rules(json.loads(done.stdout))
+
+
+NOT_STRINGS: List[Any] = [3, 0, False, []]
+
+
+@pytest.mark.parametrize(
+    ("sources", "detail_start"),
+    [
+        ("a.json", "sources: must be a non-empty list"),
+        ([], "sources: must be a non-empty list"),
+        (["a.json"], "sources[0]: must be an object"),
+        ([{"format": "PO"}], "sources[0].path: must be"),
+        ([{"path": 3}], "sources[0].path: must be"),
+        ([{"path": {"path": "a.json"}}], "sources[0].path: must be"),
+        ([{"path": ""}], "sources[0].path: must be"),
+        ([{"path": "../a.json"}], "sources[0].path"),
+        ([{"path": ".env"}], "sources[0].path"),
+        ([{"path": "a.json", "translations": "x"}], "sources[0].translations: must"),
+        (
+            [{"path": "a.json", "translations": {"fr": "fr.json"}}],
+            "sources[0].translations: must be a list",
+        ),
+        (
+            [{"path": "a.json", "translations": ["fr.json"]}],
+            "sources[0].translations[0]: must be an object",
+        ),
+        (
+            [{"path": "a.json", "translations": [{"path": "b.json"}]}],
+            "sources[0].translations[0]: 'language' must",
+        ),
+        (
+            [
+                {"path": "a.json", "translations": []},
+                {"path": "b.json", "translations": [{"path": "c.json", "language": 3}]},
+            ],
+            "sources[1].translations[0]: 'language' must",
+        ),
+        *(
+            (
+                [
+                    {
+                        "path": "a.json",
+                        "translations": [
+                            {"path": "b.json", "language": "fr", "transifex_code": c}
+                        ],
+                    }
+                ],
+                "sources[0].translations[0]: 'transifex_code' must",
+            )
+            for c in NOT_STRINGS
+        ),
+        (
+            [{"path": "a.json", "translations": [{"path": ".env", "language": "fr"}]}],
+            "sources[0].translations[0].path",
+        ),
+    ],
+)
+def test_a_bad_source_says_which_item_is_wrong(
+    tmp_path: Path, sources: Any, detail_start: str
+) -> None:
+    done = _run(tmp_path, {"config": GOOD, "sources": sources})
+    assert done.returncode == 1, sources
+    out = json.loads(done.stdout)
+    assert out["field"] == "sources"
+    assert out["error"] in ("bad input", "file refused")
+    assert out["detail"].startswith(detail_start), out
