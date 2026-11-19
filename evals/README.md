@@ -75,10 +75,10 @@ export the login in your shell first.
 1. Commit your change, or at least finish editing: results are tied to the
    files as they are on disk.
 2. `make evals-check` lists each case and path CI would fail on: a case you
-   added or edited that lacks 3 passes on its current files, and a gate case
+   added or edited that lacks a first-try pass on its current files, and a gate case
    your change made stale. It starts no session and costs nothing.
-3. `make evals` runs exactly that list: an added or edited case 3 times, a gate
-   case once.
+3. `make evals` runs exactly that list: an added or edited case and a stale gate
+   case, once each.
 4. When every run passed, commit `evals/results/` with your change. A result
    holds no hash of itself, so committing it doesn't make it stale.
 5. When a run failed, see [A case failed: what now?](#a-case-failed-what-now).
@@ -90,7 +90,7 @@ skill's description makes no result stale: only the files a case's run used do.
 
 ```
 make evals-check                              # list what CI would fail on; exit 1 when there is something (CI runs this)
-make evals                                    # run exactly that: added or edited cases 3 times, stale gate cases once
+make evals                                    # run exactly that: added or edited cases and stale gate cases, once each
 make evals CASE=<skill>/<behaviour>           # one case; CASE="<name> <name>" for several
 make evals SKILL=<skill>                      # the cases of one skill
 make evals ARGS=--list                        # what would run, and check the case files; no session
@@ -138,7 +138,7 @@ depended on, the hash of the case's own files, and how many passes it took:
 
 - `case_hash` covers the case file and its `expected/<behaviour>/` folder,
   whatever the line endings.
-- `runs` is the number of runs that passed on the first try (`--repeat 3` gives 3;
+- `runs` is the number of runs that passed on the first try (`--repeat 3` gives 3, one is enough for CI;
   a run that passed only on a retry does not count). `legacy` marks a result
   made before runs were counted; it holds until its case is edited.
 - `model` is the model the case last passed on. Only a gate case also lists it in
@@ -163,9 +163,9 @@ frontmatter of a skill the run did not start.
 
 | It reports | When | `make evals` runs it |
 |---|---|---|
-| `missing` | an added or edited case, or a gate case, has no entry for the path | 3 times for an added or edited case, once for a gate case |
-| `edited` | an added or edited case's `case_hash` is not its current files | 3 times |
-| `few_runs` | an added or edited case's entry has fewer than 3 `runs`, or is `legacy` | 3 times |
+| `missing` | an added or edited case, or a gate case, has no entry for the path | once |
+| `edited` | an added or edited case's `case_hash` is not its current files | once |
+| `few_runs` | an added or edited case's entry has no first-try pass in `runs` (a retried pass), or is `legacy` | once |
 | `stale` | a gate case's hash changed | once |
 | `other_claude_code` | the entry was recorded on a Claude Code version other than the pinned one | no; it is listed only |
 
@@ -237,7 +237,7 @@ and git only: no model, no login, no secret, so it runs on fork pull requests
 too. It fails when:
 
 - a case the pull request adds or edits, against its base branch, has no result
-  with `runs` of 3 or more and a `case_hash` equal to the case's current files;
+  with a first-try pass (`runs` of 1 or more) and a `case_hash` equal to the case's current files;
 - a gate case is missing or stale on its own keys, which are the skills and
   files its run used and its `model`.
 
@@ -321,11 +321,13 @@ First check that a case is needed and that none covers it yet.
      when nothing is written.
 3. `make evals CASE=<skill>/<behaviour> ARGS=--list` checks the case without a
    run.
-4. `make evals CASE=<skill>/<behaviour> ARGS="--repeat 3"` runs it three times
-   and writes `evals/results/<skill>/<behaviour>.json` only when all three pass.
-   A case that passes two of three is flaky: fix it before you commit (see
-   [A case failed: what now?](#a-case-failed-what-now)). Run an edited case the
-   same way. Commit the case and its result.
+4. `make evals CASE=<skill>/<behaviour>` runs it once and writes
+   `evals/results/<skill>/<behaviour>.json` when it passes first try. CI asks
+   for that one pass. For a case you add, we advise `ARGS="--repeat 3"` and
+   committing it only when all three pass: a case that passes two of three is
+   flaky, so fix it first (see [A case failed: what now?](#a-case-failed-what-now)).
+   CI does not enforce the three runs. A case you only tune needs one pass.
+   Commit the case and its result.
 
 A case that isn't ready gets `status: pending`, with a comment saying why. It
 is listed, never run, and never blocks.

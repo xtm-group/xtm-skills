@@ -8,7 +8,7 @@
       "evals/cases/localize/new-request-after-the-workflow-starts-sync.yaml": "a268f0f16163",
       "evals/fixtures/shop-linked/": "67ac80da514c",
       "evals/stub-states/shop-linked.json": "08c2a1aa189c",
-      "model": "005912bee6ee",
+      "model": "c13e66682022",
       "plugin/.claude-plugin/plugin.json": "195704cbcd90",
       "plugin/.mcp.json": "dd9ea55d856a",
       "plugin/scripts/android_parser.py": "abb25b0239d9",
@@ -22,6 +22,7 @@
       "plugin/scripts/placeholders.py": "d98948d19dd3",
       "plugin/scripts/plural_check.py": "cf0cca073189",
       "plugin/scripts/po_parser.py": "6e5dbcecca4a",
+      "plugin/scripts/presence.py": "af732d72db21",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/translation_check.py": "ae02755dd1c2",
@@ -32,10 +33,10 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "e5423bcc4ba1",
-      "plugin/skills/localization-checks/": "366215e18875",
-      "plugin/skills/localize/": "d4cdb48f296b",
-      "plugin/skills/sync/": "29ba2187d750",
+      "plugin/skills/connect/": "144023ed5e61",
+      "plugin/skills/localization-checks/": "62fb96f05cd6",
+      "plugin/skills/localize/": "04a837726579",
+      "plugin/skills/sync/": "7721b3baa52e",
       "plugin/skills/sync/scripts/sync_files.py": "0506357ae473",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
@@ -55,7 +56,7 @@
       "passed": 1,
       "total": 1
     },
-    "model": "claude-opus-5-5",
+    "model": "claude-sonnet-5-5",
     "runs": 1
   }
 }

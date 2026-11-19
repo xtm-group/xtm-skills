@@ -10,7 +10,7 @@ paths: [cli, mcp]
 scenario: US-2
 main_flow: true
 developer:
-  - say: "Localize this repo. We have picked the file-based setup type."
+  - say: "Localize this repo. We have picked the file-based setup type. The source language is English."
   - when: 'Add context for translators\?'
     say: "No."
   - when: '(?is)Create project.*Run this plan\? yes / no'

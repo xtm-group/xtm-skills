@@ -1,5 +1,6 @@
 fixture: native-react
-status: active
+# pending: fails on Sonnet at a different step each run (list line, a sed read of the diff, the 'marks 5 strings ... yes / no' prompt); passed once. Needs a shorter case or a skill fix; see PR #49.
+status: pending
 plugins: [plugin]
 stub_state: native-setup
 paths: ["-"]

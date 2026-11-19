@@ -39,7 +39,7 @@ jobs:
       - name: Install dev dependencies
         run: uv sync --locked
       - name: Install Claude Code (pinned)
-        run: npm install -g @anthropic-ai/claude-code@2.1.304
+        run: npm install -g @anthropic-ai/claude-code@2.1.328
       - name: Lint
         run: uv run ruff check .
       - name: Format check

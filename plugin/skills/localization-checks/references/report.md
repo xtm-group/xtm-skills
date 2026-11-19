@@ -33,7 +33,7 @@ Locale files:
 
 Strings not localized:
 
-- **Per file,** in path order: "<file>: <n> strings", then its findings as `<file>:<line> · <kind> · "<text>"`. Kinds: `text`, `attribute`, `argument`, `assignment`. At most 20 findings, then "<m> more; ask to see them."
+- **Per file,** in path order: "<file>: <n> strings", then its findings as `<file>:<line> · <kind> · "<text>"`, the full path on every line. Kinds: `text`, `attribute`, `argument`, `assignment`. At most 20 findings, then "<m> more; ask to see them."
 - **Not covered,** one line per language: "Detection doesn't cover <language>: <n> files, nothing listed for them."
 - **No strings found:** "No strings to localize were found in the covered code."
 
@@ -68,7 +68,7 @@ Then: "Fix <N> errors? yes / no" ("Fix 1 error? yes / no" for one)
 
 ## Next step lines
 
-The first that applies, in this order. Each is an offer; none runs here.
+The first that applies, in this order. Each is an offer; none runs here. Say the line word for word.
 
 1. **No setup type:** "Choose a setup type first; I can show the localization plan with the options."
 2. **No project link, a setup type chosen** (the check read no config with `linked` true and no existing setup was kept in this conversation, so the type is the developer's new choice; a `.tx/config` with `linked` false counts as no project link): "Next step: set up the Transifex project for this repo. Say when you want to start."

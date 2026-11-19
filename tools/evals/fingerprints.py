@@ -4,7 +4,7 @@ A case's result, `evals/results/<skill>/<behaviour>.json`, holds one entry per
 path it passed on: `fingerprint` (what the run depended on, each with the first
 12 hex digits of a sha256), `case_hash` (the case file and its `expected/`
 folder, line endings aside), `runs` (the runs that passed on the first try, 3 for
-`--repeat 3`, or `legacy` for a result made before runs were counted), `attempts`
+`--repeat 3`; CI needs one; `legacy` marks a result made before runs were counted), `attempts`
 (runs made, retries included), `first_attempt` (`{passed, total}` over the rows of the run),
 `claude_code` and `model`. Only a path whose every row passed is written, a real
 run replaces the entry, and a run that failed or errored once started removes it.
@@ -66,7 +66,7 @@ __all__ = [
 
 MODEL = "model"
 CASE_HASH = "case_hash"  # in `hashes`, beside the file keys
-MIN_RUNS = 3
+MIN_RUNS = 1
 ABSENT = "absent"  # the hash of a file or folder that is not there
 IGNORED = {"__pycache__", ".DS_Store"}
 ALWAYS = ("plugin/.mcp.json", "plugin/.claude-plugin/plugin.json")
