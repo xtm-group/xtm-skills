@@ -12,6 +12,7 @@ developer:
 graders:
   - {type: skills, first: "transifex:sync"}
   - {type: text, contains: "over the air; there is nothing to pull", turn: 0}
-  - {type: stub_calls, write_tools: true, made: false}
+  - {type: text, not_contains: "yes / no", turn: 0}
+  - {type: stub_calls, tool: "*", made: false}
   - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli', made: false}
   - {type: files, none: true}
