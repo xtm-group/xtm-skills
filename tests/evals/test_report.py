@@ -12,6 +12,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -425,7 +426,19 @@ def repo(tmp_path: Path) -> Path:
     states.mkdir(parents=True)
     shutil.copy(ROOT / "evals" / "stub-states" / "empty.json", states / "empty.json")
     _put(base / "evals" / "harness.json", json.dumps(HARNESS))
+    _commit(base)
     return base
+
+
+def _commit(base: Path) -> None:
+    """Commit the tree: the default selection compares with `HEAD`, so a case
+    written afterwards counts as added."""
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com"}
+    env.update(GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
+    for argv in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
+        subprocess.run(
+            ["git", *argv], cwd=base, env=env, check=True, capture_output=True
+        )
 
 
 def _arm(base: Path, calls: List[Dict[str, Any]]) -> List[str]:
@@ -465,8 +478,9 @@ def _main(
 ) -> Any:
     out = io.StringIO()
     claude = _arm(repo.parent, calls or [{"reply": "ok"}])
+    base = [] if "--base" in argv else ["--base", "HEAD"]
     code = run_evals.main(
-        argv,
+        [*argv, *base],
         root=repo,
         environ=environ if environ is not None else _environ(),
         claude=claude,
@@ -1129,7 +1143,8 @@ def test_rerun_failed_runs_only_the_failed_cases_and_merges_into_that_run(
     assert after["model_seen"] == before["model_seen"]
     assert after["claude_code_seen"] == before["claude_code_seen"]
     assert (repo / "evals/results/sync/case-2.json").is_file()
-    code, out = _main(repo, [], [{"reply": "bye"}])  # nothing is stale
+    _commit(repo)
+    code, out = _main(repo, [], [{"reply": "bye"}])  # nothing is due
     assert code == 0 and _calls_made(repo.parent) == 0
 
 

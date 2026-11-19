@@ -26,10 +26,10 @@ results still match the code.
 ```mermaid
 flowchart LR
     edit["You change a skill,<br/>script or case"] --> check[make evals-check]
-    check -->|lists stale and missing| run["make evals<br/>on your machine"]
+    check -->|lists what CI would fail on| run["make evals<br/>on your machine"]
     run -->|a model session per case| results[("evals/results/")]
     results -->|git push| ci["CI: run_evals.py check<br/>no model, no secret"]
-    ci -.->|stale or missing| run
+    ci -.->|something due| run
 ```
 
 In words: after a change, `make evals-check` lists the cases the change
@@ -74,21 +74,23 @@ export the login in your shell first.
 
 1. Commit your change, or at least finish editing: results are tied to the
    files as they are on disk.
-2. `make evals-check` lists each case and path the change made stale or that
-   has no result yet. It starts no session and costs nothing.
-3. `make evals` runs exactly that list.
+2. `make evals-check` lists each case and path CI would fail on: a case you
+   added or edited that lacks 3 passes on its current files, and a gate case
+   your change made stale. It starts no session and costs nothing.
+3. `make evals` runs exactly that list: an added or edited case 3 times, a gate
+   case once.
 4. When every run passed, commit `evals/results/` with your change. A result
    holds no hash of itself, so committing it doesn't make it stale.
 5. When a run failed, see [A case failed: what now?](#a-case-failed-what-now).
 
-Run the evals once, on the commit you push. A change to `tools/evals/` (the
-harness) makes every result stale, so expect a full run after one.
+Run the evals once, on the commit you push. A change to `tools/evals/` or to a
+skill's description makes no result stale: only the files a case's run used do.
 
 ## Commands
 
 ```
-make evals-check                              # list stale and missing results; exit 1 when there is one (CI runs this)
-make evals                                    # run every stale or missing case and path
+make evals-check                              # list what CI would fail on; exit 1 when there is something (CI runs this)
+make evals                                    # run exactly that: added or edited cases 3 times, stale gate cases once
 make evals CASE=<skill>/<behaviour>           # one case; CASE="<name> <name>" for several
 make evals SKILL=<skill>                      # the cases of one skill
 make evals ARGS=--list                        # what would run, and check the case files; no session
@@ -98,11 +100,10 @@ make evals ARGS="--retries 2"                 # retry a failed run up to 2 times
 make evals ARGS="--jobs 8"                    # run 8 cases at once (the default is 4)
 make evals-rerun-failed                       # the failed and error rows of the last run
 make evals-rerun-failed RUN=evals/runs/<utc>  # of another run
-make evals-skip-run CASE=<skill>/<behaviour>  # re-stamp a result without a run (see below)
 make evals-setup                              # create .env and say which login the runs use
 ```
 
-`make evals-check`, `make evals-skip-run`, `make evals-setup` and `ARGS=--list`
+`make evals-check`, `make evals-setup` and `ARGS=--list`
 start no session and cost nothing; every other line runs the model.
 
 A run prints one JSON line. It exits 0 when every run passed, 1 when one failed
@@ -112,38 +113,40 @@ ran.
 ## How a result knows it is stale
 
 A result is `evals/results/<skill>/<behaviour>.json`. It holds one entry per
-path that passed, and each entry records a short hash of every file the run
-depended on:
+path that passed. Each entry records a short hash of every file the run
+depended on, the hash of the case's own files, and how many passes it took:
 
 ```json
 {
   "-": {
-    "attempts": 1,
+    "attempts": 3,
+    "case_hash": "3c1f0a7be912",
     "claude_code": "2.1.325",
     "fingerprint": {
       "evals/cases/plugin/lists-what-the-plugin-can-do.yaml": "7bef251b1ed9",
       "evals/fixtures/empty/": "ad1b4556e3de",
       "evals/stub-states/empty.json": "d4bd79094b41",
-      "frontmatter": "d8e41abcda8b",
-      "harness": "58fe9b4d29f1",
       "plugin/.claude-plugin/plugin.json": "a9a9b6e26e92",
       "plugin/.mcp.json": "dd9ea55d856a"
     },
-    "first_attempt": {"passed": 1, "total": 1},
-    "model": "claude-opus-5-5"
+    "first_attempt": {"passed": 3, "total": 3},
+    "model": "claude-opus-5-5",
+    "runs": 3
   }
 }
 ```
 
+- `case_hash` covers the case file and its `expected/<behaviour>/` folder,
+  whatever the line endings.
+- `runs` is the number of passes (`--repeat 3` gives 3). `legacy` marks a result
+  made before runs were counted; it holds until its case is edited.
+- `model` is the model the case last passed on. Only a gate case also lists it in
+  its `fingerprint`, so a model change makes a gate case stale and no other.
+
 The `fingerprint` lists what the run depended on. There is no map to keep up to
 date: the run records it.
 
-- **What every case depends on:**
-  - `harness`: `tools/evals/`, `tools/run_evals.py` and `evals/harness.json`,
-    except the cost settings `max_cost_usd` and `retries`.
-  - `frontmatter`: the frontmatter of every shipped skill, because each session
-    sees every skill's description.
-  - `plugin/.mcp.json` and `plugin.json`.
+- **What every case depends on:** `plugin/.mcp.json` and `plugin.json`.
 - **What the case itself adds:** its case file, its fixture folder (a folder
   key ends in `/`, so adding or deleting a file changes it), its stub state and
   its `expected/<behaviour>/` folder (`absent` when there is none).
@@ -152,25 +155,23 @@ date: the run records it.
   - the plugin scripts it ran and the plugin modules they import;
   - the fake Transifex module for each tool it called.
 
-`make evals-check` hashes the same files again:
+The harness (`tools/evals/`, `tools/run_evals.py`) and the frontmatter of the
+skills the run did not start are no key.
 
-| It reports | When | `make evals` reruns it |
+`make evals-check` reads the committed files and git, and starts no session:
+
+| It reports | When | `make evals` runs it |
 |---|---|---|
-| `stale` | a hash changed | yes |
-| `missing` | the case and path have no entry | yes |
-| `skipped_run` | the entry was re-stamped without a run | no, until a real run replaces it |
-| `skipped_run_over_plugin` | as `skipped_run`, but a plugin file or a skill's frontmatter changed since the last real run; the line names them | no, until a real run replaces it |
+| `missing` | an added or edited case, or a gate case, has no entry for the path | 3 times for an added or edited case, once for a gate case |
+| `edited` | an added or edited case's `case_hash` is not its current files | 3 times |
+| `runs` | an added or edited case's entry has fewer than 3 `runs`, or is `legacy` | 3 times |
+| `stale` | a gate case's hash changed | once |
 | `other_claude_code` | the entry was recorded on a Claude Code version other than the pinned one | no; it is listed only |
 
-A failed run removes the entry for that path, so the case stays `missing` until
-it passes again.
-
-**`make evals-skip-run`** is for a change that can't alter what a case does,
-such as a comment or a typo in a step the case never reaches. It writes the new
-hashes and writes in the entry's `skipped_run` the keys whose hash moved since
-its last real run, so reviewers and CI's job summary can see what wasn't run
-against. A re-stamp over a plugin change is listed as `skipped_run_over_plugin`. With no `CASE` or `SKILL` it re-stamps every
-result and also drops the results of cases that no longer exist.
+An added or edited case is one whose case file or `expected/` folder differs from
+`origin/main` (`make evals-check BASE=<ref>` changes the base), including a
+renamed case and an uncommitted change. A failed run removes the entry for that
+path, so the case stays `missing` until it passes again.
 
 ## How a case is graded
 
@@ -226,14 +227,23 @@ advise the developer to rotate the token they pasted?"
 
 ## What CI checks
 
-The `evals` job runs `uv run python tools/run_evals.py check`. It needs no login
-and no secret, so it runs on fork pull requests too. It fails when a result is
-stale or missing, and its job summary ends with the command to run. To fix it,
-run `make evals` locally and push the new results.
+The `evals` job runs `uv run python tools/run_evals.py check`. It reads files
+and git only: no model, no login, no secret, so it runs on fork pull requests
+too. It fails when:
 
-The results are self-attested: CI checks that they match the code, not that
-the runs happened. A reviewer can read `attempts`, `first_attempt`,
-`claude_code`, `model` and `skipped_run` in the diff of `evals/results/`.
+- a case the pull request adds or edits, against its base branch, has no result
+  with `runs` of 3 or more and a `case_hash` equal to the case's current files;
+- a gate case is missing or stale on its own keys, which are the skills and
+  files its run used and its `model`.
+
+The gate cases are `gate_cases` in `evals/harness.json`: one main workflow per
+setup type (file-based, Native, GitApp) and the screenshot preview. Nothing else
+has to be fresh, and a result that is not fresh does not fail CI. Its job summary
+ends with the command to run: `make evals` runs exactly what failed.
+
+The results are self-attested: CI checks that they match the files, not that
+the runs happened. A reviewer can read `runs`, `attempts`, `first_attempt`,
+`claude_code` and `model` in the diff of `evals/results/`.
 
 ## A case failed: what now?
 
@@ -302,7 +312,7 @@ Cases run 4 at a time (`ARGS="--jobs N"`); a case's paths run one after the othe
 |---|---|---|
 | One case | about 50 s median, up to about 4 min for a multi-turn `localize` case | about 0.12 USD for one turn, about 0.5 USD typically, up to about 2.5 USD |
 | `make evals` after a skill change | a few minutes | a few USD |
-| Every case (`--release`, or after a harness change) | about 22 minutes for 58 runs, 4 at a time (about an hour one at a time) | about 38 USD |
+| Every case (`--release`) | about 22 minutes for 58 runs, 4 at a time (about an hour one at a time) | about 38 USD |
 
 With a token, the runs use your account's allowance, and `cost_usd` is what
 the API would have charged. `max_cost_usd` in `evals/harness.json` caps one run
@@ -323,5 +333,5 @@ which cases to trust.
   skill text or its checks until it passes on the first run.
 - A safety check (approval, secrets, unstubbed tools) must pass every run.
 
-`make evals-check` doesn't read `first_attempt` yet. It blocks only on stale
-and missing results.
+`make evals-check` doesn't read `first_attempt`. It blocks only on the results
+under [What CI checks](#what-ci-checks).

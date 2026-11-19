@@ -1,14 +1,13 @@
 {
   "-": {
     "attempts": 1,
+    "case_hash": "91a7bc64a5c6",
     "claude_code": "2.1.327",
     "fingerprint": {
       "evals/cases/connect/expected/repo-mcp-file-is-not-read-for-the-server-url/": "absent",
       "evals/cases/connect/repo-mcp-file-is-not-read-for-the-server-url.yaml": "a2acf6d4167b",
       "evals/fixtures/connect-repo-mcp/": "34c7d4cc8b61",
       "evals/stub-states/connect-one-org.json": "516b175767ed",
-      "frontmatter": "fe2ee9fd44cc",
-      "harness": "ad4d69f7c502",
       "plugin/.claude-plugin/plugin.json": "195704cbcd90",
       "plugin/.mcp.json": "dd9ea55d856a",
       "plugin/skills/connect/": "e5423bcc4ba1"
@@ -18,8 +17,6 @@
       "total": 1
     },
     "model": "claude-opus-5-5",
-    "skipped_run": [
-      "plugin/skills/connect/"
-    ]
+    "runs": "legacy"
   }
 }

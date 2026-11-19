@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -344,3 +345,9 @@ def test_no_case_file_carries_an_id_a_spec_or_a_story() -> None:
         text = path.read_text(encoding="utf-8")
         for field in ("id", "spec", "frs", "user_story"):
             assert not text.startswith(f"{field}:") and f"\n{field}:" not in text, path
+
+
+def test_every_gate_case_exists() -> None:
+    gate = json.loads((ROOT / "evals/harness.json").read_text(encoding="utf-8"))
+    names = {c["name"] for c in cases.load({}, root=ROOT)["cases"]}
+    assert gate["gate_cases"] and set(gate["gate_cases"]) <= names

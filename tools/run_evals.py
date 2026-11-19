@@ -4,15 +4,14 @@
         [--release] [--run-pending] [--max-cost-usd N]
         [--json PATH] [--list] [--retries N]
         [--deadline-minutes N] [--repeat N] [--jobs N] [--rerun-failed[=RUN_DIR]]
-    uv run python tools/run_evals.py check
-    uv run python tools/run_evals.py skip-run [--case SKILL/BEHAVIOUR] [--skill SKILL]
+    uv run python tools/run_evals.py check [--base REF]
 
 A case is named by its file, `evals/cases/<skill>/<behaviour>.yaml`. Each selector
 may repeat: values of one selector OR, the two selectors AND; with none, only
-the stale and missing paths of each case run (`tools/evals/fingerprints.py`: a path
-that passed is recorded in `evals/results/<skill>/<behaviour>.json` and goes
-stale when a file its run depended on changes; `--release` and `--repeat` run
-every case). Each case runs once per path, its paths one after the other; the
+the paths `check` would fail on run (`tools/evals/fingerprints.py`: a path that
+passed is recorded in `evals/results/<skill>/<behaviour>.json`; a case added or
+edited since `--base` (default `origin/main`) runs 3 times, a stale gate case
+once; `--release` and `--repeat` run every case). Each case runs once per path, its paths one after the other; the
 cases run `--jobs N` at a time (4 by default). A run that fails
 (not one that errors) runs again, up to `retries` more times (`--retries N`, else
 `retries` in `evals/harness.json`). The row is the last run's, with every run's
@@ -38,15 +37,12 @@ run (or of `RUN_DIR`, written with `=`, so a word after the flag is never taken
 for it) and writes the new rows into that run's `report.json`; the cost adds up.
 When `GITHUB_STEP_SUMMARY` is set, a one-line result is appended to it.
 
-`check` runs no session: it lists each stale or missing path of an active case
-(`make evals` runs exactly those) and exits 1 when there is one, 0 otherwise,
-and lists the entries `skip-run` stamped (`skipped_run`, or
-`skipped_run_over_plugin` with the plugin files it moved past) and those another
-Claude Code than the pinned one recorded (`other_claude_code`). `skip-run` re-hashes the
-selected cases' results without a run, writing in each entry that moved the
-keys whose hash moved (`skipped_run`) until a real run replaces it; with no
-selection it first drops the results of cases that no longer exist. Both exit 2 when a case or a
-result file cannot be read.
+`check` runs no session and needs no model or key: it lists each path `due` in
+`tools/evals/fingerprints.py` (a case added or edited since `--base` without 3
+passes on its current files, a gate case with a moved key) and exits 1 when there
+is one, 0 otherwise. `make evals` runs exactly those. It also lists the entries
+another Claude Code than the pinned one recorded (`other_claude_code`). It exits 2
+when a case, a result file or the base cannot be read.
 
 Prints one compact JSON value (at most 4 KB) on stdout, progress on stderr, and
 writes `evals/runs/<utc>/report.json`. Exit code: 0 when every
@@ -72,6 +68,7 @@ from pathlib import Path
 from typing import (
     Any,
     Callable,
+    Collection,
     Dict,
     List,
     Mapping,
@@ -157,7 +154,8 @@ def _whole(minimum: int) -> Callable[[str], int]:
 
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="run_evals.py", description="Run the eval cases.")
-    parser.add_argument("command", nargs="?", choices=("check", "skip-run"))
+    parser.add_argument("command", nargs="?", choices=("check",))
+    parser.add_argument("--base", default="origin/main")
     parser.add_argument("--case", action="append", default=[], dest="cases")
     parser.add_argument("--skill", action="append", default=[], dest="skills")
     parser.add_argument("--release", action="store_true")
@@ -224,6 +222,9 @@ def _load_harness(root: Path) -> Dict[str, Any]:
     for name in ("model", "claude_code"):
         if not isinstance(data.get(name), str) or not data[name]:
             raise ValueError(f"evals/harness.json has no pinned {name}")
+    gate = data.get("gate_cases", [])
+    if not isinstance(gate, list) or not all(isinstance(n, str) for n in gate):
+        raise ValueError("evals/harness.json gate_cases must be a list of case names")
     budget = data.get("session_budget_usd")
     if not _positive(budget):
         raise ValueError("evals/harness.json has no session_budget_usd")
@@ -410,15 +411,21 @@ def _last_run(root: Path) -> Optional[Path]:
     return max((p.parent for p in found), key=order, default=None)
 
 
-def _stale_only(selected: Sequence[Dict[str, Any]], root: Path) -> List[Dict[str, Any]]:
-    """The cases with a stale or missing path, on those paths; pending cases stay."""
+def _due_only(
+    selected: Sequence[Dict[str, Any]], root: Path, changed: Collection[str]
+) -> List[Dict[str, Any]]:
+    """The cases `check` would fail on, on those paths, each with the `runs_needed`
+    it has (3 for an added or edited case); pending cases stay."""
+    _load_harness(root)
     cache: Dict[str, str] = {}
     kept: List[Dict[str, Any]] = []
     for case in selected:
         if case["status"] == "pending":
             kept.append(case)
-        elif due := fingerprints.stale(case, root, cache):
-            kept.append({**case, "paths": [p for p in case["paths"] if p in due]})
+        elif due := fingerprints.due(case, root, changed, cache):
+            runs = fingerprints.MIN_RUNS if fingerprints.edited(case, changed) else 1
+            paths = [p for p in case["paths"] if p in due]
+            kept.append({**case, "paths": paths, "runs_needed": runs})
     return kept
 
 
@@ -427,37 +434,31 @@ def _check(
     selected: Sequence[Dict[str, Any]],
     root: Path,
     environ: Mapping[str, str],
+    changed: Collection[str],
 ) -> int:
-    """Exit 1 when an active case has a stale or missing path, listing each one;
-    `make evals` runs exactly those. Also lists the entries `skip-run` stamped
-    and those a Claude Code other than the pinned one recorded (both pass)."""
+    """Exit 1 when an active case has a path `due`, listing each one; `make evals`
+    runs exactly those. Also lists the entries a Claude Code other than the pinned
+    one recorded (they pass)."""
     pinned = str(_load_harness(root)["claude_code"])
     cache: Dict[str, str] = {}
     found: Dict[str, List[str]] = {
         "stale": [],
         "missing": [],
-        "skipped_run_over_plugin": [],
-        "skipped_run": [],
+        "edited": [],
+        "runs": [],
         "other_claude_code": [],
     }
     for case in selected:
         if case["status"] == "pending":
             continue
         name = case["name"]
-        for path, state in sorted(fingerprints.stale(case, root, cache).items()):
+        for path, state in sorted(fingerprints.due(case, root, changed, cache).items()):
             found[state].append(f"{name} {path}")
         for path, entry in fingerprints.load(root, name).items():
-            plugin = fingerprints.over_plugin(entry)
-            if plugin:
-                found["skipped_run_over_plugin"].append(
-                    f"{name} {path} ({', '.join(plugin)})"
-                )
-            elif entry.get("skipped_run"):
-                found["skipped_run"].append(f"{name} {path}")
             seen = entry.get("claude_code")
             if seen and seen != pinned:
                 found["other_claude_code"].append(f"{name} {path} ({seen})")
-    code = 1 if found["stale"] or found["missing"] else 0
+    code = 1 if any(found[k] for k in ("stale", "missing", "edited", "runs")) else 0
     for state, listed in found.items():
         for item in listed:
             _step_summary(environ, f"- {state}: `{item}`")
@@ -467,21 +468,6 @@ def _check(
         _step_summary(environ, "Run `make evals` to run only these.")
     _emit(out, data, list(found))
     return code
-
-
-def _skip_run(
-    out: TextIO, selected: Sequence[Dict[str, Any]], root: Path, pruned: bool
-) -> int:
-    if pruned:
-        fingerprints.prune(root, {c["name"] for c in selected})
-    cache: Dict[str, str] = {}
-    moved = [
-        f"{c['name']} {p}"
-        for c in selected
-        for p in fingerprints.restamp(c, root, cache)
-    ]
-    _emit(out, {"exit_code": 0, "skipped_run": moved})
-    return 0
 
 
 def _rerun_source(
@@ -518,11 +504,12 @@ def _plan(
         return plan
     for case in selected:
         skipped = case["status"] == "pending" and not run_pending
-        numbers = range(1, (1 if skipped else repeat) + 1)
+        times = max(repeat, case.get("runs_needed", 1))
+        numbers = range(1, (1 if skipped else times) + 1)
         for path in case["paths"]:
             plan[(case["name"], path)] = (
                 case,
-                [n if repeat > 1 else None for n in numbers],
+                [n if times > 1 else None for n in numbers],
             )
     return plan
 
@@ -727,13 +714,11 @@ def main(
     warnings: List[str] = list(loaded["warnings"])
     try:
         if args.command == "check":
-            return _check(out, selected, root, environ)
-        if args.command == "skip-run":
-            return _skip_run(
-                out, selected, root, pruned=not (args.cases or args.skills)
-            )
+            changed = fingerprints.changed_files(root, args.base)
+            return _check(out, selected, root, environ, changed)
         if not (args.cases or args.skills or args.release or args.repeat != 1):
-            selected = _stale_only(selected, root)
+            changed = fingerprints.changed_files(root, args.base)
+            selected = _due_only(selected, root, changed)
     except (ValueError, paths.HarnessError) as err:
         return _stop(out, str(err))
 

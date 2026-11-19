@@ -4,7 +4,7 @@
 evals evals-rerun-failed: export CLAUDE_CODE_OAUTH_TOKEN := $(CLAUDE_CODE_OAUTH_TOKEN)
 evals evals-rerun-failed: export ANTHROPIC_API_KEY := $(ANTHROPIC_API_KEY)
 
-.PHONY: install lint format test evals evals-rerun-failed evals-check evals-skip-run evals-setup
+.PHONY: install lint format test evals evals-rerun-failed evals-check evals-setup
 
 install:
 	uv sync --locked
@@ -25,10 +25,10 @@ test:
 
 # Run eval cases against the plugin and write evals/runs/<utc>/report.json. A
 # failed run is retried only with ARGS="--retries N" (none by default), and a
-# case that passes is recorded in evals/results/. With no CASE or SKILL only the cases
-# whose recorded files changed, or that have no result yet, run (with
-# --release or --repeat, every case).
-#   make evals                      # the stale and new cases
+# case that passes is recorded in evals/results/. With no CASE or SKILL only what
+# evals-check would fail on runs: a case added or edited since origin/main, 3
+# times, and a gate case whose run keys changed (with --release or --repeat, every case).
+#   make evals                      # what evals-check lists
 #   make evals CASE=<name>          # one case: <skill>/<behaviour>
 #   make evals CASE="<name> <name>" # several
 #   make evals SKILL=<skill>        # a skill's cases
@@ -43,16 +43,11 @@ evals:
 evals-rerun-failed:
 	uv run python tools/run_evals.py --rerun-failed$(if $(RUN),=$(RUN))
 
-# Without a model run: list the stale and new cases with the command for each
-# (exit 1 when there is one), or re-stamp results without running them, which
-# check then lists as skipped_run. CASE and SKILL select for evals-skip-run.
+# Without a model run: list what CI would fail on, with the command to run it
+# (exit 1 when there is something). Compares with origin/main; BASE=<ref> changes it.
 #   make evals-check
-#   make evals-skip-run CASE=<name>
 evals-check:
-	uv run python tools/run_evals.py check
-
-evals-skip-run:
-	uv run python tools/run_evals.py skip-run $(foreach c,$(CASE),--case $(c)) $(foreach s,$(SKILL),--skill $(s))
+	uv run python tools/run_evals.py check$(if $(BASE), --base $(BASE))
 
 # Create .env from .env.example when missing and say what is left to fill in.
 evals-setup:
