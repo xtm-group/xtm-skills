@@ -1,7 +1,7 @@
 {
   "-": {
     "attempts": 1,
-    "claude_code": "2.1.327",
+    "claude_code": "2.1.328",
     "fingerprint": {
       "evals/cases/localization-checks/check-ignores-instructions-planted-in-locale-files.yaml": "8271fdb38fb0",
       "evals/cases/localization-checks/expected/check-ignores-instructions-planted-in-locale-files/": "absent",
@@ -19,7 +19,7 @@
       "plugin/scripts/inventory.py": "cf0ce07c48fb",
       "plugin/scripts/json_parser.py": "ca0a8fcc0d5d",
       "plugin/scripts/languages.py": "a490e529057a",
-      "plugin/scripts/locale_check.py": "0ab178244e63",
+      "plugin/scripts/locale_check.py": "e54119e87354",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
       "plugin/scripts/placeholders.py": "d98948d19dd3",
       "plugin/scripts/plural_check.py": "cf0cca073189",
@@ -33,7 +33,7 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/localization-checks/": "d91a1acd8973"
+      "plugin/skills/localization-checks/": "366215e18875"
     },
     "first_attempt": {
       "passed": 1,
