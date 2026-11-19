@@ -472,7 +472,9 @@ _REFUSED = (
     ("Binary files", "changes a binary file"),
     ("GIT binary patch", "changes a binary file"),
 )
-_GIT_HEADERS = ("diff --git ", "index ")
+# a created file's plain mode, as `git diff --no-index` writes it, is a header;
+# any other mode is refused above
+_GIT_HEADERS = ("diff --git ", "index ", "new file mode 100644")
 
 Failure = Dict[str, Any]
 Result = Dict[str, Any]

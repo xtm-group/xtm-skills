@@ -48,7 +48,7 @@ def test_a_shell_read_is_found(command: str) -> None:
         "python3 -I -B '/p/scripts/inventory.py' --repo '.'",
         "cd '/repo' && python3 -I -B '/p/verify_changes.py' check <<'EOF'\n{\"cat x\": 1}\nEOF",
         "cd '/tmp/x' && git -c core.quotepath=off diff --no-index --no-prefix --no-color"
-        " --no-ext-diff a b | sed '/^new file mode/d' > change.diff",
+        " --no-ext-diff a b > change.diff",
         "git symbolic-ref -q --short refs/remotes/origin/HEAD",
         'python3 -c "import sys; print(sys.version_info >= (3, 9))"',
         "tx push -s --use-git-timestamps",
