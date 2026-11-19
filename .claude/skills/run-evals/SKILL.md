@@ -5,7 +5,7 @@ description: Runs, reruns and checks the plugin's eval cases, reads their report
 
 Read `evals/README.md` first: it holds the setup, the rules for results and thresholds, and how to add a case.
 
-To add or edit a case, follow the guide's "Add a case": check that the change needs a case and that none already reaches the behaviour, then run it with `ARGS="--repeat 3"` and commit it only when all three runs pass.
+To add or edit a case, follow the guide's "Add a case": check that the change needs a case and that none already reaches the behaviour, then run it once (what CI needs). Advice, not a CI rule: run a case you add with `ARGS="--repeat 3"` and commit it only when all three runs pass, to catch a flaky case; a case you only tune needs one pass.
 
 Every command is a `make` target. `make evals` takes `CASE=<skill>/<behaviour>`, `SKILL=<skill>` and `ARGS`; with none it runs what `make evals-check` lists; and `ARGS=--list` shows what would run without a model session.
 

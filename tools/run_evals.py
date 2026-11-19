@@ -10,7 +10,7 @@ A case is named by its file, `evals/cases/<skill>/<behaviour>.yaml`. Each select
 may repeat: values of one selector OR, the two selectors AND; with none, only
 the paths `check` would fail on run (`tools/evals/fingerprints.py`: a path that
 passed is recorded in `evals/results/<skill>/<behaviour>.json`; a case added or
-edited since `--base` (default `origin/main`) runs 3 times, a stale gate case
+edited since `--base` (default `origin/main`) runs once, a stale gate case
 once; `--release` and `--repeat` run every case). Each case runs once per path, its paths one after the other; the
 cases run `--jobs N` at a time (4 by default). A run that fails
 (not one that errors) runs again, up to `retries` more times (`--retries N`, else
@@ -414,8 +414,7 @@ def _last_run(root: Path) -> Optional[Path]:
 def _due_only(
     selected: Sequence[Dict[str, Any]], root: Path, changed: Collection[str]
 ) -> List[Dict[str, Any]]:
-    """The cases `check` would fail on, on those paths, each with the `runs_needed`
-    it has (3 for an added or edited case); pending cases stay."""
+    """The cases `check` would fail on, on those paths; pending cases stay."""
     gate = set(_load_harness(root).get("gate_cases", []))
     cache: Dict[str, str] = {}
     kept: List[Dict[str, Any]] = []
@@ -423,9 +422,7 @@ def _due_only(
         if case["status"] == "pending":
             kept.append(case)
         elif due := fingerprints.due(case, root, changed, cache, gate):
-            runs = fingerprints.MIN_RUNS if fingerprints.edited(case, changed) else 1
-            paths = [p for p in case["paths"] if p in due]
-            kept.append({**case, "paths": paths, "runs_needed": runs})
+            kept.append({**case, "paths": [p for p in case["paths"] if p in due]})
     return kept
 
 
@@ -507,12 +504,11 @@ def _plan(
         return plan
     for case in selected:
         skipped = case["status"] == "pending" and not run_pending
-        times = max(repeat, case.get("runs_needed", 1))
-        numbers = range(1, (1 if skipped else times) + 1)
+        numbers = range(1, (1 if skipped else repeat) + 1)
         for path in case["paths"]:
             plan[(case["name"], path)] = (
                 case,
-                [n if times > 1 else None for n in numbers],
+                [n if repeat > 1 else None for n in numbers],
             )
     return plan
 

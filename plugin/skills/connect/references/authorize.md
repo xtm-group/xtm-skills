@@ -25,7 +25,7 @@ When neither can work (sign-in unsupported or failing, and the token path imposs
 
 ## After the developer says it's done
 
-1. Token path: run `../../scripts/presence.py --env TX_TOKEN` and read `checks[0].set`, true or false, and nothing else. When false, say "`TX_TOKEN` isn't set in this environment. Set it where you start the host, then restart the host." and stop. When the check can't run (no Python, or the script fails), skip it and don't offer a Python install for it; never check the variable another way, such as `env`, `echo` or reading a `.env` file.
+1. Token path: run `../../scripts/presence.py --env TX_TOKEN` and read `checks[0].set`, true or false, and nothing else. When false, say word for word "`TX_TOKEN` isn't set in this environment. Set it where you start the host, then restart the host." and stop. When the check can't run (no Python, or the script fails), skip it and don't offer a Python install for it; never check the variable another way, such as `env`, `echo` or reading a `.env` file.
 2. Make step A's single call again and read its outcome here, not through step A's list:
    - Organizations came back: connected, as step A says.
    - Unreachable: as step E says.

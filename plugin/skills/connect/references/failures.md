@@ -43,7 +43,7 @@ The hosted server hides the reason of every failed call behind this text: never 
 
 Go by `auth_path`, never by the server's name. When it isn't set: on the plugin's server it is `sign_in`; on the developer's `transifex` server, ask whether that server uses an API token or sign-in in the browser, and set it from the answer.
 
-- `token`: run the presence check (`../../scripts/presence.py --env TX_TOKEN`). Not set: say "`TX_TOKEN` isn't set in this environment. Set it where you start the host, then restart the host." Set: the token is wrong or expired, or Transifex is unreachable; offer to replace the token where rule 6 says, then restart the host, or to retry once. To switch to sign-in, follow step B's "Back to sign-in". Don't send the developer to Authenticate in `/mcp`: a token server signs in with the token only.
+- `token`: run the presence check (`../../scripts/presence.py --env TX_TOKEN`). Not set: say word for word "`TX_TOKEN` isn't set in this environment. Set it where you start the host, then restart the host." Set: the token is wrong or expired, or Transifex is unreachable; offer to replace the token where rule 6 says, then restart the host, or to retry once. To switch to sign-in, follow step B's "Back to sign-in". Don't send the developer to Authenticate in `/mcp`: a token server signs in with the token only.
 - `sign_in`: the sign-in may have expired, or Transifex is unreachable. Offer to authenticate again in `/mcp` (the server step A called, then Authenticate), or to retry once.
 
 ## Permission

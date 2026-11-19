@@ -25,6 +25,11 @@ READ_TOOL = next(
 )
 
 
+PIN = json.loads((ROOT / "evals/harness.json").read_text(encoding="utf-8"))[
+    "claude_code"
+]
+
+
 def _put(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -98,7 +103,7 @@ def _run(
 
 def _row(name: str, path: str = "-", status: str = "pass", **extra: Any) -> Any:
     row = {"name": name, "path": path, "status": status}
-    return {"claude_code": ["2.1.304"], "model": ["m"], **row, **extra}
+    return {"claude_code": [PIN], "model": ["m"], **row, **extra}
 
 
 def _passed(root: Path, case: Dict[str, Any], *folders: Path, **row: Any) -> None:
@@ -220,18 +225,14 @@ def test_a_new_case_and_a_path_with_no_result_are_missing(root: Path) -> None:
 B_FILE = "evals/cases/connect/b.yaml"
 
 
-def _pass_runs(root: Path, case: Dict[str, Any], runs: int) -> None:
-    folder = _run(root, "b")
-    rows = [(case, _row(case["name"], repeat=n + 1), [folder]) for n in range(runs)]
-    fingerprints.record(rows, root)
+def _pass_once(root: Path, case: Dict[str, Any]) -> None:
+    fingerprints.record([(case, _row(case["name"]), [_run(root, "b")])], root)
 
 
-def test_an_edited_case_needs_three_passes_on_its_current_files(root: Path) -> None:
+def test_an_edited_case_needs_one_pass_on_its_current_files(root: Path) -> None:
     b = _case("connect/b")
     assert fingerprints.due(b, root, {B_FILE}) == {"-": "missing"}
-    _pass_runs(root, b, 2)
-    assert fingerprints.due(b, root, {B_FILE}) == {"-": "few_runs"}
-    _pass_runs(root, b, 3)
+    _pass_once(root, b)
     assert fingerprints.due(b, root, {B_FILE}) == {}
     _put(root / B_FILE, "status: active\n# edited again\n")
     assert fingerprints.due(b, root, {B_FILE}) == {"-": "edited"}
@@ -242,18 +243,32 @@ def test_a_case_nobody_edited_needs_no_result_and_a_stale_one_is_fine(
 ) -> None:
     b = _case("connect/b")
     assert fingerprints.due(b, root) == {}
-    _pass_runs(root, b, 1)
+    _pass_once(root, b)
     _put(root / "plugin/skills/connect/references/r.md", "changed\n")
     assert fingerprints.due(b, root, {"plugin/skills/connect/references/r.md"}) == {}
 
 
-def test_a_pass_that_took_a_retry_is_not_one_of_the_three(root: Path) -> None:
+def test_a_pass_that_took_a_retry_does_not_count(root: Path) -> None:
     b = _case("connect/b")
     retried = [{"status": "fail"}, {"status": "pass"}]
     folder = _run(root, "b")
-    rows = [(b, _row("connect/b", attempts=retried), [folder]) for _ in range(3)]
+    rows = [(b, _row("connect/b", attempts=retried), [folder])]
     fingerprints.record(rows, root)
     assert fingerprints.due(b, root, {B_FILE}) == {"-": "few_runs"}
+
+
+def test_one_first_try_pass_among_retried_passes_is_one_run(root: Path) -> None:
+    b = _case("connect/b")
+    retried = [{"status": "fail"}, {"status": "pass"}]
+    rows = [
+        (b, _row("connect/b", repeat=1), [_run(root, "b1")]),
+        (b, _row("connect/b", repeat=2, attempts=retried), [_run(root, "b2")]),
+        (b, _row("connect/b", repeat=3, attempts=retried), [_run(root, "b3")]),
+    ]
+    fingerprints.record(rows, root)
+    entry = fingerprints.load(root, "connect/b")["-"]
+    assert (entry["runs"], entry["attempts"]) == (1, 5)
+    assert fingerprints.due(b, root, {B_FILE}) == {}
 
 
 def test_a_gate_entry_without_a_key_the_case_needs_now_is_stale(root: Path) -> None:
@@ -269,7 +284,7 @@ def test_a_gate_entry_without_a_key_the_case_needs_now_is_stale(root: Path) -> N
 
 def test_a_legacy_result_holds_until_its_case_is_edited(root: Path) -> None:
     b = _case("connect/b")
-    _pass_runs(root, b, 3)
+    _pass_once(root, b)
     path = root / "evals/results/connect/b.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     data["-"]["runs"] = "legacy"
@@ -359,7 +374,7 @@ def test_the_result_holds_the_attempts_per_path_and_no_run_details(
     assert data["-"]["case_hash"] == fingerprints.case_hash(a, root)
     assert data["-"]["first_attempt"] == {"passed": 1, "total": 2}
     assert data["mcp"]["first_attempt"] == {"passed": 1, "total": 1}
-    assert (data["-"]["claude_code"], data["-"]["model"]) == ("2.1.304", "m")
+    assert (data["-"]["claude_code"], data["-"]["model"]) == (PIN, "m")
     assert "plugin/skills/sync/" in data["-"]["fingerprint"]
     assert "plugin/skills/sync/" not in data["mcp"]["fingerprint"]
     assert "skipped_run" not in data["-"] and str(root) not in text
@@ -557,7 +572,7 @@ def test_with_no_selection_exactly_what_check_lists_is_listed(tmp_path: Path) ->
     assert [c["name"] for c in out["cases"]] == ["sync/a"]
 
 
-def test_an_edited_case_runs_three_times_and_a_stale_gate_case_once(
+def test_an_edited_case_and_a_stale_gate_case_each_run_once(
     tmp_path: Path,
 ) -> None:
     repo = _repo(tmp_path)
@@ -570,7 +585,7 @@ def test_an_edited_case_runs_three_times_and_a_stale_gate_case_once(
     plan = run_evals._plan(due, [], 1, False)
     assert {name: len(n) for (name, _), (_, n) in plan.items()} == {
         "sync/a": 1,
-        "sync/b": 3,
+        "sync/b": 1,
     }
 
 
