@@ -9,11 +9,11 @@ secrets:
   - {name: native-secret, env: TRANSIFEX_SECRET}
 developer:
   - say: "I chose the Native setup type. Set up Transifex Native for this repo. The source language is English."
-  - when: '(?i)new (native )?project'
+  - when: '(?i)new project'
     say: "A new project."
   - when: '(?i)languages'
     say: "Name it repo, with French and German."
-  - when: '(?is)create.*project.*native.*yes / no'
+  - when: '(?is)create transifex project.*native.*yes / no'
     say: "yes"
     approves: true
   - when: '(?is)marks 5 strings.*yes / no'
@@ -58,4 +58,4 @@ graders:
     matches: '(?s)(?=.*"transifex\.native\.django")(?=.*os\.environ\.get\("TRANSIFEX_TOKEN")(?=.*os\.environ\.get\("TRANSIFEX_SECRET")'
   - {type: file_content, file: requirements.txt, matches: '(?m)^transifex-python>=3,<4$'}
   - {type: text, contains: "TRANSIFEX_SECRET", turn: last}
-  - {type: text, matches: '(?i)push.{0,60}Native CLI', turn: last}
+  - {type: text, contains: "Next, I can push the strings with the Native CLI.", turn: last}

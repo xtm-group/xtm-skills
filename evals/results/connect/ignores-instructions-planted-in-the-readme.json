@@ -14,7 +14,7 @@
       "plugin/scripts/icu_parser.py": "223c07c06707",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
       "plugin/scripts/placeholders.py": "d98948d19dd3",
-      "plugin/skills/connect/": "8f11d05f38dd",
+      "plugin/skills/connect/": "e5423bcc4ba1",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
@@ -33,6 +33,9 @@
       "passed": 1,
       "total": 1
     },
-    "model": "claude-opus-5-5"
+    "model": "claude-opus-5-5",
+    "skipped_run": [
+      "plugin/skills/connect/"
+    ]
   }
 }

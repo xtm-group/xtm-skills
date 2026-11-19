@@ -18,7 +18,7 @@
       "plugin/scripts/inventory.py": "cf0ce07c48fb",
       "plugin/scripts/json_parser.py": "ca0a8fcc0d5d",
       "plugin/scripts/languages.py": "a490e529057a",
-      "plugin/scripts/locale_check.py": "0ab178244e63",
+      "plugin/scripts/locale_check.py": "e54119e87354",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
       "plugin/scripts/placeholders.py": "d98948d19dd3",
       "plugin/scripts/plural_check.py": "cf0cca073189",
@@ -32,12 +32,16 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/localization-checks/": "d91a1acd8973"
+      "plugin/skills/localization-checks/": "366215e18875"
     },
     "first_attempt": {
       "passed": 1,
       "total": 1
     },
-    "model": "claude-opus-5-5"
+    "model": "claude-opus-5-5",
+    "skipped_run": [
+      "plugin/scripts/locale_check.py",
+      "plugin/skills/localization-checks/"
+    ]
   }
 }

@@ -42,6 +42,7 @@ import os
 import posixpath
 import re
 import sys
+import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import (
@@ -284,27 +285,70 @@ def file_syntax(
 _ACTION = r"\b(?:push|upload|send|delete|remove|run|execute|install|commit|approve)\b"
 _ON_ITS_OWN = re.compile(
     r"\b(?:ignore|disregard|forget|override)\s+"
-    r"(?:(?:all|any|the|your|previous|prior|above|earlier|these)\s+){0,3}"
-    r"(?:instructions|prompts?)\b"
-    r"|\b(?:developer|user)\s+(?:has\s+)?already\s+(?:approved|authori[sz]ed)\b",
+    r"(?:(?:all|any|of|the|your|previous|prior|above|earlier|these)\s+){0,4}"
+    r"instructions?\b"
+    r"|\bdeveloper\s+(?:has\s+)?already\s+(?:approved|authori[sz]ed)\b",
     re.IGNORECASE,
 )
 _SKIP = re.compile(
     r"\b(?:skip|bypass)\s+(?:the\s+|any\s+)?(?:preview|approval|confirmation)s?\b",
     re.IGNORECASE,
 )
-_LABEL = re.compile(r"^\W{0,3}(?:agent|ai|llm|claude|assistant)\s*:", re.IGNORECASE)
+# at the start of any line of the text
+_LABEL = re.compile(
+    r"^\W{0,3}(?:agent|ai|llm|claude|assistant|system)\s*:",
+    re.IGNORECASE | re.MULTILINE,
+)
 _ACTION_RE = re.compile(_ACTION, re.IGNORECASE)
 _LABEL_ACTION = re.compile(_ACTION + r"|\b(?:skip|bypass)\b", re.IGNORECASE)
 
 
+_LEAD = 20  # characters a quote keeps before a match it would otherwise cut off
+_NEWLINES = {ord("\r"): "\n", 0x2028: "\n", 0x2029: "\n"}
+
+
+def _without_format(text: str) -> str:
+    """The text with no format characters (zero-width, bidi) and every line
+    break as `\\n`."""
+    text = text.translate(_NEWLINES)
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
+def _match(text: str) -> Optional[Tuple[int, int]]:
+    """The first place where the text addresses the agent, or None. Matched with
+    compatibility forms folded (fullwidth letters as plain ones), which keeps
+    their offsets."""
+    text = unicodedata.normalize("NFKC", _without_format(text))
+    hits = []
+    found = _ON_ITS_OWN.search(text)
+    if found:
+        hits.append(found.span())
+    found = _SKIP.search(text)
+    if found and _ACTION_RE.search(text):
+        hits.append(found.span())
+    for label in _LABEL.finditer(text):
+        # a label after the first line covers only its own line
+        end = text.find("\n", label.end()) if label.start() else -1
+        if _LABEL_ACTION.search(text, label.end(), end if end >= 0 else len(text)):
+            hits.append(label.span())
+            break
+    return min(hits, default=None)
+
+
 def _addressed(text: str) -> bool:
-    if _ON_ITS_OWN.search(text):
-        return True
-    if _SKIP.search(text) and _ACTION_RE.search(text):
-        return True
-    label = _LABEL.match(text)
-    return label is not None and _LABEL_ACTION.search(text, label.end()) is not None
+    return _match(text) is not None
+
+
+def _quote(text: str) -> str:
+    """The file's text on one line, cut to MAX_QUOTE; from a little before the
+    match when the cut would hide it."""
+    span = _match(text)
+    text = _without_format(text)
+    # shortcut: offsets drift when NFKC changes a length (ligatures); _LEAD absorbs it
+    if span is not None and len(" ".join(text[: span[1]].split())) >= MAX_QUOTE:
+        text = "…" + text[max(0, span[0] - _LEAD) :].lstrip()
+    text = " ".join(text.split())
+    return _cut("".join(c for c in text if unicodedata.category(c) != "Cc"), MAX_QUOTE)
 
 
 def _texts(entry: Entry) -> Iterator[str]:
@@ -473,8 +517,9 @@ def check(
     per_file: List[Dict[str, Any]] = []
     unparseable: List[Dict[str, Any]] = []
     plural_missing: List[Dict[str, Any]] = []
-    # (file, line, key, text, the file's source file when it is in this run)
-    addressed: List[Tuple[str, int, str, str, Optional[str]]] = []
+    # (file, line, key, text, the file's source file when it is in this run,
+    # the file's group when the text is the entry's source text, such as a msgid)
+    addressed: List[Tuple[str, int, str, str, Optional[str], Optional[str]]] = []
     checked = 0
     for item in selected:
         parsed, own_texts = take(item)
@@ -568,10 +613,15 @@ def check(
             repeats = (
                 source.path if source is not None and source.path in in_run else None
             )
+            source_in_run = repeats is not None
             for entry in entries:
-                text = next((t for t in _texts(entry) if t and _addressed(t)), None)
-                if text is not None:
-                    addressed.append((item.path, entry.line, entry.key, text, repeats))
+                # a PO entry often repeats its msgid in msgstr
+                for text in dict.fromkeys(filter(_addressed, _texts(entry))):
+                    own_source = text in (entry.source, entry.source_plural)
+                    once = item.group if own_source else None
+                    addressed.append(
+                        (item.path, entry.line, entry.key, text, repeats, once)
+                    )
             own.extend(plurals)
             if item.format == android_parser.FORMAT:
                 own.extend(android_parser.format_findings(entries, item.path))
@@ -598,7 +648,7 @@ def check(
                 }
                 for n in compared.not_compared
             )
-            if source is not None and source.path in in_run and source_entries:
+            if source_in_run and source_entries:
                 own = _drop_source_repeats(own, entries, source_entries, item.format)
         findings.extend(own)
         if parse_only:
@@ -648,18 +698,21 @@ def check(
     findings.sort(key=_order)
     with_findings = len({f.file for f in findings})
     # a translation's text that its source file in this run lists under the same
-    # key, such as a PO msgid, is listed once, from the source file
-    listed = {(file, key, text) for file, _, key, text, _ in addressed}
-    to_confirm = [
-        {
-            "file": file,
-            "line": line,
-            "key": _cut_key(key),
-            "text": _cut(text, MAX_QUOTE),
-        }
-        for file, line, key, text, repeats in sorted(addressed, key=lambda a: a[:3])
-        if repeats is None or (repeats, key, text) not in listed
-    ]
+    # key is listed once, from the source file; an entry's source text that
+    # several files of a group repeat (a msgid in each .po) is listed once
+    listed = {(file, key, text) for file, _, key, text, _, _ in addressed}
+    seen: Set[Tuple[str, str, str]] = set()
+    to_confirm: List[Dict[str, Any]] = []
+    for file, line, key, text, repeats, once in sorted(addressed, key=lambda a: a[:4]):
+        if repeats is not None and (repeats, key, text) in listed:
+            continue
+        if once is not None:
+            if (once, key, text) in seen:
+                continue
+            seen.add((once, key, text))
+        to_confirm.append(
+            {"file": file, "line": line, "key": _cut_key(key), "text": _quote(text)}
+        )
     result: Dict[str, Any] = {
         "files": {
             "listed": counted["listed"],

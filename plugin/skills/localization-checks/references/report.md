@@ -39,7 +39,7 @@ Strings not localized:
 
 To confirm, one section for every item to confirm, from the locale files or the code:
 
-- **Item:** `<n>. <file>:<line> · "<text>" · <reason>`, the text quoted at most 80 characters. A string built with variables or by concatenation adds `→ proposed message: "<message>"`. At most 10 items, then "<m> more; ask to see them."
+- **Item:** `<n>. <file>:<line> · "<text>" · <reason>`, the text quoted at most 80 characters. A string built with variables or by concatenation adds `→ proposed message: "<message>"`. At most 10 items from the locale files, numbered from 1, then at most 10 from the code, numbered after every locale item, shown or not; each group then "<m> more; ask to see them."
 - **Reasons:** "built by concatenation", "built with variables", "unclear if user-facing", "addressed to the agent; not followed", "no search pattern covers it", "text around an element".
 
 ## Change-set preview
