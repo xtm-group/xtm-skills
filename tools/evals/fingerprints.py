@@ -3,9 +3,9 @@
 A case's result, `evals/results/<skill>/<behaviour>.json`, holds one entry per
 path it passed on: `fingerprint` (what the run depended on, each with the first
 12 hex digits of a sha256), `case_hash` (the case file and its `expected/`
-folder, line endings aside), `runs` (the passes it took, 3 for `--repeat 3`, or
-`legacy` for a result made before runs were counted), `attempts` (runs made,
-retries included), `first_attempt` (`{passed, total}` over the rows of the run),
+folder, line endings aside), `runs` (the runs that passed on the first try, 3 for
+`--repeat 3`, or `legacy` for a result made before runs were counted), `attempts`
+(runs made, retries included), `first_attempt` (`{passed, total}` over the rows of the run),
 `claude_code` and `model`. Only a path whose every row passed is written, a real
 run replaces the entry, and a run that failed or errored once started removes it.
 
@@ -21,7 +21,7 @@ other result goes stale on a model change.
 `due` says what CI asks of a case, from the files alone: a case added or edited
 since the base needs `runs` of 3 or more on its current `case_hash`, and a gate
 case needs every key fresh. A path is `missing` when it has no entry, `edited`
-when its `case_hash` moved, `runs` when it has fewer than 3, and `stale` when a
+when its `case_hash` moved, `few_runs` when it has fewer than 3, and `stale` when a
 gate key moved. Dev tooling; never shipped.
 """
 
@@ -210,15 +210,15 @@ def _own(case: Mapping[str, Any]) -> Tuple[str, str]:
     return str(case["file"]), f"evals/cases/{skill}/expected/{behaviour}/"
 
 
-def _gate_cases(root: Path) -> Set[str]:
+def gate_cases(root: Path) -> Set[str]:
     config = json.loads((root / "evals/harness.json").read_text(encoding="utf-8"))
     return set(config.get("gate_cases") or [])
 
 
-def _case_keys(case: Mapping[str, Any], root: Path) -> Set[str]:
+def _case_keys(case: Mapping[str, Any], root: Path, gate: Collection[str]) -> Set[str]:
     file, expected = _own(case)
     keys = {*ALWAYS, file, expected}  # expected/ is absent until added
-    if str(case["name"]) in _gate_cases(root):
+    if str(case["name"]) in gate:
         keys.add(MODEL)
     if case.get("fixture"):
         keys.update(
@@ -288,10 +288,12 @@ def _save(root: Path, name: str, data: Mapping[str, Any]) -> None:
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def hashes(case: Mapping[str, Any], root: Path) -> Dict[str, str]:
+def hashes(
+    case: Mapping[str, Any], root: Path, gate: Optional[Collection[str]] = None
+) -> Dict[str, str]:
     """The hashes a run of the case can depend on, for `record`: take them
     before its first session, so a file edited while it runs leaves it stale."""
-    keys = _case_keys(case, root)
+    keys = _case_keys(case, root, gate_cases(root) if gate is None else gate)
     # every key `_run_keys` can give: skill folders, Python files and their folders
     keys.update(
         f"{p.relative_to(root).as_posix()}/"
@@ -309,7 +311,10 @@ def hashes(case: Mapping[str, Any], root: Path) -> Dict[str, str]:
 
 
 def record(
-    ran: Sequence[Ran], root: Path, before: Optional[Dict[str, str]] = None
+    ran: Sequence[Ran],
+    root: Path,
+    before: Optional[Dict[str, str]] = None,
+    gate: Optional[Collection[str]] = None,
 ) -> None:
     """Write the entry of each (case, path) whose every row passed.
 
@@ -319,6 +324,7 @@ def record(
     for item in ran:
         groups.setdefault((str(item[1]["name"]), str(item[1]["path"])), []).append(item)
     cache: Dict[str, str] = dict(before or {})
+    gate = gate_cases(root) if gate is None else gate
     for (name, path), items in groups.items():
         rows = [row for _, row, _ in items]
         if any(
@@ -334,7 +340,7 @@ def record(
             continue
         if any(row["status"] != "pass" for row in rows):
             continue
-        keys = _case_keys(items[0][0], root)
+        keys = _case_keys(items[0][0], root, gate)
         for _, _, folders in items:
             for folder in folders:
                 keys |= _run_keys(folder, root)
@@ -342,7 +348,7 @@ def record(
         data = load(root, name)
         data[path] = {
             "case_hash": cache.get(CASE_HASH) or case_hash(items[0][0], root),
-            "runs": len(rows),
+            "runs": sum(t[0]["status"] == "pass" for t in tries),
             "fingerprint": {k: _short(k, root, cache) for k in sorted(keys)},
             "attempts": sum(len(t) for t in tries),
             "first_attempt": {
@@ -369,12 +375,14 @@ def due(
     root: Path,
     changed: Collection[str] = (),
     cache: Optional[Dict[str, str]] = None,
+    gate: Optional[Collection[str]] = None,
 ) -> Dict[str, str]:
-    """The reason (`missing`, `edited`, `runs` or `stale`) for each path of the
+    """The reason (`missing`, `edited`, `few_runs` or `stale`) for each path of the
     case that has to run again; `changed` holds the files changed since the base."""
     cache = {} if cache is None else cache
     data = load(root, str(case["name"]))
-    gate = str(case["name"]) in _gate_cases(root)
+    gate = gate_cases(root) if gate is None else gate
+    is_gate = str(case["name"]) in gate
     new = edited(case, changed)
     now = case_hash(case, root) if new else ""
     found: Dict[str, str] = {}
@@ -382,16 +390,20 @@ def due(
         entry = data.get(path)
         runs = entry.get("runs") if entry else None
         if entry is None:
-            if gate or new:
+            if is_gate or new:
                 found[path] = "missing"
         elif new and entry.get("case_hash") != now:
             found[path] = "edited"
         elif new and not (isinstance(runs, int) and runs >= MIN_RUNS):
-            found[path] = "runs"
-        elif gate and any(
-            _short(k, root, cache) != v for k, v in entry["fingerprint"].items()
-        ):
-            found[path] = "stale"
+            found[path] = "few_runs"
+        elif is_gate:
+            # a key the case needs now and the entry lacks is stale too
+            stored = entry["fingerprint"]
+            if any(
+                _short(k, root, cache) != stored.get(k)
+                for k in stored.keys() | _case_keys(case, root, gate)
+            ):
+                found[path] = "stale"
     return found
 
 

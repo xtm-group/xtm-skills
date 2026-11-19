@@ -32,9 +32,10 @@ test:
 #   make evals CASE=<name>          # one case: <skill>/<behaviour>
 #   make evals CASE="<name> <name>" # several
 #   make evals SKILL=<skill>        # a skill's cases
+#   make evals BASE=<ref>           # compare with <ref>, as evals-check does
 #   make evals ARGS="--repeat 3"    # any other run_evals.py option
 evals:
-	uv run python tools/run_evals.py $(foreach c,$(CASE),--case $(c)) $(foreach s,$(SKILL),--skill $(s)) $(ARGS)
+	uv run python tools/run_evals.py $(foreach c,$(CASE),--case $(c)) $(foreach s,$(SKILL),--skill $(s)) $(if $(BASE),--base $(BASE)) $(ARGS)
 
 # Run only the failed and error cases of the last run (or of RUN) and write
 # the new results into that run's report.json.

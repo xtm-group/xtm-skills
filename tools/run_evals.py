@@ -416,13 +416,13 @@ def _due_only(
 ) -> List[Dict[str, Any]]:
     """The cases `check` would fail on, on those paths, each with the `runs_needed`
     it has (3 for an added or edited case); pending cases stay."""
-    _load_harness(root)
+    gate = set(_load_harness(root).get("gate_cases", []))
     cache: Dict[str, str] = {}
     kept: List[Dict[str, Any]] = []
     for case in selected:
         if case["status"] == "pending":
             kept.append(case)
-        elif due := fingerprints.due(case, root, changed, cache):
+        elif due := fingerprints.due(case, root, changed, cache, gate):
             runs = fingerprints.MIN_RUNS if fingerprints.edited(case, changed) else 1
             paths = [p for p in case["paths"] if p in due]
             kept.append({**case, "paths": paths, "runs_needed": runs})
@@ -439,26 +439,29 @@ def _check(
     """Exit 1 when an active case has a path `due`, listing each one; `make evals`
     runs exactly those. Also lists the entries a Claude Code other than the pinned
     one recorded (they pass)."""
-    pinned = str(_load_harness(root)["claude_code"])
+    settings = _load_harness(root)
+    pinned, gate = str(settings["claude_code"]), set(settings.get("gate_cases", []))
     cache: Dict[str, str] = {}
     found: Dict[str, List[str]] = {
         "stale": [],
         "missing": [],
         "edited": [],
-        "runs": [],
+        "few_runs": [],
         "other_claude_code": [],
     }
     for case in selected:
         if case["status"] == "pending":
             continue
         name = case["name"]
-        for path, state in sorted(fingerprints.due(case, root, changed, cache).items()):
+        for path, state in sorted(
+            fingerprints.due(case, root, changed, cache, gate).items()
+        ):
             found[state].append(f"{name} {path}")
         for path, entry in fingerprints.load(root, name).items():
             seen = entry.get("claude_code")
             if seen and seen != pinned:
                 found["other_claude_code"].append(f"{name} {path} ({seen})")
-    code = 1 if any(found[k] for k in ("stale", "missing", "edited", "runs")) else 0
+    code = 1 if any(found[k] for k in ("stale", "missing", "edited", "few_runs")) else 0
     for state, listed in found.items():
         for item in listed:
             _step_summary(environ, f"- {state}: `{item}`")

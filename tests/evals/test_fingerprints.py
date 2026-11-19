@@ -140,7 +140,10 @@ def test_the_harness_and_the_skill_descriptions_are_no_fingerprint_keys(
     _put(root / "plugin/skills/connect/SKILL.md", "---\nname: connect\nnew: x\n---\n")
     assert fingerprints.due(a, root) == {}
     keys = set(fingerprints.load(root, "sync/a")["-"]["fingerprint"])
-    assert keys == {*fingerprints._case_keys(a, root), "plugin/skills/sync/"}
+    assert keys == {
+        *fingerprints._case_keys(a, root, fingerprints.gate_cases(root)),
+        "plugin/skills/sync/",
+    }
     assert "model" in keys
 
 
@@ -227,7 +230,7 @@ def test_an_edited_case_needs_three_passes_on_its_current_files(root: Path) -> N
     b = _case("connect/b")
     assert fingerprints.due(b, root, {B_FILE}) == {"-": "missing"}
     _pass_runs(root, b, 2)
-    assert fingerprints.due(b, root, {B_FILE}) == {"-": "runs"}
+    assert fingerprints.due(b, root, {B_FILE}) == {"-": "few_runs"}
     _pass_runs(root, b, 3)
     assert fingerprints.due(b, root, {B_FILE}) == {}
     _put(root / B_FILE, "status: active\n# edited again\n")
@@ -244,6 +247,26 @@ def test_a_case_nobody_edited_needs_no_result_and_a_stale_one_is_fine(
     assert fingerprints.due(b, root, {"plugin/skills/connect/references/r.md"}) == {}
 
 
+def test_a_pass_that_took_a_retry_is_not_one_of_the_three(root: Path) -> None:
+    b = _case("connect/b")
+    retried = [{"status": "fail"}, {"status": "pass"}]
+    folder = _run(root, "b")
+    rows = [(b, _row("connect/b", attempts=retried), [folder]) for _ in range(3)]
+    fingerprints.record(rows, root)
+    assert fingerprints.due(b, root, {B_FILE}) == {"-": "few_runs"}
+
+
+def test_a_gate_entry_without_a_key_the_case_needs_now_is_stale(root: Path) -> None:
+    b = _case("connect/b")
+    _passed(root, b, _run(root, "b"))
+    assert fingerprints.due(b, root) == {}
+    _put(
+        root / "evals/harness.json",
+        json.dumps({"model": "m", "gate_cases": ["connect/b"]}),
+    )
+    assert fingerprints.due(b, root) == {"-": "stale"}
+
+
 def test_a_legacy_result_holds_until_its_case_is_edited(root: Path) -> None:
     b = _case("connect/b")
     _pass_runs(root, b, 3)
@@ -252,7 +275,7 @@ def test_a_legacy_result_holds_until_its_case_is_edited(root: Path) -> None:
     data["-"]["runs"] = "legacy"
     _put(path, json.dumps(data))
     assert fingerprints.due(b, root) == {}
-    assert fingerprints.due(b, root, {B_FILE}) == {"-": "runs"}
+    assert fingerprints.due(b, root, {B_FILE}) == {"-": "few_runs"}
 
 
 def test_a_case_edited_while_it_runs_is_recorded_with_the_hash_before_the_run(
@@ -332,7 +355,7 @@ def test_the_result_holds_the_attempts_per_path_and_no_run_details(
     data = json.loads(text)
     assert text == json.dumps(data, indent=2, sort_keys=True) + "\n"
     assert data["-"]["attempts"] == 3
-    assert (data["-"]["runs"], data["mcp"]["runs"]) == (2, 1)
+    assert (data["-"]["runs"], data["mcp"]["runs"]) == (1, 1)
     assert data["-"]["case_hash"] == fingerprints.case_hash(a, root)
     assert data["-"]["first_attempt"] == {"passed": 1, "total": 2}
     assert data["mcp"]["first_attempt"] == {"passed": 1, "total": 1}

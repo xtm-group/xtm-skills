@@ -138,7 +138,8 @@ depended on, the hash of the case's own files, and how many passes it took:
 
 - `case_hash` covers the case file and its `expected/<behaviour>/` folder,
   whatever the line endings.
-- `runs` is the number of passes (`--repeat 3` gives 3). `legacy` marks a result
+- `runs` is the number of runs that passed on the first try (`--repeat 3` gives 3;
+  a run that passed only on a retry does not count). `legacy` marks a result
   made before runs were counted; it holds until its case is edited.
 - `model` is the model the case last passed on. Only a gate case also lists it in
   its `fingerprint`, so a model change makes a gate case stale and no other.
@@ -155,8 +156,8 @@ date: the run records it.
   - the plugin scripts it ran and the plugin modules they import;
   - the fake Transifex module for each tool it called.
 
-The harness (`tools/evals/`, `tools/run_evals.py`) and the frontmatter of the
-skills the run did not start are no key.
+The harness (`tools/evals/`, `tools/run_evals.py`) is no key, and neither is the
+frontmatter of a skill the run did not start.
 
 `make evals-check` reads the committed files and git, and starts no session:
 
@@ -164,7 +165,7 @@ skills the run did not start are no key.
 |---|---|---|
 | `missing` | an added or edited case, or a gate case, has no entry for the path | 3 times for an added or edited case, once for a gate case |
 | `edited` | an added or edited case's `case_hash` is not its current files | 3 times |
-| `runs` | an added or edited case's entry has fewer than 3 `runs`, or is `legacy` | 3 times |
+| `few_runs` | an added or edited case's entry has fewer than 3 `runs`, or is `legacy` | 3 times |
 | `stale` | a gate case's hash changed | once |
 | `other_claude_code` | the entry was recorded on a Claude Code version other than the pinned one | no; it is listed only |
 
