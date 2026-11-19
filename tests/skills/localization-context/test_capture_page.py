@@ -602,13 +602,14 @@ def test_a_screen_over_the_time_limit_ends_the_run_keeping_the_screens_done(
         timers.append(args)
         return Mock()
 
-    monkeypatch.setattr(capture_page, "SCREEN_LIMIT_S", 0.2)
+    # room for a normal screen on a loaded CI runner; the alarm cuts the sleep short
+    monkeypatch.setattr(capture_page, "SCREEN_LIMIT_S", 2)
     monkeypatch.setattr("threading.Timer", timer)
     wait = sync_api._Page.wait_for_timeout
 
     def stuck(self: Any, timeout: float) -> None:
         if self._page["path"] == "/busy":
-            time.sleep(2)
+            time.sleep(60)
         wait(self, timeout)
 
     monkeypatch.setattr(sync_api._Page, "wait_for_timeout", stuck)
