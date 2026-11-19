@@ -8,8 +8,8 @@ description: >-
   bug or request a feature in the Transifex skills or MCP tools. Not for
   problems in the developer's own code, or Transifex account and billing
   questions.
-  Never put a pasted token or secret in any tool input, this skill's
-  arguments included; write that credentials were pasted in chat instead.
+  Never put a pasted API token or Native secret in a tool input or skill
+  arguments; say credentials were pasted instead.
 ---
 
 # Feedback
