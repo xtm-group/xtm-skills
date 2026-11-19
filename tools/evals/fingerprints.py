@@ -1,25 +1,28 @@
-"""Fingerprints of passing eval runs, and the cases they leave stale.
+"""Fingerprints of passing eval runs, and what CI asks of them.
 
 A case's result, `evals/results/<skill>/<behaviour>.json`, holds one entry per
 path it passed on: `fingerprint` (what the run depended on, each with the first
-12 hex digits of a sha256), `attempts` (runs made, retries included),
-`first_attempt` (`{passed, total}` over the rows of the run, more than one with
-`--repeat`), `claude_code`, `model`, and `skipped_run` when `skip-run` moved
-its hashes without a run: the keys whose hash moved since the last real run. Only a path whose every row passed is written,
-a real run replaces the entry, and a run that failed or errored once started
-removes it.
+12 hex digits of a sha256), `case_hash` (the case file and its `expected/`
+folder, line endings aside), `runs` (the passes it took, 3 for `--repeat 3`, or
+`legacy` for a result made before runs were counted), `attempts` (runs made,
+retries included), `first_attempt` (`{passed, total}` over the rows of the run),
+`claude_code` and `model`. Only a path whose every row passed is written, a real
+run replaces the entry, and a run that failed or errored once started removes it.
 
-A fingerprint key is a file, a folder (ending in `/`, hashed as a tree, so an
-added or deleted file changes it), `harness` (`tools/evals/` but the stub
-handler modules, `tools/run_evals.py`, and `evals/harness.json` without the
-spend knobs `max_cost_usd` and `retries`) or `frontmatter` (the frontmatter of
-every shipped skill: each session sees every description). Each entry holds
-those two, the plugin's `.mcp.json` and `plugin.json`, the case file, its
-fixture chain, stub state base, test plugins and `expected/<behaviour>/`, and
-from the run: the skill folders it started, the plugin scripts it ran (the
-`python3` log) with the plugin modules they import, and the stub handler
-module of each tool it called. A path is `stale` when a hash moved and
-`missing` when it has no entry. Dev tooling; never shipped.
+A fingerprint key is a file or a folder (ending in `/`, hashed as a tree, so an
+added or deleted file changes it). Each entry holds the plugin's `.mcp.json` and
+`plugin.json`, the case file, its fixture chain, stub state base, test plugins
+and `expected/<behaviour>/`, and from the run: the skill folders it started, the
+plugin scripts it ran (the `python3` log) with the plugin modules they import,
+and the stub handler module of each tool it called. A gate case (`gate_cases`
+in `evals/harness.json`) also holds `model`, so a model change stales it; no
+other result goes stale on a model change.
+
+`due` says what CI asks of a case, from the files alone: a case added or edited
+since the base needs `runs` of 3 or more on its current `case_hash`, and a gate
+case needs every key fresh. A path is `missing` when it has no entry, `edited`
+when its `case_hash` moved, `runs` when it has fewer than 3, and `stale` when a
+gate key moved. Dev tooling; never shipped.
 """
 
 from __future__ import annotations
@@ -29,31 +32,44 @@ import functools
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Collection,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 from evals import fixtures, snapshot
 from evals.graders import skills
 from evals.graders.base import load_jsonl
 
 __all__ = [
+    "MIN_RUNS",
     "Ran",
-    "over_plugin",
+    "case_hash",
+    "changed_files",
+    "due",
+    "edited",
     "hashes",
     "load",
     "plugin_modules",
-    "prune",
     "record",
-    "restamp",
-    "stale",
 ]
 
-HARNESS = "harness"
-FRONTMATTER = "frontmatter"
-SPEND_KNOBS = ("max_cost_usd", "retries")
+MODEL = "model"
+CASE_HASH = "case_hash"  # in `hashes`, beside the file keys
+MIN_RUNS = 3
 ABSENT = "absent"  # the hash of a file or folder that is not there
 IGNORED = {"__pycache__", ".DS_Store"}
-ALWAYS = (HARNESS, FRONTMATTER, "plugin/.mcp.json", "plugin/.claude-plugin/plugin.json")
+ALWAYS = ("plugin/.mcp.json", "plugin/.claude-plugin/plugin.json")
 STUBS = "tools/evals/stubs"
 
 Ran = Tuple[Mapping[str, Any], Mapping[str, Any], Sequence[Path]]
@@ -63,37 +79,21 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _tree(folder: Path, skip: str = "") -> str:
+def _tree(folder: Path) -> str:
     if not folder.is_dir():
         return ABSENT
     digest = hashlib.sha256()
     for file in sorted(folder.rglob("*")):
         rel = file.relative_to(folder).as_posix()
-        if (
-            file.is_file()
-            and not IGNORED & set(file.parts)
-            and not (skip and rel.startswith(skip))
-        ):
+        if file.is_file() and not IGNORED & set(file.parts):
             digest.update(f"{rel}\0{snapshot.hash_file(file)}\0".encode())
     return digest.hexdigest()
 
 
 def _digest(key: str, root: Path) -> str:
-    if key == HARNESS:
+    if key == MODEL:
         config = json.loads((root / "evals/harness.json").read_text(encoding="utf-8"))
-        kept = {k: v for k, v in config.items() if k not in SPEND_KNOBS}
-        parts = [
-            _tree(root / "tools/evals", skip="stubs/transifex_"),
-            _digest("tools/run_evals.py", root),
-            json.dumps(kept, sort_keys=True),
-        ]
-        return _sha("\0".join(parts).encode())
-    if key == FRONTMATTER:
-        heads = [
-            p.read_bytes().split(b"\n---\n", 1)[0]
-            for p in sorted((root / "plugin/skills").glob("*/SKILL.md"))
-        ]
-        return _sha(b"\0".join(heads))
+        return _sha(str(config["model"]).encode())
     if key.endswith("/"):
         return _tree(root / key)
     path = root / key
@@ -204,8 +204,22 @@ def _handler_files() -> Dict[str, str]:
     }
 
 
+def _own(case: Mapping[str, Any]) -> Tuple[str, str]:
+    """The case file and the `expected/` folder that belong to the case alone."""
+    skill, _, behaviour = str(case["name"]).partition("/")
+    return str(case["file"]), f"evals/cases/{skill}/expected/{behaviour}/"
+
+
+def _gate_cases(root: Path) -> Set[str]:
+    config = json.loads((root / "evals/harness.json").read_text(encoding="utf-8"))
+    return set(config.get("gate_cases") or [])
+
+
 def _case_keys(case: Mapping[str, Any], root: Path) -> Set[str]:
-    keys = {*ALWAYS, str(case["file"])}
+    file, expected = _own(case)
+    keys = {*ALWAYS, file, expected}  # expected/ is absent until added
+    if str(case["name"]) in _gate_cases(root):
+        keys.add(MODEL)
     if case.get("fixture"):
         keys.update(
             f"evals/fixtures/{name}/"
@@ -218,9 +232,25 @@ def _case_keys(case: Mapping[str, Any], root: Path) -> Set[str]:
     keys.update(
         f"evals/plugins/{p}/" for p in case.get("plugins") or [] if p != "plugin"
     )
-    skill, _, behaviour = str(case["name"]).partition("/")
-    keys.add(f"evals/cases/{skill}/expected/{behaviour}/")  # absent until added
     return keys
+
+
+def case_hash(case: Mapping[str, Any], root: Path) -> str:
+    """The hash of the case file and its `expected/` folder; CRLF and LF alike, so
+    a checkout that converts line endings keeps the result."""
+    file, expected = _own(case)
+    digest = hashlib.sha256()
+    folder = root / expected
+    found = [
+        root / file,
+        *sorted(
+            p for p in folder.rglob("*") if p.is_file() and not IGNORED & set(p.parts)
+        ),
+    ]
+    for path in found:
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return digest.hexdigest()[:12]
 
 
 def _file(root: Path, name: str) -> Path:
@@ -258,14 +288,6 @@ def _save(root: Path, name: str, data: Mapping[str, Any]) -> None:
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def prune(root: Path, names: Set[str]) -> None:
-    """Delete the results of cases not in `names`."""
-    folder = root / "evals" / "results"
-    for file in folder.rglob("*.json"):
-        if file.relative_to(folder).with_suffix("").as_posix() not in names:
-            file.unlink()
-
-
 def hashes(case: Mapping[str, Any], root: Path) -> Dict[str, str]:
     """The hashes a run of the case can depend on, for `record`: take them
     before its first session, so a file edited while it runs leaves it stale."""
@@ -282,6 +304,7 @@ def hashes(case: Mapping[str, Any], root: Path) -> Dict[str, str]:
     cache: Dict[str, str] = {}
     for key in keys:
         _short(key, root, cache)
+    cache[CASE_HASH] = case_hash(case, root)  # a case edited mid-run is not recorded
     return cache
 
 
@@ -318,6 +341,8 @@ def record(
         tries = [row.get("attempts") or [row] for row in rows]
         data = load(root, name)
         data[path] = {
+            "case_hash": cache.get(CASE_HASH) or case_hash(items[0][0], root),
+            "runs": len(rows),
             "fingerprint": {k: _short(k, root, cache) for k in sorted(keys)},
             "attempts": sum(len(t) for t in tries),
             "first_attempt": {
@@ -333,52 +358,57 @@ def record(
         _save(root, name, data)
 
 
-def over_plugin(entry: Mapping[str, Any]) -> List[str]:
-    """The plugin keys (`plugin/…`, `frontmatter`) a re-stamp moved past."""
-    skipped = entry.get("skipped_run")
-    if not isinstance(skipped, list):
-        return []
-    return [k for k in skipped if k == FRONTMATTER or k.startswith("plugin/")]
+def edited(case: Mapping[str, Any], changed: Collection[str]) -> bool:
+    """Whether a changed file is the case file or in its `expected/` folder."""
+    file, expected = _own(case)
+    return any(p == file or p.startswith(expected) for p in changed)
 
 
-def stale(
-    case: Mapping[str, Any], root: Path, cache: Optional[Dict[str, str]] = None
+def due(
+    case: Mapping[str, Any],
+    root: Path,
+    changed: Collection[str] = (),
+    cache: Optional[Dict[str, str]] = None,
 ) -> Dict[str, str]:
-    """`missing` or `stale` for each path of the case that has to run again."""
+    """The reason (`missing`, `edited`, `runs` or `stale`) for each path of the
+    case that has to run again; `changed` holds the files changed since the base."""
     cache = {} if cache is None else cache
     data = load(root, str(case["name"]))
+    gate = str(case["name"]) in _gate_cases(root)
+    new = edited(case, changed)
+    now = case_hash(case, root) if new else ""
     found: Dict[str, str] = {}
     for path in case["paths"]:
         entry = data.get(path)
+        runs = entry.get("runs") if entry else None
         if entry is None:
-            found[path] = "missing"
-        elif any(_short(k, root, cache) != v for k, v in entry["fingerprint"].items()):
+            if gate or new:
+                found[path] = "missing"
+        elif new and entry.get("case_hash") != now:
+            found[path] = "edited"
+        elif new and not (isinstance(runs, int) and runs >= MIN_RUNS):
+            found[path] = "runs"
+        elif gate and any(
+            _short(k, root, cache) != v for k, v in entry["fingerprint"].items()
+        ):
             found[path] = "stale"
     return found
 
 
-def restamp(
-    case: Mapping[str, Any], root: Path, cache: Optional[Dict[str, str]] = None
-) -> List[str]:
-    """Re-hash the case's entries without a run; return the paths that moved.
+def changed_files(root: Path, base: str) -> Set[str]:
+    """The files changed in the work tree since it left `base`, untracked ones
+    included, as paths under `root`; a `ValueError` when git cannot say."""
 
-    The case's own files are hashed as they are now; entries of paths the case
-    no longer runs are dropped. A moved entry's `skipped_run` lists the keys
-    whose hash moved, added to those of earlier re-stamps."""
-    name = str(case["name"])
-    data = {p: e for p, e in load(root, name).items() if p in case["paths"]}
-    cache = {} if cache is None else cache
-    own = _case_keys(case, root)
-    moved: List[str] = []
-    for path, entry in data.items():
-        keys = {*entry["fingerprint"], *own}
-        now = {k: _short(k, root, cache) for k in sorted(keys)}
-        if now != entry["fingerprint"]:
-            # the keys no run has seen since the last real one
-            earlier = entry.get("skipped_run")
-            skipped = {k for k in now if now[k] != entry["fingerprint"].get(k)}
-            skipped |= set(earlier) if isinstance(earlier, list) else set()
-            entry.update(fingerprint=now, skipped_run=sorted(skipped))
-            moved.append(path)
-    _save(root, name, data)
-    return moved
+    def git(*argv: str) -> str:
+        done = subprocess.run(
+            ["git", "-C", str(root), *argv], capture_output=True, text=True
+        )
+        if done.returncode:
+            raise ValueError(f"cannot compare with {base}: {done.stderr.strip()}")
+        return done.stdout
+
+    fork = git("merge-base", base, "HEAD").strip()
+    # no renames: the old name is listed too, and a renamed case is a new one
+    tracked = git("diff", "-z", "--name-only", "--relative", "--no-renames", fork, "--")
+    untracked = git("ls-files", "-z", "--others", "--exclude-standard")
+    return {p for p in (tracked + "\0" + untracked).split("\0") if p}

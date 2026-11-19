@@ -43,7 +43,6 @@ def test_every_make_command_is_a_target_and_its_run_evals_arguments_parse() -> N
         "evals",
         "evals-rerun-failed",
         "evals-check",
-        "evals-skip-run",
         "evals-setup",
     }
     for words in commands:

@@ -38,7 +38,7 @@ def _make(work: Path, *args: str) -> str:
         (["evals", "SKILL=sync"], ["--skill sync"]),
         (["evals-rerun-failed"], ["run_evals.py --rerun-failed"]),
         (["evals-check"], ["run_evals.py check"]),
-        (["evals-skip-run", "CASE=a"], ["run_evals.py skip-run --case a"]),
+        (["evals-check", "BASE=main"], ["run_evals.py check --base main"]),
     ],
 )
 def test_the_targets_run_the_command_with_the_selection(
@@ -61,7 +61,6 @@ def test_only_the_targets_that_start_a_session_get_the_login(work: Path) -> None
         ("evals", "abc"),
         ("evals-rerun-failed", "abc"),
         ("evals-check", ""),
-        ("evals-skip-run", ""),
     ]:
         done = subprocess.run(
             ["make", target], cwd=work, env=env, capture_output=True, text=True
