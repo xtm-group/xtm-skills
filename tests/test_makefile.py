@@ -49,6 +49,11 @@ def test_the_targets_run_the_command_with_the_selection(
         assert text in out
 
 
+def test_every_target_that_checks_what_is_due_passes_the_base(work: Path) -> None:
+    for target in ("evals", "evals-check"):
+        assert "--base main" in _make(work, "-n", target, "BASE=main"), target
+
+
 @pytest.mark.skipif(os.name != "posix", reason="a shell script stands in for uv")
 def test_only_the_targets_that_start_a_session_get_the_login(work: Path) -> None:
     (work / ".env").write_text("CLAUDE_CODE_OAUTH_TOKEN=abc\n")
