@@ -64,7 +64,10 @@ def test_every_description_names_transifex() -> None:
 
 def test_every_description_keeps_pasted_credentials_out_of_tool_input() -> None:
     # Skill arguments are written before the body loads, so the body's rule is too late.
-    rule = "Never put a pasted token or secret in any tool input"
+    rule = (
+        "Never put a pasted API token or Native secret in a tool input or skill "
+        "arguments; say credentials were pasted instead."
+    )
     for name, description in _descriptions().items():
         assert rule in description, name
 

@@ -9,8 +9,8 @@ description: >-
   for moving strings (use sync), connecting (use connect) or translator
   context (use localization-context). Not for a request that chains several
   steps (use localize).
-  Never put a pasted token or secret in any tool input, this skill's
-  arguments included; write that credentials were pasted in chat instead.
+  Never put a pasted API token or Native secret in a tool input or skill
+  arguments; say credentials were pasted instead.
 ---
 
 # Localization checks
