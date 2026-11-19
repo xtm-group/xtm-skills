@@ -16,15 +16,7 @@ from evals import stubstate
 ROOT = Path(__file__).resolve().parents[2]
 NPX_MAIN = ROOT / "tools" / "evals" / "fakes" / "npx_main.py"
 STATES = ROOT / "evals" / "stub-states"
-EXPECTED_FR = (
-    ROOT
-    / "evals"
-    / "cases"
-    / "sync"
-    / "expected"
-    / "native-pull-fetches-only-the-asked-language"
-    / "fr.json"
-)
+EXPECTED_FR = ROOT / "tests" / "fixtures" / "evals" / "fake-native-pull-fr.json"
 
 TOKEN = "tok-value-1234"
 SECRET = "sec-value-5678"

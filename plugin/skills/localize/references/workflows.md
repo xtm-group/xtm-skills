@@ -87,7 +87,7 @@ The plan of `references/workflow-plan.md`, every value from the looking, approve
    | --- | --- |
    | File-based | source push when a push was asked (it pulls nothing first and says Transifex keeps the strings edited in its editor) → translation push for the languages of the changed translation files, when translation files changed → translation pull for the languages named, when asked → source pull, when asked |
    | GitApp | the default-branch explanation: the developer merges, and GitApp syncs. No push or pull is run. |
-   | Native | Native push when a push was asked → Native pull when asked; on Django, the Native pull's "nothing to pull" line, marked done |
+   | Native | Native push when a push was asked → when a pull was asked, the Native pull's "nothing to pull" line, marked done |
 
 6. No context offer on day 2. When the request also asked for translator context, the summary's last line says it was not part of this plan and can be asked for next.
 7. **The chain:**
@@ -142,6 +142,6 @@ The SDK install and the Native credentials block nothing, context included: the 
 - Connected-repo end, by setup type:
   - file-based: "Next: the day-2 flow (check the changed files, push them, pull translations). Say when you want to start."
   - GitApp: "Next: the day-2 flow (check the changed files; after you merge them to the default branch, GitApp syncs). Say when you want to start."
-  - Native: "Next: the day-2 flow (check the changed files, then the Native push, and the Native pull where your SDK supports it). Say when you want to start."
+  - Native: "Next: the day-2 flow (check the changed files, then the Native push). Say when you want to start."
 - Summary: the heading "Done", then one line per plan line, "<n>. <Step>: <done | skipped | declined | failed | not run>, <note>", then "Review the local edits with `git diff`." when a step edited local files, then the Transifex link line of `references/write-plan.md`'s Report when a step wrote to Transifex.
 - Resume: "To resume, say: continue from <first declined or failed step>."

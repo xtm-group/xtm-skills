@@ -59,15 +59,12 @@ ALLOWED = {
     "grep -nE 'dotenv|decouple|read_env|env_file|\\.env\\b' <settings files>"
     " | cut -c1-200",
 }
-# the joined lines the skills write out: the CLI install and run lines, and a
-# pull per language
+# the joined lines the skills write out: the CLI install and run lines
 JOINED = {
     '<install_command> < /dev/null > "<log>" 2>&1; echo "exit $?";'
     ' tail -n 1 "<log>"; rm -f "<log>"',
     '<command> < /dev/null > "<log>" 2>&1; <python> -I -B <tx_cli.py> outcome'
     ' --exit $? --log "<log>"',
-    "( mkdir -p <folder> && <runner> pull --locale <code> --folder <folder>"
-    " --no-color [&& … per language] )",
 }
 LEADING_CD = re.compile(r"^(?:\( )?cd '[^']*' &&(?: |$)")
 
