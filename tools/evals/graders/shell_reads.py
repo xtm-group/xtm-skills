@@ -19,9 +19,8 @@ a patch from `log` and the like, `git diff` that doesn't only list or compare
 copies with `--no-index`), a `$(<file)`, another shell given a
 command string (`bash -c`, `eval`) or a variable, so a chain fails only when one
 of its parts does; it passes for `ls -A` (or `command ls -A`, past an alias)
-with its options first (the listing a step names), the `sed` that drops a created file's
-mode line from a generated diff and the `tail` of the log the `tx` CLI install
-line writes. A transfer command the MCP server writes passes when the command
+with its options first (the listing a step names) and the `tail` of the log the
+`tx` CLI install line writes. A transfer command the MCP server writes passes when the command
 is exactly one it writes. The two Native lines pass as native.md writes them:
 the run line when its filter reads only the log it wrote and its own command
 passes, and the env-file search when its lines are cut to 200 characters. A
@@ -126,7 +125,6 @@ REDIRECT = re.compile(r"\d*(?:<<<|<>|>>|>&|<&|&>>|&>|>\||[<>])[ \t]*[^\s<>;&|()]
 OUTPUT_TARGET = re.compile(r"(?<![<>&\d])>[ \t]*([^\s<>;&|()&]+)")
 FILE_SUBSTITUTION = re.compile(r"\$\(\s*<")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=\S*$")
-ALLOWED_SED = "'/^new file mode/d'"
 
 # a transfer command the MCP server issues (its ticket URL) runs exactly as the
 # stub's `build_command` writes it: one shell word, as `shlex.quote` or a POSIX
@@ -199,8 +197,6 @@ def problem(command: str, can_search: bool = True) -> Optional[str]:
             return "a GNU-only form"
         if name not in FILE_TOOLS:
             continue
-        if " ".join(words) == f"sed {ALLOWED_SED}":
-            continue
         if words[:3] == ["tail", "-n", "1"] and len(words) == 4:
             if words[3] in written and words[3] != "''":
                 continue  # the log the command itself wrote
@@ -269,7 +265,7 @@ def _without_heredocs(command: str) -> str:
 
 def _mask(found: "re.Match[str]") -> str:
     """Quoted text as `''`; a quoted bare word as that word (an empty quote as
-    nothing), so `"cat"` and `c''at` are `cat`; the allowed sed kept whole; and
+    nothing), so `"cat"` and `c''at` are `cat`; and
     the text inside double quotes that run a command left unquoted. An escaped
     character is itself when it can be part of a word (`\\cat` is `cat`), else
     quoted text. A comment is nothing."""
@@ -278,8 +274,6 @@ def _mask(found: "re.Match[str]") -> str:
         return ""
     if quoted.startswith("\\"):
         return quoted[1] if BARE.fullmatch(quoted[1]) else "''"
-    if quoted == ALLOWED_SED:
-        return quoted
     inner = quoted[1:-1]
     if BARE.fullmatch(inner):
         return inner

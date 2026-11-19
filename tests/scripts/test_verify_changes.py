@@ -176,7 +176,11 @@ def test_check_accepts_git_headers_and_paths_without_prefixes(repo: Path) -> Non
 
 
 def test_a_created_file_passes(repo: Path) -> None:
-    diff = diff_of("src/locales/fr.json", None, '{\n  "greeting": "Bonjour"\n}\n')
+    # git writes the plain mode line of a created file
+    diff = (
+        "diff --git a/src/locales/fr.json b/src/locales/fr.json\nnew file mode 100644\n"
+    )
+    diff += diff_of("src/locales/fr.json", None, '{\n  "greeting": "Bonjour"\n}\n')
     result = run_check(repo, diff, entries="keep")
     assert result["ok"] is True
     assert result["per_file"] == [
@@ -232,6 +236,8 @@ def test_a_hunk_whose_lines_do_not_match_its_header_names_both_counts(
         f"rename from {DE}\nrename to x.json\n",
         "Binary files a/logo.png and b/logo.png differ\n",
         f"diff --git a/{DE} b/{DE}\ndeleted file mode 100644\n",
+        "diff --git a/run.sh b/run.sh\nnew file mode 100755\n"
+        "--- /dev/null\n+++ b/run.sh\n@@ -0,0 +1 @@\n+x\n",
         f"--- a/{DE}\n+++ b/{DE}\n@@ -0,1 +0,1 @@\n-{{\n+{{\n",
     ],
     ids=[
@@ -253,6 +259,7 @@ def test_a_hunk_whose_lines_do_not_match_its_header_names_both_counts(
         "git-rename",
         "binary",
         "git-deletion",
+        "executable",
         "before-line-1",
     ],
 )

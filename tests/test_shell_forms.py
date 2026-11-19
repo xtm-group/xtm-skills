@@ -69,8 +69,6 @@ JOINED = {
     "( mkdir -p <folder> && <runner> pull --locale <code> --folder <folder>"
     " --no-color [&& … per language] )",
 }
-# the one written-out pipe: it drops the mode line a created file adds
-PIPE = "| sed '/^new file mode/d' > '<folder>/change.diff'"
 LEADING_CD = re.compile(r"^(?:\( )?cd '[^']*' &&(?: |$)")
 
 
@@ -121,7 +119,7 @@ def _problems() -> List[str]:
             continue
         run_line = NATIVE_RUN_LINE.fullmatch(span)
         command = LEADING_CD.sub("", run_line["command"] if run_line else span)
-        rest = _bare(command.replace(PIPE, ""))
+        rest = _bare(command)
         parts = [p.split() for p in PARTS.split(rest) if p.split()]
         for part in parts:
             why = _part_problem(part, len(parts) == 1)

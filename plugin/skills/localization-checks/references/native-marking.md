@@ -5,7 +5,7 @@ The fixed lines and the package manager of the Native marking steps (M1 to M5). 
 ## Lines
 
 - **Explanation:** "Native keeps your strings in the code and doesn't use your locale files. Strings already wrapped and your locale files stay as they are, nothing is deleted, and existing translations aren't moved to the Native project in this version."
-- **Preview header:** "Batch <n> of <N>: marks <s> strings in <f> files with the Transifex Native SDK (<profile>)." ("1 file" for one.) With the initialization added: "Adds the SDK initialization in `<entry>`." The preview ends with "Mark <s> strings? yes / no" ("Mark 1 string? yes / no" for one), `<s>` being the strings this batch marks.
+- **Preview header:** "Batch <n> of <N>: marks <s> strings in <f> files with the Transifex Native SDK (<profile>)." ("1 file" for one.) With the initialization added: "Adds the SDK initialization in `<entry>`." The preview ends with "Mark <s> strings? yes / no" ("Mark 1 string? yes / no" for one), `<s>` being the strings this batch marks, each counted, also two on one line: not the number of `items`.
 - **Setup only** (no string to mark): the header is "Adds the Transifex Native SDK setup in <files>." and the question "Add the SDK setup? yes / no".
 - **Not marked,** one line per item: "<file>:<line> not marked: <reason>. It stays in the report."
 - **Applied:** "Applied: <s> strings marked in <f> files. Strings left in the changed files: <n>." Then, once: "The app shows its source strings until it sets a language."
