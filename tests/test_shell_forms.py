@@ -200,5 +200,7 @@ def test_a_good_form_passes(
 def test_no_command_searches_the_tx_config() -> None:
     # it can hold a token: the skills read it only through `tx_config.py read`
     assert not [
-        where for where, _, span in _spans() if "grep" in span and ".tx/config" in span
+        where
+        for where, _, span in _spans()
+        if re.search(r"\bgrep\b|\bgit (diff|log|show)\b", span) and ".tx" in span
     ]
