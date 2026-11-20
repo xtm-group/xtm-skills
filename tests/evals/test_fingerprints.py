@@ -248,6 +248,18 @@ def test_a_case_nobody_edited_needs_no_result_and_a_stale_one_is_fine(
     assert fingerprints.due(b, root, {"plugin/skills/connect/references/r.md"}) == {}
 
 
+def test_every_checks_any_case_like_a_gate_case(root: Path) -> None:
+    b = _case("connect/b")
+    assert fingerprints.due(b, root, every=True) == {"-": "missing"}
+    _passed(root, b, _run(root, "b", skill="connect"))
+    assert fingerprints.due(b, root, every=True) == {}
+    _put(root / "plugin/skills/connect/references/r.md", "changed\n")
+    assert fingerprints.due(b, root) == {}
+    assert fingerprints.due(b, root, every=True) == {"-": "stale"}
+    _put(root / B_FILE, "status: active\n# edited\n")
+    assert fingerprints.due(b, root, every=True) == {"-": "edited"}
+
+
 def test_a_pass_that_took_a_retry_does_not_count(root: Path) -> None:
     b = _case("connect/b")
     retried = [{"status": "fail"}, {"status": "pass"}]
@@ -599,6 +611,26 @@ def test_an_edited_case_and_a_stale_gate_case_each_run_once(
         "sync/a": 1,
         "sync/b": 1,
     }
+
+
+def test_stale_takes_every_stale_case_not_only_the_gate_cases(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    _passed(repo, _case("sync/a"), _run(repo, "a"))
+    _passed(repo, _case("sync/b"), _run(repo, "b", skill="sync"))
+    _put(repo / "plugin/skills/sync/references/r.md", "changed\n")
+    assert _cmd(repo, ["check"]) == (0, {"exit_code": 0})
+    code, out = _cmd(repo, ["check", "--stale"])
+    assert (code, out["stale"], out["run"]) == (
+        1,
+        ["sync/b -"],
+        "make evals ARGS=--stale",
+    )
+    code, out = _cmd(repo, ["--list", "--stale"])
+    assert [c["name"] for c in out["cases"]] == ["sync/b", "sync/c"]
+    code, out = _cmd(repo, ["--list", "--stale", "--case", "sync/a"])
+    assert out["cases"] == []
 
 
 @pytest.mark.parametrize("flag", [["--repeat", "3"], ["--release"]])

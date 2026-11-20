@@ -1,17 +1,20 @@
 """The eval command: run eval cases against the plugin and report the results.
 
     uv run python tools/run_evals.py [--case SKILL/BEHAVIOUR] [--skill SKILL]
-        [--release] [--run-pending] [--max-cost-usd N]
+        [--release] [--stale] [--run-pending] [--max-cost-usd N]
         [--json PATH] [--list] [--retries N]
         [--deadline-minutes N] [--repeat N] [--jobs N] [--rerun-failed[=RUN_DIR]]
-    uv run python tools/run_evals.py check [--base REF]
+    uv run python tools/run_evals.py check [--base REF] [--stale]
 
 A case is named by its file, `evals/cases/<skill>/<behaviour>.yaml`. Each selector
 may repeat: values of one selector OR, the two selectors AND; with none, only
 the paths `check` would fail on run (`tools/evals/fingerprints.py`: a path that
 passed is recorded in `evals/results/<skill>/<behaviour>.json`; a case added or
 edited since `--base` (default `origin/main`) runs once, a stale gate case
-once; `--release` and `--repeat` run every case). Each case runs once per path, its paths one after the other; the
+once; `--release` and `--repeat` run every case). `--stale` checks every case
+the way a gate case is checked, in a run and in `check`: it takes each path whose
+case or recorded files changed since its result, or that has none, and narrows
+any other selection to those. Each case runs once per path, its paths one after the other; the
 cases run `--jobs N` at a time (4 by default). A run that fails
 (not one that errors) runs again, up to `retries` more times (`--retries N`, else
 `retries` in `evals/harness.json`). The row is the last run's, with every run's
@@ -160,6 +163,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--case", action="append", default=[], dest="cases")
     parser.add_argument("--skill", action="append", default=[], dest="skills")
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--stale", action="store_true")
     parser.add_argument("--run-pending", action="store_true")
     parser.add_argument("--json", dest="json_path", default=None)
     parser.add_argument("--list", action="store_true", dest="list_only")
@@ -413,7 +417,10 @@ def _last_run(root: Path) -> Optional[Path]:
 
 
 def _due_only(
-    selected: Sequence[Dict[str, Any]], root: Path, changed: Collection[str]
+    selected: Sequence[Dict[str, Any]],
+    root: Path,
+    changed: Collection[str],
+    every: bool = False,
 ) -> List[Dict[str, Any]]:
     """The cases `check` would fail on, on those paths; pending cases stay."""
     cache: Dict[str, str] = {}
@@ -421,7 +428,7 @@ def _due_only(
     for case in selected:
         if case["status"] == "pending":
             kept.append(case)
-        elif due := fingerprints.due(case, root, changed, cache):
+        elif due := fingerprints.due(case, root, changed, cache, every=every):
             kept.append({**case, "paths": [p for p in case["paths"] if p in due]})
     return kept
 
@@ -432,9 +439,10 @@ def _check(
     root: Path,
     environ: Mapping[str, str],
     changed: Collection[str],
+    every: bool = False,
 ) -> int:
     """Exit 1 when an active case has a path `due`, listing each one; `make evals`
-    runs exactly those. Also lists the entries a Claude Code other than the pinned
+    runs exactly those (with `every`, `make evals ARGS=--stale`). Also lists the entries a Claude Code other than the pinned
     one recorded (they pass)."""
     settings = _load_harness(root)
     pinned = str(settings["claude_code"])
@@ -450,7 +458,8 @@ def _check(
         if case["status"] == "pending":
             continue
         name = case["name"]
-        for path, state in sorted(fingerprints.due(case, root, changed, cache).items()):
+        due = fingerprints.due(case, root, changed, cache, every=every)
+        for path, state in sorted(due.items()):
             found[state].append(f"{name} {path}")
         for path, entry in fingerprints.load(root, name).items():
             seen = entry.get("claude_code")
@@ -462,8 +471,8 @@ def _check(
             _step_summary(environ, f"- {state}: `{item}`")
     data: Dict[str, Any] = {"exit_code": code, **{k: v for k, v in found.items() if v}}
     if code:
-        data["run"] = "make evals"
-        _step_summary(environ, "Run `make evals` to run only these.")
+        data["run"] = "make evals ARGS=--stale" if every else "make evals"
+        _step_summary(environ, f"Run `{data['run']}` to run only these.")
     _emit(out, data, list(found))
     return code
 
@@ -684,10 +693,12 @@ def main(
     rerun_dir = root
     if args.rerun_failed is not None:
         if args.repeat != 1 or any(
-            (args.cases, args.skills, args.release, args.command)
+            (args.cases, args.skills, args.release, args.stale, args.command)
         ):
             return _stop(
-                out, "--rerun-failed takes no selection, command, --release or --repeat"
+                out,
+                "--rerun-failed takes no selection, command, --release, --stale"
+                " or --repeat",
             )
         try:
             last, old, failed = _rerun_source(args.rerun_failed, root)
@@ -712,10 +723,12 @@ def main(
     try:
         if args.command == "check":
             changed = fingerprints.changed_files(root, args.base)
-            return _check(out, selected, root, environ, changed)
-        if not (args.cases or args.skills or args.release or args.repeat != 1):
+            return _check(out, selected, root, environ, changed, args.stale)
+        if args.stale or not (
+            args.cases or args.skills or args.release or args.repeat != 1
+        ):
             changed = fingerprints.changed_files(root, args.base)
-            selected = _due_only(selected, root, changed)
+            selected = _due_only(selected, root, changed, args.stale)
     except (ValueError, paths.HarnessError) as err:
         return _stop(out, str(err))
 

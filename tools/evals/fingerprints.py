@@ -377,27 +377,29 @@ def due(
     changed: Collection[str] = (),
     cache: Optional[Dict[str, str]] = None,
     gate: Optional[Collection[str]] = None,
+    every: bool = False,
 ) -> Dict[str, str]:
     """The reason (`missing`, `edited`, `few_runs` or `stale`) for each path of the
-    case that has to run again; `changed` holds the files changed since the base."""
+    case that has to run again; `changed` holds the files changed since the base.
+    With `every`, any case is checked like a gate case, and its own files too."""
     cache = {} if cache is None else cache
     data = load(root, str(case["name"]))
     gate = gate_cases(root) if gate is None else gate
     is_gate = str(case["name"]) in gate
     new = edited(case, changed)
-    now = case_hash(case, root) if new else ""
+    now = case_hash(case, root) if new or every else ""
     found: Dict[str, str] = {}
     for path in case["paths"]:
         entry = data.get(path)
         runs = entry.get("runs") if entry else None
         if entry is None:
-            if is_gate or new:
+            if is_gate or new or every:
                 found[path] = "missing"
-        elif new and entry.get("case_hash") != now:
+        elif (new or every) and entry.get("case_hash") != now:
             found[path] = "edited"
         elif (new or is_gate) and not (isinstance(runs, int) and runs >= MIN_RUNS):
             found[path] = "few_runs"
-        elif is_gate:
+        elif is_gate or every:
             # a key the case needs now and the entry lacks is stale too
             stored = entry["fingerprint"]
             if any(
