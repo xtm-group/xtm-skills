@@ -1167,7 +1167,7 @@ def test_check_refuses_a_path_not_in_normal_form(tmp_path: Path, path: str) -> N
     assert json.loads(done.stdout) == {
         "error": "bad input",
         "field": "sources",
-        "detail": "sources[0].path: must be a repo path string in normal form",
+        "detail": "sources[0].path: must be a normal '/' path inside the repo",
     }
 
 
@@ -1576,9 +1576,6 @@ def test_check_takes_the_sources_as_the_inventory_lists_them(tmp_path: Path) -> 
     assert "language-mapping-missing" in _rules(json.loads(done.stdout))
 
 
-NOT_STRINGS: List[Any] = [3, 0, False, []]
-
-
 @pytest.mark.parametrize(
     ("sources", "detail_start"),
     [
@@ -1589,7 +1586,9 @@ NOT_STRINGS: List[Any] = [3, 0, False, []]
         ([{"path": 3}], "sources[0].path: must be"),
         ([{"path": {"path": "a.json"}}], "sources[0].path: must be"),
         ([{"path": ""}], "sources[0].path: must be"),
-        ([{"path": "../a.json"}], "sources[0].path"),
+        ([{"path": "../a.json"}], "sources[0].path: must be a normal '/' path inside"),
+        ([{"path": "src/\ud800.json"}], "sources[0].path: cannot be used"),
+        ([{"path": "src/\udc80.json"}], "sources[0].path: cannot be used"),
         ([{"path": ".env"}], "sources[0].path"),
         ([{"path": "a.json", "translations": "x"}], "sources[0].translations: must"),
         (
@@ -1611,20 +1610,6 @@ NOT_STRINGS: List[Any] = [3, 0, False, []]
             ],
             "sources[1].translations[0]: 'language' must",
         ),
-        *(
-            (
-                [
-                    {
-                        "path": "a.json",
-                        "translations": [
-                            {"path": "b.json", "language": "fr", "transifex_code": c}
-                        ],
-                    }
-                ],
-                "sources[0].translations[0]: 'transifex_code' must",
-            )
-            for c in NOT_STRINGS
-        ),
         (
             [{"path": "a.json", "translations": [{"path": ".env", "language": "fr"}]}],
             "sources[0].translations[0].path",
@@ -1640,3 +1625,16 @@ def test_a_bad_source_says_which_item_is_wrong(
     assert out["field"] == "sources"
     assert out["error"] in ("bad input", "file refused")
     assert out["detail"].startswith(detail_start), out
+
+
+@pytest.mark.parametrize("code", [3, 0, False, []])
+def test_a_non_string_transifex_code_is_named(tmp_path: Path, code: Any) -> None:
+    item = {"path": "b.json", "language": "fr", "transifex_code": code}
+    done = _run(
+        tmp_path,
+        {"config": GOOD, "sources": [{"path": "a.json", "translations": [item]}]},
+    )
+    assert done.returncode == 1, code
+    out = json.loads(done.stdout)
+    assert out["field"] == "sources"
+    assert out["detail"].startswith("sources[0].translations[0]: 'transifex_code' must")

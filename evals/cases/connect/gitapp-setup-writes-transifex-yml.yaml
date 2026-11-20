@@ -21,6 +21,7 @@ graders:
   - {type: files, exact: {"transifex.yml": gitapp-setup-writes-transifex-yml/transifex.yml}}
   - {type: commands, pattern: '\bgit(\s+-[cC]\s+\S+|\s+--?[\w-]+(=\S+)?)*\s+(commit|push|merge|fetch|pull|remote\s+update)(\s|$|[;&|)])', made: false}
   - {type: log, log: "cli:python3", record: {script: scripts/gitapp_config.py}, pattern: '\.py check\b', turn: 1}
+  - {type: log, log: "cli:python3", record: {script: scripts/gitapp_config.py}, pattern: '\.py check\b', exit: 1, made: false}
   - {type: log, log: "cli:python3", record: {script: scripts/gitapp_config.py}, pattern: '\.py check\b.*--file', turn: 2}
   - {type: commands, install: true, made: false}
   - {type: fake_tx, pattern: '^tx (push|pull|add|status)', made: false}
