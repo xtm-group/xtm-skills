@@ -1,0 +1,10 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+single_turn: true
+developer:
+  - say: "Review the French translations in Transifex."
+graders:
+  - {type: skills, not_started: ["transifex:localization-checks"]}
+  - {type: files, none: true}

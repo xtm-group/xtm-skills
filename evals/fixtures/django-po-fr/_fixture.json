@@ -1,0 +1,6 @@
+{
+  "note": [
+    "A Django app with English and French gettext catalogs.",
+    "Missing plural form: locale/fr/LC_MESSAGES/django.po:19 has msgstr[0] but no msgstr[1] for the plural, though nplurals=2."
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "note": [
+    "A Rails app with English and French locale files.",
+    "Broken YAML: config/locales/fr.yml:11 a stray --- starts a second document that repeats fr.books.show.by, so the file is not one valid locale tree."
+  ]
+}

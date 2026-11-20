@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="summary_workouts">
+        <item quantity="one">%d séance cette semaine</item>
+        <item quantity="many">%d de séances cette semaine</item>
+        <item quantity="other">%d séances cette semaine</item>
+    </plurals>
+    <string name="summary_time">Temps d\'entraînement : %1$s h</string>
+    <string name="heading_recent">Séances récentes</string>
+    <string name="action_save">Enregistrer</string>
+</resources>
