@@ -525,7 +525,7 @@ def _check_browser_page(out: List[Problem], field: str, value: Any) -> None:
             "lang": "str",
             "items": "list",
         },
-        {"unlocatable": "list", "late_items": "list", "moves_to": "str"},
+        {"late_items": "list", "moves_to": "str"},
     )
     if entry is None:
         return
@@ -540,21 +540,6 @@ def _check_browser_page(out: List[Problem], field: str, value: Any) -> None:
     fields += [f"{field}.late_items[{i}]" for i in range(len(late))]
     joined = browser_items(entry)
     _check_unique_ids(out, list(zip(fields, joined)))
-    seen = {
-        item["id"]
-        for item in joined
-        if isinstance(item, dict) and isinstance(item.get("id"), str)
-    }
-    unlocatable = entry.get("unlocatable", [])
-    if isinstance(unlocatable, list):
-        for index, identifier in enumerate(unlocatable):
-            if not isinstance(identifier, str) or identifier not in seen:
-                out.append(
-                    {
-                        "field": f"{field}.unlocatable[{index}]",
-                        "message": f"names no item of the page, got {identifier!r}",
-                    }
-                )
 
 
 def validate(state: Any) -> List[Problem]:

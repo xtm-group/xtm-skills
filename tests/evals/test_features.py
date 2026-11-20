@@ -24,10 +24,10 @@ Spec = Dict[str, Any]
 # log: the record filter
 
 CLI_ROWS = [
-    {"cli": "browser", "turn": 1, "call": "screenshot", "masked": ["a"]},
-    {"cli": "browser", "turn": 2, "call": "screenshot", "masked": ["a", "b"]},
+    {"cli": "browser", "turn": 1, "call": "screenshot", "pages": ["a"]},
+    {"cli": "browser", "turn": 2, "call": "screenshot", "pages": ["a", "b"]},
     {"cli": "browser", "turn": 2, "call": "launch", "unsupported": True, "flag": 1},
-    {"cli": "tx", "turn": 1, "call": "screenshot", "masked": ["a"]},
+    {"cli": "tx", "turn": 1, "call": "screenshot", "pages": ["a"]},
 ]
 
 
@@ -41,9 +41,9 @@ def _log(tmp_path: Path, spec: Spec) -> Dict[str, Any]:
 @pytest.mark.parametrize(
     "spec",
     [
-        {"log": "cli:browser", "record": {"masked": ["a"]}, "count": 1},
-        {"log": "cli:browser", "record": {"masked": ["b", "a"]}, "made": False},
-        {"log": "cli", "record": {"call": "screenshot", "masked": ["a"]}, "count": 2},
+        {"log": "cli:browser", "record": {"pages": ["a"]}, "count": 1},
+        {"log": "cli:browser", "record": {"pages": ["b", "a"]}, "made": False},
+        {"log": "cli", "record": {"call": "screenshot", "pages": ["a"]}, "count": 2},
         {"log": "cli:browser", "record": {"call": "screenshot"}, "turn": 2, "count": 1},
         {"log": "cli:browser", "record": {"flag": True}, "made": False},
         {"log": "cli:browser", "record": {"nothing": None}, "made": False},

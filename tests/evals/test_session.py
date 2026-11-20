@@ -659,12 +659,10 @@ def test_the_time_limit_covers_the_whole_conversation(
     ]
     calls = [{"reply": "go", "sleep": 3.0}] * 3
     case = _case(developer, timeout_s=5.0)
-    started = time.monotonic()
     record, log, _ = _run(root, tmp_path, case, calls)
     assert record["end"]["reason"] == "timeout"
     assert "5" in record["end"]["detail"]
-    assert len(log) >= 2
-    assert time.monotonic() - started < 3 * 3.0  # it did not wait for all three calls
+    assert 2 <= len(log) < 3  # it did not wait for all three calls
     assert record["turns"][0]["cost_usd"] == pytest.approx(0.01)
 
 
