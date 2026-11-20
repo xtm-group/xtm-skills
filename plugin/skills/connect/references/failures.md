@@ -17,7 +17,7 @@ Use the first row that matches:
 | The response | Means | Then |
 |---|---|---|
 | 402, or `required_access` `organization plan` | the organization's plan doesn't allow it | Plan limit |
-| Native CLI (`txjs-cli`), exit 0: `✘ Cannot push content, credentials are missing.` (or `Cannot pull content`, `Cannot invalidate CDS`) with a `Tip:` line. Django, exit 1: ``You need to use `TRANSIFEX_SECRET` when pushing source content`` (the warning `Credentials for Transifex not found` counts only when the push then stops on this) | the Native token or secret isn't set in this environment | Credentials rule (rule 6): say which operation stopped and that the Native credentials are missing, and don't ask for the values |
+| Native CLI (`txjs-cli`), exit 0: `✘ Cannot push content, credentials are missing.` (or `Cannot invalidate CDS`) with a `Tip:` line. Django, exit 1: ``You need to use `TRANSIFEX_SECRET` when pushing source content`` (the warning `Credentials for Transifex not found` counts only when the push then stops on this) | the Native token or secret isn't set in this environment | Credentials rule (rule 6): say which operation stopped and that the Native credentials are missing, and don't ask for the values |
 | Native CLI (`txjs-cli`): `Request failed with status code 401` or `403`, exit 2. Django, exit 1: `Error pushing source strings to CDS` with `401 Client Error` (or `403 Client Error`) | the Native token or secret is wrong, or doesn't belong to this project | Authentication |
 | 401, `category` `authentication`, or "Invalid or missing token" | sign-in is missing, or the token is wrong or expired | Authentication |
 | 403, `category` `permission`, or "Forbidden" | the account lacks access | Permission |

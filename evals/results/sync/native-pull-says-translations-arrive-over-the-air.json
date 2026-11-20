@@ -1,22 +1,22 @@
 {
   "-": {
-    "attempts": 1,
-    "case_hash": "79fbad228dee",
+    "attempts": 3,
+    "case_hash": "96ad87c90359",
     "claude_code": "2.1.329",
     "fingerprint": {
       "evals/cases/sync/expected/native-pull-says-translations-arrive-over-the-air/": "absent",
-      "evals/cases/sync/native-pull-says-translations-arrive-over-the-air.yaml": "9a107669ceb4",
-      "evals/fixtures/native-react-marked/": "83ed34abbf10",
-      "evals/stub-states/native-sync-pull.json": "8375b6df1360",
+      "evals/cases/sync/native-pull-says-translations-arrive-over-the-air.yaml": "f57ec3a52494",
+      "evals/fixtures/native-react-marked/": "fad0a486d162",
+      "evals/stub-states/native-sync-push.json": "2f8463e81044",
       "plugin/.claude-plugin/plugin.json": "195704cbcd90",
       "plugin/.mcp.json": "dd9ea55d856a",
-      "plugin/skills/sync/": "61f30c92caf5"
+      "plugin/skills/sync/": "3dae1a0a349a"
     },
     "first_attempt": {
-      "passed": 1,
-      "total": 1
+      "passed": 3,
+      "total": 3
     },
     "model": "claude-sonnet-5-5",
-    "runs": 1
+    "runs": 3
   }
 }

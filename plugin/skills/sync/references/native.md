@@ -1,6 +1,6 @@
 # Native sync
 
-Push and cache refresh of a Transifex Native app, with the app's own Native command line; MCP only reads. Start only when the developer asks for one (or a workflow they asked for reaches it); each write has its own preview and yes (rule 1), and nothing runs by itself.
+Push and cache refresh of a Transifex Native app, with the app's own Native command line, and the answer to a pull; MCP only reads. Start only when the developer asks for one (or a workflow they asked for reaches it); each write has its own preview and yes (rule 1), and nothing runs by itself.
 
 ## Native packages
 
@@ -74,7 +74,7 @@ Reached from SKILL.md's Native step or file-sync.md's setup-type precondition. D
 7. **Confirm.** Say each quoted line of this step word for word, without the quotation marks, filling in only its `<…>`; a line of your own may follow it, never replace it. Call `get_resource` again; below \<m>, wait 5 seconds and read again, at most 3 times. At least \<m>: "Transifex now holds \<count> source strings in `<project>`; the code has \<m>." Fewer: "Transifex holds \<count> source strings; the code has \<m>, so at least \<m − count> are missing." Unchanged from \<n> after a push the CLI reported as successful, with \<m> above \<n>: give the "Fewer" message too, then "None of the pushed strings reached `<project>`. The Native token and secret may belong to another project: check that they come from `<project>`." The same two lines follow when the push printed `Created strings: <c>` and the count is still \<n>. The CLI's output and exit code are never the result. End with the report and offer nothing that runs by itself.
 
 ### NS4. Native pull
-Every Native app: "Translations reach the app over the air; there is nothing to pull." Run no Native CLI command and no MCP tool, and ask nothing. You looked at the repo to find the app, so never say you ran no command: say that nothing ran in Transifex and nothing changed. It is not an error, and a workflow goes on. With other operations in the same request, say this line first.
+Every Native app: "Translations reach the app over the air; there is nothing to pull." For the pull, run no command (no Native CLI, no `tx`) and no MCP tool, and ask nothing. When the pull is the whole request, the only line that may follow is "Nothing was changed in Transifex or in your repo."; say nothing else about what you did or didn't run. It is not an error: the other operations of the request go on. Outside a workflow, say the over-the-air line first; a workflow's plan carries the pull as a left-out line instead. When the developer asks again for translation files, say the plugin doesn't download Native translations for now. Write no download command, and say nothing about what the Native CLI can or can't do.
 
 ### NS5. Cache refresh
 When translations changed in Transifex but the app shows old ones, say in two lines that delivery is cached and can lag. Then the order under Steps, and preview "Refresh the delivery cache of `<project>`. Runs: `<run line>`" with the invalidate command and "Apply this change? yes / no". Yes: run exactly that line once; on success say "Cache refresh requested; the app shows the new translations on its next fetch." No: "Nothing was refreshed." A successful refresh gets no MCP read: it changes nothing the project holds.

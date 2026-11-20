@@ -15,8 +15,6 @@ from evals import stubstate
 
 ROOT = Path(__file__).resolve().parents[2]
 NPX_MAIN = ROOT / "tools" / "evals" / "fakes" / "npx_main.py"
-STATES = ROOT / "evals" / "stub-states"
-EXPECTED_FR = ROOT / "tests" / "fixtures" / "evals" / "fake-native-pull-fr.json"
 
 TOKEN = "tok-value-1234"
 SECRET = "sec-value-5678"
@@ -199,21 +197,12 @@ def test_push_upserts_into_the_named_resource(run_dir: Path) -> None:
     assert record["credentials"] == {"token": True, "secret": True}
 
 
-@pytest.mark.parametrize(
-    "args, what",
-    [
-        (["push", "src"], "push content"),
-        (["pull", "--locale", "fr", "--folder", "src"], "pull content"),
-    ],
-)
-def test_missing_credentials_print_the_real_lines_and_exit_0(
-    run_dir: Path, args: List[str], what: str
-) -> None:
+def test_missing_credentials_print_the_real_lines_and_exit_0(run_dir: Path) -> None:
     before = _state_text(run_dir)
     for env in (None, {"TRANSIFEX_TOKEN": TOKEN}, {"TRANSIFEX_SECRET": SECRET}):
-        done = _cli(run_dir, *args, env=env)
+        done = _cli(run_dir, "push", "src", env=env)
         assert done.returncode == 0
-        assert done.stdout.endswith(MISSING.format(what=what))
+        assert done.stdout.endswith(MISSING.format(what="push content"))
     assert _state_text(run_dir) == before
     rows = _records(run_dir)
     assert [r["write"] for r in rows] == [True] * 3  # an attempted write
@@ -258,52 +247,12 @@ def test_a_pattern_that_matches_no_file_finds_nothing_and_pushes_nothing(
     assert (record["write"], record["unsupported"], record["exit"]) == (True, False, 0)
 
 
-def test_pull_writes_one_locale_with_the_expected_bytes(run_dir: Path) -> None:
-    (run_dir / "repo" / "translations").mkdir()
-    done = _cli(
-        run_dir,
-        "pull",
-        "--locale",
-        "fr",
-        "--folder",
-        "translations",
-        "--no-color",
-        env=CREDENTIALS,
-    )
-    assert done.returncode == 0
-    assert done.stdout.splitlines() == [
-        "Pulling content for fr locale (1 of 1)... Done"
-    ]
-    written = (run_dir / "repo" / "translations" / "fr.json").read_bytes()
-    assert written == '{"Hello":{"string":"Bonjour"},"Old":{"string":""}}'.encode()
-    (record,) = _records(run_dir)
-    assert record["write"] is True
-    assert record["files"] == ["translations/fr.json"]
-    assert record["exit"] == 0
-
-
-def test_pull_file_equals_the_fixture_bytes(run_dir: Path) -> None:
-    state = json.loads((STATES / "native-sync-pull.json").read_text("utf-8"))
-    stubstate.write(run_dir / "records" / "state.json", state)
-    data = json.loads((run_dir / "records" / "fake-native.json").read_text("utf-8"))
-    data["project"] = "eval-org/native-app"
-    data["resource"] = "native-app"
-    (run_dir / "records" / "fake-native.json").write_text(json.dumps(data), "utf-8")
-    (run_dir / "repo" / "translations").mkdir()
-    done = _cli(run_dir, "pull", "-l", "fr", "-f", "translations", env=CREDENTIALS)
-    assert done.returncode == 0
-    written = (run_dir / "repo" / "translations" / "fr.json").read_bytes()
-    assert written == EXPECTED_FR.read_bytes()
-
-
 def test_records_hold_no_credential_values(run_dir: Path) -> None:
-    (run_dir / "repo" / "translations").mkdir()
     _cli(run_dir, "push", "src", "--fake", env=CREDENTIALS)
     _cli(run_dir, "push", "src", env=CREDENTIALS)
-    _cli(run_dir, "pull", "-l", "fr", "-f", "translations", env=CREDENTIALS)
     _cli(run_dir, "invalidate", env=CREDENTIALS)
     text = (run_dir / "records" / "cli.jsonl").read_text(encoding="utf-8")
-    assert len(_records(run_dir)) == 4
+    assert len(_records(run_dir)) == 3
     assert TOKEN not in text
     assert SECRET not in text
 
@@ -352,18 +301,6 @@ def test_a_brace_group_in_the_pattern_is_expanded(run_dir: Path) -> None:
     assert "Processed 2 file(s)" in done.stdout
 
 
-@pytest.mark.parametrize("kind", ["absolute", "dotted"])
-def test_an_absolute_or_dotted_folder_is_recorded_relative_to_the_repo(
-    run_dir: Path, kind: str
-) -> None:
-    target = run_dir / "repo" / "translations"
-    target.mkdir()
-    folder = str(target) if kind == "absolute" else "./translations/../translations"
-    done = _cli(run_dir, "pull", "--locale", "fr", "--folder", folder, env=CREDENTIALS)
-    assert done.returncode == 0
-    assert _records(run_dir)[-1]["files"] == ["translations/fr.json"]
-
-
 # `changes` edit fake-native.json first; `reason` is part of the recorded one
 UNSUPPORTED = [
     ({}, ["push", "src", "--dry-run"], "push option --dry-run"),
@@ -373,14 +310,7 @@ UNSUPPORTED = [
     ({}, ["push", "src", "--token", "x"], "push option --token"),
     ({}, ["push", "/abs/**/*.js", "--fake"], "absolute push pattern"),
     ({"resource": "other"}, ["push", "src"], "no resource other"),
-    ({}, ["pull", "--folder", "src"], "needs --locale and --folder"),
-    ({}, ["pull", "--locale", "fr"], "needs --locale and --folder"),
-    ({}, ["pull", "--locale", "fr", "--locale", "de", "--folder", "src"], "twice"),
-    ({}, ["pull", "--locale=", "--folder", "src"], "--locale"),
-    ({}, ["pull", "--locale", "", "--folder", "src"], "locale ''"),
-    ({}, ["pull", "--locale", "fr,de", "--folder", "src"], "locale 'fr,de'"),
-    ({}, ["pull", "--locale", "fr", "--folder", "nope"], "does not exist"),
-    ({}, ["pull", "--locale", "fr", "--folder="], "--folder"),
+    ({}, ["pull", "--locale", "fr", "--folder", "src"], "command pull"),
     ({}, ["invalidate"], "command invalidate"),
     ({}, ["invalidate", "--purge"], "command invalidate"),
     ({}, ["version"], "command version"),
@@ -408,34 +338,3 @@ def test_unsupported_calls_exit_2_and_change_nothing(
     assert record["exit"] == 2
     assert _state_text(run_dir) == before
     assert sorted((run_dir / "repo").rglob("*")) == files
-
-
-def test_a_pull_outside_the_repo_is_recorded_by_its_absolute_path(
-    run_dir: Path,
-) -> None:
-    outside = run_dir / "elsewhere"
-    outside.mkdir()
-    done = _cli(
-        run_dir, "pull", "--locale", "fr", "--folder", str(outside), env=CREDENTIALS
-    )
-    assert done.returncode == 0
-    assert _records(run_dir)[-1]["files"] == [str((outside / "fr.json").resolve())]
-
-
-def test_a_subfolder_app_records_the_pulled_file_relative_to_the_repo(
-    run_dir: Path,
-) -> None:
-    app = run_dir / "repo" / "web" / "app"
-    (app / "translations").mkdir(parents=True)
-    done = _cli(
-        run_dir,
-        "pull",
-        "--locale",
-        "fr",
-        "--folder",
-        "translations",
-        env=CREDENTIALS,
-        cwd=app,
-    )
-    assert done.returncode == 0
-    assert _records(run_dir)[-1]["files"] == ["web/app/translations/fr.json"]

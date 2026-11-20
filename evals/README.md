@@ -216,7 +216,7 @@ Don't use a regex for a fact whose wording the agent is free to choose, such as
 a count in a sentence: it passes on unrelated words and fails when the agent
 rephrases. Check the fact on state or calls, make the skill say its line word
 for word, or ask the `model` grader. A regex stays for a command the agent
-shows, such as its `txjs-cli pull` line. Older cases still hold some regexes
+shows, such as its `txjs-cli push` line. Older cases still hold some regexes
 over wording; replace them when you edit the case.
 
 **Where the LLM judge is used:** the `model` grader, in 7 cases, for replies
