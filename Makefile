@@ -52,8 +52,9 @@ evals-rerun-failed:
 # Without a model run: list what CI would fail on, with the command to run it
 # (exit 1 when there is something). Compares with origin/main; BASE=<ref> changes it.
 #   make evals-check
+#   make evals-check ARGS=--stale   # every stale case, not only what CI checks
 evals-check:
-	uv run python tools/run_evals.py check$(if $(BASE), --base $(BASE))
+	uv run python tools/run_evals.py check$(if $(BASE), --base $(BASE)) $(ARGS)
 
 # Create .env from .env.example when missing and say what is left to fill in.
 evals-setup:

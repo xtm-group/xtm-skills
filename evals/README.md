@@ -95,6 +95,8 @@ make evals CASE=<skill>/<behaviour>           # one case; CASE="<name> <name>" f
 make evals SKILL=<skill>                      # the cases of one skill
 make evals ARGS=--list                        # what would run, and check the case files; no session
 make evals ARGS="--release"                   # every case; a pending case counts as failing
+make evals-check ARGS=--stale                 # every stale result, not only what CI checks; no session
+make evals ARGS=--stale                       # run exactly those
 make evals ARGS="--repeat 3"                  # every case three times, to find flaky ones (CASE or SKILL narrow it)
 make evals ARGS="--retries 2"                 # retry a failed run up to 2 times (the default is none)
 make evals ARGS="--jobs 8"                    # run 8 cases at once (the default is 4)
@@ -245,6 +247,11 @@ The gate cases are `gate_cases` in `evals/harness.json`: one main workflow per
 setup type (file-based, Native, GitApp) and the screenshot preview. Nothing else
 has to be fresh, and a result that is not fresh does not fail CI. Its job summary
 ends with the command to run: `make evals` runs exactly what failed.
+
+So other results go stale without CI saying so. `make evals-check ARGS=--stale`
+checks every case the way it checks a gate case, and lists each one whose case or
+recorded files changed since its result, or that has no result.
+`make evals ARGS=--stale` runs exactly those.
 
 The results are self-attested: CI checks that they match the files, not that
 the runs happened. A reviewer can read `runs`, `attempts`, `first_attempt`,
