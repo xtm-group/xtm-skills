@@ -121,7 +121,7 @@ depended on, the hash of the case's own files, and how many passes it took:
   "-": {
     "attempts": 3,
     "case_hash": "3c1f0a7be912",
-    "claude_code": "2.1.325",
+    "claude_code": "2.1.328",
     "fingerprint": {
       "evals/cases/plugin/lists-what-the-plugin-can-do.yaml": "7bef251b1ed9",
       "evals/fixtures/empty/": "ad1b4556e3de",
@@ -130,7 +130,7 @@ depended on, the hash of the case's own files, and how many passes it took:
       "plugin/.mcp.json": "dd9ea55d856a"
     },
     "first_attempt": {"passed": 3, "total": 3},
-    "model": "claude-opus-5-5",
+    "model": "claude-sonnet-5-5",
     "runs": 3
   }
 }
@@ -269,7 +269,8 @@ its own folder (`<behaviour>-retry1`, `<behaviour>-repeat2`).
 Then decide what failed:
 
 1. **The skill.** The agent did what the skill text told it, and the result is
-   wrong. Fix the skill, then `make evals` (the case is now stale).
+   wrong. Fix the skill, then `make evals CASE=<name>`: a skill change makes
+   only the gate cases due, so `make evals` alone may not run this one.
 2. **The case.** The check expects something the skill doesn't say, or matches
    a wording the agent is free to change. Fix the case, then `make evals`.
 3. **The model's wording.** The agent paraphrased a line the skill dictates.
@@ -341,6 +342,8 @@ Cases run 4 at a time (`ARGS="--jobs N"`); a case's paths run one after the othe
 | One case | about 50 s median, up to about 4 min for a multi-turn `localize` case | about 0.12 USD for one turn, about 0.5 USD typically, up to about 2.5 USD |
 | `make evals` after a skill change | a few minutes | a few USD |
 | Every case (`--release`) | about 22 minutes for 58 runs, 4 at a time (about an hour one at a time) | about 38 USD |
+
+On `claude-sonnet-5-5` (20 Nov 2026) one case cost about 0.10 to 2.60 USD, and the four gate cases about 4.60 USD together.
 
 With a token, the runs use your account's allowance, and `cost_usd` is what
 the API would have charged. `max_cost_usd` in `evals/harness.json` caps one run

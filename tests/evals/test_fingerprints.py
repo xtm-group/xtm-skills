@@ -257,6 +257,18 @@ def test_a_pass_that_took_a_retry_does_not_count(root: Path) -> None:
     assert fingerprints.due(b, root, {B_FILE}) == {"-": "few_runs"}
 
 
+def test_a_gate_case_needs_a_first_try_pass_too(root: Path) -> None:
+    _put(
+        root / "evals/harness.json",
+        json.dumps({"model": "m", "gate_cases": ["connect/b"]}),
+    )
+    b = _case("connect/b")
+    retried = [{"status": "fail"}, {"status": "pass"}]
+    rows = [(b, _row("connect/b", attempts=retried), [_run(root, "b")])]
+    fingerprints.record(rows, root)
+    assert fingerprints.due(b, root) == {"-": "few_runs"}
+
+
 def test_one_first_try_pass_among_retried_passes_is_one_run(root: Path) -> None:
     b = _case("connect/b")
     retried = [{"status": "fail"}, {"status": "pass"}]

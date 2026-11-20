@@ -1,11 +1,11 @@
 {
   "-": {
     "attempts": 1,
-    "case_hash": "0efe51a1e2d0",
+    "case_hash": "7c5f7bb102d2",
     "claude_code": "2.1.328",
     "fingerprint": {
       "evals/cases/connect/expected/native-setup-for-a-react-app/": "absent",
-      "evals/cases/connect/native-setup-for-a-react-app.yaml": "1b09620e1bd7",
+      "evals/cases/connect/native-setup-for-a-react-app.yaml": "754df5c6d276",
       "evals/fixtures/native-react/": "bc914ff92f7f",
       "evals/stub-states/native-setup.json": "57a372ac4d42",
       "model": "c13e66682022",
@@ -26,8 +26,8 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "5c56a164ac71",
-      "plugin/skills/localization-checks/": "d8366ab892e4",
+      "plugin/skills/connect/": "d1e2f2182f9a",
+      "plugin/skills/localization-checks/": "4f7130d0f5b7",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
