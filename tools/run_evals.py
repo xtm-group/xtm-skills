@@ -38,8 +38,9 @@ for it) and writes the new rows into that run's `report.json`; the cost adds up.
 When `GITHUB_STEP_SUMMARY` is set, a one-line result is appended to it.
 
 `check` runs no session and needs no model or key: it lists each path `due` in
-`tools/evals/fingerprints.py` (a case added or edited since `--base` without 3
-passes on its current files, a gate case with a moved key) and exits 1 when there
+`tools/evals/fingerprints.py` (a case added or edited since `--base` without a
+first-try pass on its current files, a gate case with a moved key or no first-try
+pass) and exits 1 when there
 is one, 0 otherwise. `make evals` runs exactly those. It also lists the entries
 another Claude Code than the pinned one recorded (`other_claude_code`). It exits 2
 when a case, a result file or the base cannot be read.
@@ -415,13 +416,12 @@ def _due_only(
     selected: Sequence[Dict[str, Any]], root: Path, changed: Collection[str]
 ) -> List[Dict[str, Any]]:
     """The cases `check` would fail on, on those paths; pending cases stay."""
-    gate = set(_load_harness(root).get("gate_cases", []))
     cache: Dict[str, str] = {}
     kept: List[Dict[str, Any]] = []
     for case in selected:
         if case["status"] == "pending":
             kept.append(case)
-        elif due := fingerprints.due(case, root, changed, cache, gate):
+        elif due := fingerprints.due(case, root, changed, cache):
             kept.append({**case, "paths": [p for p in case["paths"] if p in due]})
     return kept
 
@@ -437,7 +437,7 @@ def _check(
     runs exactly those. Also lists the entries a Claude Code other than the pinned
     one recorded (they pass)."""
     settings = _load_harness(root)
-    pinned, gate = str(settings["claude_code"]), set(settings.get("gate_cases", []))
+    pinned = str(settings["claude_code"])
     cache: Dict[str, str] = {}
     found: Dict[str, List[str]] = {
         "stale": [],
@@ -450,9 +450,7 @@ def _check(
         if case["status"] == "pending":
             continue
         name = case["name"]
-        for path, state in sorted(
-            fingerprints.due(case, root, changed, cache, gate).items()
-        ):
+        for path, state in sorted(fingerprints.due(case, root, changed, cache).items()):
             found[state].append(f"{name} {path}")
         for path, entry in fingerprints.load(root, name).items():
             seen = entry.get("claude_code")

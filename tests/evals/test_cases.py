@@ -351,3 +351,16 @@ def test_every_gate_case_exists() -> None:
     gate = json.loads((ROOT / "evals/harness.json").read_text(encoding="utf-8"))
     names = {c["name"] for c in cases.load({}, root=ROOT)["cases"]}
     assert gate["gate_cases"] and set(gate["gate_cases"]) <= names
+
+
+def test_every_result_names_an_existing_case() -> None:
+    # nothing prunes results: a deleted or renamed case would leave one behind
+    results = ROOT / "evals" / "results"
+    orphans = [
+        str(p.relative_to(results))
+        for p in results.rglob("*.json")
+        if not (ROOT / "evals" / "cases" / p.relative_to(results))
+        .with_suffix(".yaml")
+        .is_file()
+    ]
+    assert orphans == []

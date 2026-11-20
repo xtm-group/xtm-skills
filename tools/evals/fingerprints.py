@@ -19,10 +19,11 @@ in `evals/harness.json`) also holds `model`, so a model change stales it; no
 other result goes stale on a model change.
 
 `due` says what CI asks of a case, from the files alone: a case added or edited
-since the base needs `runs` of 3 or more on its current `case_hash`, and a gate
-case needs every key fresh. A path is `missing` when it has no entry, `edited`
-when its `case_hash` moved, `few_runs` when it has fewer than 3, and `stale` when a
-gate key moved. Dev tooling; never shipped.
+since the base, and a gate case, need a first-try pass (`runs` of `MIN_RUNS` or
+more), the first on its current `case_hash` and the second with every key fresh.
+A path is `missing` when it has no entry, `edited` when its `case_hash` moved,
+`few_runs` when it has no first-try pass, and `stale` when a gate key moved. Dev
+tooling; never shipped.
 """
 
 from __future__ import annotations
@@ -394,7 +395,7 @@ def due(
                 found[path] = "missing"
         elif new and entry.get("case_hash") != now:
             found[path] = "edited"
-        elif new and not (isinstance(runs, int) and runs >= MIN_RUNS):
+        elif (new or is_gate) and not (isinstance(runs, int) and runs >= MIN_RUNS):
             found[path] = "few_runs"
         elif is_gate:
             # a key the case needs now and the entry lacks is stale too

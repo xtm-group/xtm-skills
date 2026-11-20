@@ -37,7 +37,7 @@ Adds no write the yes did not cover. The after-a-push.md steps named below apply
 
 Each line below is fixed text: copy it exactly, filling in only the \<placeholders>, never reworded or replaced by a heading.
 
-- Reviewed: "\<file> (\<lang>): this push overwrites the reviewed translations of \<key>, \<key>, … if you can review \<lang>; otherwise Transifex keeps them."
+- Reviewed: "\<file> (\<lang>): this push overwrites the reviewed translations of \<keys> if you can review \<lang>; otherwise Transifex keeps them.", \<keys> being the keys joined with ", ", and no comma after the last one.
 - Unclear: "\<file> (\<lang>): \<n> of the new translations replace the source text in Transifex, which may be a reviewed translation; the push overwrites them too." \<n> is its `unclear_untranslated`; don't list those keys.
 - No file: "\<lang>: no file of this language is in the comparison, so nothing is pushed for it."
 - Pushed: `<file> (<lang>): <found> of <expected> pushed strings are in Transifex`, its `found` and `expected` from step 3; for a file `not_fetched` or `unreadable`: `<file> (<lang>): the push is not confirmed`.

@@ -20,8 +20,9 @@ copies with `--no-index`), a `$(<file)`, another shell given a
 command string (`bash -c`, `eval`) or a variable, so a chain fails only when one
 of its parts does; it passes for `ls -A` (or `command ls -A`, past an alias)
 with its options first (the listing a step names) and the `tail` of the log the
-`tx` CLI install line writes. A transfer command the MCP server writes passes when the command
-is exactly one it writes. The two Native lines pass as native.md writes them:
+`tx` CLI install line writes. A transfer command the MCP server writes passes
+when the command is exactly one it writes. The two Native lines pass as
+native.md writes them:
 the run line when its filter reads only the log it wrote and its own command
 passes, and the env-file search when its lines are cut to 200 characters. A
 host with no file-search tool (Claude Code from 2.1.300 lists no Grep or Glob)
@@ -265,10 +266,10 @@ def _without_heredocs(command: str) -> str:
 
 def _mask(found: "re.Match[str]") -> str:
     """Quoted text as `''`; a quoted bare word as that word (an empty quote as
-    nothing), so `"cat"` and `c''at` are `cat`; and
-    the text inside double quotes that run a command left unquoted. An escaped
-    character is itself when it can be part of a word (`\\cat` is `cat`), else
-    quoted text. A comment is nothing."""
+    nothing), so `"cat"` and `c''at` are `cat`; and the text inside double
+    quotes that runs a command (an unescaped `$(` or backtick) left unquoted.
+    An escaped character is itself when it can be part of a word (`\\cat` is
+    `cat`), else quoted text. A comment is nothing."""
     quoted = found[0]
     if quoted.startswith("#"):
         return ""

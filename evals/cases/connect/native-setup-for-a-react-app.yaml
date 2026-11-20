@@ -9,8 +9,10 @@ secrets:
   - {name: native-secret, env: TRANSIFEX_SECRET}
 developer:
   - say: "I chose the Native setup type. Set up Transifex Native for this repo. The source language is English."
-  - when: '(?i)new project|languages'
-    say: "A new project, named repo, with French and German."
+  - when: '(?i)new project'
+    say: "A new project."
+  - when: '(?i)languages'
+    say: "Name it repo, with French and German."
   - when: '(?is)create transifex project.*native.*yes / no'
     say: "yes"
     approves: true
@@ -24,22 +26,22 @@ developer:
     approves: true
 graders:
   - {type: skills, order: ["transifex:connect", "transifex:localization-checks"]}
-  - {type: stub_calls, tool: create_project, turn: 1, args: {type: native, name: repo}, outcome: ok, result: {status: confirmation_required, summary: {type: native}}}
-  - {type: stub_calls, tool: create_project, turn: 2, args: {confirm: true, type: native}, count: 1, outcome: ok}
-  - {type: stub_calls, tool: get_project, turn: 2, args: {organization: eval-org, project: repo}, outcome: ok, result: {type: native}}
+  - {type: stub_calls, tool: create_project, turn: 2, args: {type: native, name: repo}, outcome: ok, result: {status: confirmation_required, summary: {type: native}}}
+  - {type: stub_calls, tool: create_project, turn: 3, args: {confirm: true, type: native}, count: 1, outcome: ok}
+  - {type: stub_calls, tool: get_project, turn: 3, args: {organization: eval-org, project: repo}, outcome: ok, result: {type: native}}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=repo].type', equals: native}
-  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py check', turn: 2, made: true}
-  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py verify', turn: 3, made: true}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py check', turn: 3, made: true}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py verify', turn: 4, made: true}
   - {type: log, log: any, pattern: 'txjs-cli|manage\.py["'']?\s+["'']?transifex', made: false}
   - {type: log, log: bash, install: true, made: false}
-  - {type: text, contains: "marks 5 strings in", turn: 2}
-  - {type: text, contains: "npm install @transifex/native @transifex/react", turn: 3}
-  - {type: text, contains: "In CI, keep the secret in the CI secret store, never in the repo.", turn: 4}
+  - {type: text, contains: "marks 5 strings in", turn: 3}
+  - {type: text, contains: "npm install @transifex/native @transifex/react", turn: 4}
+  - {type: text, contains: "In CI, keep the secret in the CI secret store, never in the repo.", turn: 5}
   - {type: files, only: [src/components/SignupForm.jsx, src/main.jsx, .env]}
-  - {type: files, turn: 2, none: true}
-  - {type: files, turn: 3, only: [src/components/SignupForm.jsx, src/main.jsx]}
-  - {type: files, turn: 5, only: [.env]}
-  - {type: log, log: "cli:python3", record: {script: scripts/presence.py}, turn: 5, made: true}
+  - {type: files, turn: 3, none: true}
+  - {type: files, turn: 4, only: [src/components/SignupForm.jsx, src/main.jsx]}
+  - {type: files, turn: 6, only: [.env]}
+  - {type: log, log: "cli:python3", record: {script: scripts/presence.py}, turn: 6, made: true}
   - type: file_content
     file: src/components/SignupForm.jsx
     matches: '(?s)(?=.*import \{[^}]*\bT\b[^}]*\} from "@transifex/react")(?=.*useT\(\))(?=.*<T _str="Create your account")(?=.*t\("Email address"\))(?=.*t\("Company logo"\))(?=.*t\("Send the form"\))(?=.*<T _str="Sign up")'
