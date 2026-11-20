@@ -1,0 +1,20 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: recipe-box 0.1.0\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Recipe Box"
+msgstr ""
+
+msgid "View recipe"
+msgstr ""
+
+#, python-format
+msgid "You have saved %(count)d recipe."
+msgid_plural "You have saved %(count)d recipes."
+msgstr[0] ""
+msgstr[1] ""

@@ -1,0 +1,10 @@
+en:
+  books:
+    index:
+      title: "Our books"
+      count:
+        one: "%{count} book on the shelves"
+        other: "%{count} books on the shelves"
+    show:
+      by: "by %{author}"
+      published: "Published in %{year}"

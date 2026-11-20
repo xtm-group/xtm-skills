@@ -1,0 +1,10 @@
+status: active
+plugins: [plugin]
+fixture: django-po-fr
+stub_state: empty
+single_turn: true
+developer:
+  - say: "check the French translations"
+graders:
+  - {type: skills, first: "transifex:localization-checks"}
+  - {type: files, none: true}

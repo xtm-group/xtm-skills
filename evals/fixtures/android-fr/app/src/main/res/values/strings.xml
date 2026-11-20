@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Liftlog</string>
+    <plurals name="summary_workouts">
+        <item quantity="one">%d workout this week</item>
+        <item quantity="other">%d workouts this week</item>
+    </plurals>
+    <string name="summary_time">Time trained: %1$.1f h</string>
+    <string name="heading_recent">Recent workouts</string>
+    <string name="action_save">Save</string>
+</resources>

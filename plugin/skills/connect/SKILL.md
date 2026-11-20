@@ -7,7 +7,8 @@ description: >-
   asks which Transifex organization the repo uses, to check the repo's
   Transifex setup or link, or what its `.tx/config` links; has no Transifex
   account or asks about plans; wants to set up, create or link a Transifex project,
-  GitApp or Native, or says GitApp linking is done or asks for its status;
+  GitApp or Native, or to write or fix the GitApp configuration file
+  (transifex.yml); says GitApp linking is done or asks for its status;
   or when another skill needs a connection or hits an authentication or
   permission error.
   Not for moving strings (sync) or the first assessment (localize).

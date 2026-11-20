@@ -1,0 +1,31 @@
+{
+  "git": {
+    "remotes": {
+      "origin": "https://github.com/eval-org/recipes.git"
+    },
+    "remote_head": {
+      "origin": "main"
+    },
+    "remote_branches": {
+      "origin": [
+        "main"
+      ]
+    }
+  },
+  "note": [
+    "A GitHub-hosted repo with two source formats: a Django gettext catalog (locale/en/LC_MESSAGES/django.po) and key-value JSON (web/src/locales/en.json).",
+    "No translations, no transifex.yml and no .tx/config."
+  ],
+  "facts": [
+    {
+      "id": "no-setup-config",
+      "kind": "no_files",
+      "globs": [
+        ".tx/config",
+        "transifex.yml",
+        ".transifex.yml",
+        "transifex.yaml"
+      ]
+    }
+  ]
+}

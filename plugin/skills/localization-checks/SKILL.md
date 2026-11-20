@@ -3,12 +3,12 @@ name: localization-checks
 description: >-
   Checks a repository's localization for Transifex: errors in locale files,
   strings not localized, wrapping them in the repo's i18n framework, and the
-  Transifex Native marking step. Use it when the developer asks to check
-  locale or translation files, find hard-coded strings, wrap strings or mark
-  them with the Transifex Native SDK. Not
-  for moving strings (use sync), connecting (use connect) or translator
-  context (use localization-context). Not for a request that chains several
-  steps (use localize).
+  Transifex Native marking step. Use it when the developer asks to check,
+  review or fix the translations or locale files in the repo, find
+  translation errors or hard-coded strings, wrap strings or mark them with
+  the Transifex Native SDK. Not for moving strings (use sync), connecting
+  (use connect) or translator context (use localization-context). Not for a
+  request that chains several steps (use localize).
   Never put a pasted API token or Native secret in a tool input or skill
   arguments; say credentials were pasted instead.
 ---

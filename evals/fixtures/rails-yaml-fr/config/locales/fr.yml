@@ -1,0 +1,15 @@
+fr:
+  books:
+    index:
+      title: "Nos livres"
+      count:
+        one: "%{count} livre en rayon"
+        other: "%{count} livres en rayon"
+    show:
+      by: "de %{author}"
+      published: "Publié en %{year}"
+---
+fr:
+  books:
+    show:
+      by: "de %{author}"

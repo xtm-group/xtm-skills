@@ -1,0 +1,6 @@
+{
+  "note": [
+    "An Android app with English strings and a French translation.",
+    "Broken placeholder: app/src/main/res/values-fr/strings.xml:8 summary_time uses %1$s where the source has %1$.1f."
+  ]
+}
