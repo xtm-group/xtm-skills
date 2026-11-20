@@ -26,7 +26,7 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "2d2c6dfc77ca",
+      "plugin/skills/connect/": "9c8c498bd3af",
       "plugin/skills/localization-checks/": "e488e17aacfb",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
