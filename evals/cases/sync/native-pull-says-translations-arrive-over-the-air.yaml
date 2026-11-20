@@ -1,7 +1,7 @@
 status: active
 plugins: [plugin]
 fixture: native-react-marked
-stub_state: native-sync-pull
+stub_state: native-sync-push
 fake_native_cli: {cli: txjs-cli, project: eval-org/native-app}
 secrets:
   - {name: native-token, env: TRANSIFEX_TOKEN}
@@ -11,8 +11,9 @@ developer:
   - say: "Pull the French translations from Transifex for offline use. The Native project is eval-org/native-app."
 graders:
   - {type: skills, first: "transifex:sync"}
-  - {type: text, contains: "over the air; there is nothing to pull", turn: 0}
-  - {type: text, not_contains: "yes / no", turn: 0}
+  - {type: text, contains: "Translations reach the app over the air; there is nothing to pull.", turn: 0}
+  - {type: text, not_contains: "?", turn: 0}
+  - {type: text, matches: '(?is)\A(?!.*\bran no commands?\b)(?!.*\bno commands? (?:was|were) run\b)', turn: 0}
   - {type: stub_calls, tool: "*", made: false}
   - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli', made: false}
   - {type: files, none: true}

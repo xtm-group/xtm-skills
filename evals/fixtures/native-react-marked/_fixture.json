@@ -2,7 +2,7 @@
   "note": [
     "A React app with the Native SDK, marked by hand with the public React SDK forms, plus @transifex/cli.",
     "Five marked strings in src/components/SignupForm.jsx: three with the useT hook (lines 10 and 11) and two with the T component (lines 8 and 9); the token is read from the environment in src/main.jsx.",
-    "Stub native-sync-push holds 2 of them, so the preview shows 5 found and 2 held; stub native-sync-pull holds all 5 with fr 5/5 and de 2/5."
+    "Stub native-sync-push holds 2 of them, so the preview shows 5 found and 2 held."
   ],
   "native_strings": [
     {"key": "Create your account", "text": "Create your account"},

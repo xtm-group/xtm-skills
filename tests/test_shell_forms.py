@@ -135,6 +135,11 @@ def test_the_skills_write_out_portable_single_commands() -> None:
     assert _problems() == []
 
 
+def test_every_allowed_form_is_still_shipped() -> None:
+    spans = {span for _, _, span in _spans()}
+    assert sorted((ALLOWED | JOINED) - spans) == []
+
+
 @pytest.mark.parametrize(
     "span",
     [

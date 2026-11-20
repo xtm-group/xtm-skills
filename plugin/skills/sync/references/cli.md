@@ -2,14 +2,14 @@
 
 Decides, per operation, whether the `tx` CLI or MCP tools run it. Never ask the developer which tool to use. Keep these session facts in the conversation only, never in a file: the last `detect` result, `declined_install`, `declined_update` and `install_failed`.
 
-1. **Operation names.** Each step names its operation with one id: `push_source`, `push_translations`, `pull_source`, `pull_translations`, `configure_cli` (project setup on a file-based repo, before it writes the CLI's configuration), `native_push`, `native_pull` or `native_invalidate`. Any other operation runs through MCP tools.
+1. **Operation names.** Each step names its operation with one id: `push_source`, `push_translations`, `pull_source`, `pull_translations`, `configure_cli` (project setup on a file-based repo, before it writes the CLI's configuration), `native_push` or `native_invalidate`. Any other operation runs through MCP tools.
 2. **No local commands.** If the host can't run local commands, or its shell isn't POSIX (such as PowerShell or cmd), run every operation through MCP tools, offer no install, and say once: "This host can't run the `tx` command line, so every Transifex step uses MCP tools."
 3. **Detect once.** Before the first operation of the session that has an id, run the shared script `tx_cli.py detect --repo <repo root>` (`../../scripts/tx_cli.py`), with the root's absolute path. Run it again only after an install or update, after project setup writes `.tx/config`, or after a CLI failure, adding `--log <log>` with the last result's `log`, so the session keeps one log. Never run `tx` itself to check anything. While the connection step has stopped for a `.tx/config` host the developer hasn't confirmed, run no `tx` command; `detect` may still run, as `tx --version` reads no configuration.
 4. **Route.** For each operation with an id, take the first row that matches, from the last `detect` result and the session facts:
 
    | # | When | Tool | Say or offer |
    | --- | --- | --- | --- |
-   | 1 | `native_push`, `native_pull`, `native_invalidate` | Native CLI, never MCP | no `tx` offer |
+   | 1 | `native_push`, `native_invalidate` | Native CLI, never MCP | no `tx` offer |
    | 2 | `installed` false, and `install_failed` or `declined_install` set (the developer hasn't asked again) | MCP | nothing |
    | 3 | `installed` false | the install offer (step 5); MCP if declined | |
    | 4 | `failing` set | MCP | one line: the `tx` version check failed (`failing`'s code) |

@@ -87,7 +87,7 @@ The plan of `references/workflow-plan.md`, every value from the looking, approve
    | --- | --- |
    | File-based | source push when a push was asked (it pulls nothing first and says Transifex keeps the strings edited in its editor) → translation push for the languages of the changed translation files, when translation files changed → translation pull for the languages named, when asked → source pull, when asked |
    | GitApp | the default-branch explanation: the developer merges, and GitApp syncs. No push or pull is run. |
-   | Native | Native push when a push was asked → when a pull was asked, the Native pull's "nothing to pull" line, marked done |
+   | Native | Native push when a push was asked → when a pull was asked, "Pull translations" left out as "translations reach the app over the air" (nothing runs) |
 
 6. No context offer on day 2. When the request also asked for translator context, the summary's last line says it was not part of this plan and can be asked for next.
 7. **The chain:**
@@ -138,7 +138,7 @@ The SDK install and the Native credentials block nothing, context included: the 
 - Hand-off, under the plan: one line per plan line done, "<n>. <step>: <result>." While looking, say nothing between steps.
 - `<Step>` in these lines is the plan row's step name and number as the plan shows them (`references/workflow-plan.md`); a step with no plan row (Connection, Access check) uses its chain name.
 - Stop: "<Step> was <declined | not completed: <reason>>, so I stopped the steps that need it."
-- Left out (day 2): "<Step>: not run, <reason>.", where the reason is "Native keeps the strings in code, so there are no files to push or pull" (a file push or pull on Native), "GitApp syncs after you merge to the default branch" (any push or pull on GitApp), or "this repo isn't set up for Native" (a Native push or pull elsewhere).
+- Left out (day 2): "<Step>: not run, <reason>.", where the reason is "Native keeps the strings in code, so there are no files to push or pull" (a source pull or translation push on Native), "translations reach the app over the air" (a translation pull on Native), "GitApp syncs after you merge to the default branch" (any push or pull on GitApp), or "this repo isn't set up for Native" (a Native push or pull elsewhere).
 - Connected-repo end, by setup type:
   - file-based: "Next: the day-2 flow (check the changed files, push them, pull translations). Say when you want to start."
   - GitApp: "Next: the day-2 flow (check the changed files; after you merge them to the default branch, GitApp syncs). Say when you want to start."
