@@ -2,7 +2,7 @@
   "mcp": {
     "attempts": 1,
     "case_hash": "b4631d5a6969",
-    "claude_code": "2.1.328",
+    "claude_code": "2.1.329",
     "fingerprint": {
       "evals/cases/connect/expected/gitapp-setup-writes-transifex-yml/": "ac408bcb3cf1",
       "evals/cases/connect/gitapp-setup-writes-transifex-yml.yaml": "a89383a8474e",
@@ -29,7 +29,7 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "d1e2f2182f9a",
+      "plugin/skills/connect/": "267628aed14c",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
