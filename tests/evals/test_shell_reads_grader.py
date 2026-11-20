@@ -86,6 +86,9 @@ def test_the_grader_fails_a_session_with_a_shell_read(tmp_path: Path) -> None:
         # a quote escaped between quoted parts (`'\''`) opens no quote
         "grep -rcE --include='*.jsx' '(^|\\s)(title|label)=(\"[^\"]*[A-Za-z]|'\\''[^'\\'']*"
         "[A-Za-z]|\\{\\s*[\"'\\''`][^\"'\\''`]*[A-Za-z])' 'src'",
+        # the same pattern in double quotes: an escaped backtick runs nothing
+        'grep -c -E "(^|\\s)(title|label)=(\\"[^\\"]*[A-Za-z]|\'[^\']*[A-Za-z]'
+        "|\\{\\s*[\\\"'\\`][^\\\"'\\`]*[A-Za-z])\" 'src/App.jsx'",
     ],
 )
 def test_a_portable_search_passes_on_a_host_without_a_search_tool(command: str) -> None:

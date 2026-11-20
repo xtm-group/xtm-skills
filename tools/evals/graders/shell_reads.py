@@ -277,7 +277,8 @@ def _mask(found: "re.Match[str]") -> str:
     inner = quoted[1:-1]
     if BARE.fullmatch(inner):
         return inner
-    if quoted.startswith('"') and ("$(" in inner or "`" in inner):
+    unescaped = re.sub(r"\\.", "", inner)  # `\`` and `\$(` run nothing
+    if quoted.startswith('"') and ("$(" in unescaped or "`" in unescaped):
         return inner
     return "''"
 
