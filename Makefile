@@ -24,7 +24,8 @@ test:
 	uv run pytest $(PYTEST_ARGS)
 
 # The tests with branch coverage of plugin/ and tools/: lists the files with
-# missed lines and fails below the floor in pyproject.toml, as CI does.
+# missed lines and fails below the floor in pyproject.toml. Run the whole
+# suite: a partial run fails it. CI measures everywhere except 3.9.
 coverage:
 	uv run pytest $(PYTEST_ARGS) --cov
 

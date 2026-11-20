@@ -28,7 +28,7 @@ branch = true
 source = ["plugin", "tools"]
 
 [tool.coverage.report]
-# just under the lowest CI job (Windows: 83.92%); raise it with the coverage.
+# just under the lowest CI job (Windows, which skips the POSIX-only tests); raise it as coverage grows.
 # The precision makes the exit code and the printed total agree.
 fail_under = 83.5
 precision = 2

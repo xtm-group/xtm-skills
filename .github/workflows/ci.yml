@@ -45,7 +45,7 @@ jobs:
       - name: Format check
         run: uv run ruff format --check .
       - name: Tests
-        # coverage only on the newest Python: on 3.9 its tracer slows the timed
+        # coverage not on 3.9: its tracer slows the timed
         # tests past their limits on Windows
         run: uv run pytest -n auto ${{ matrix.python != '3.9' && '--cov' || '' }}
       - name: Typecheck
