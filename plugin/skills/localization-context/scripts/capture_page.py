@@ -1,4 +1,4 @@
-"""Screenshots of an app's screens, with emails and email, password and card fields masked.
+"""Screenshots of an app's screens, as shown.
 
 `capture_page.py browser` prints where the local browser goes (`env`: below
 `$XDG_CACHE_HOME`, else `~/.cache`, or `%LOCALAPPDATA%` on Windows), the
@@ -11,15 +11,8 @@ job's `base_url` in Playwright's Chromium and saves each screen's viewport as
 `screen-<n>.png` in the current folder (`n`: the screen's place in the job).
 Each frame of a screen is read with `READ`, one script that changes nothing
 in the page: the text blocks it renders (an element's text with its inline
-children and CSS-generated content, open shadow roots included), field values,
-selected options, list markers and a broken image's alt text. Each element
-whose block holds an email (in any script, also one split over up to four
-adjacent blocks), and each email, password or card field, is masked by the
-screenshot's own masks (a shadow root's match masks its host). A match no
-locator finds, or one drawn outside its element's box (a text shadow, a
-positioned pseudo-element, overflow) or held by the page's body itself, means
-no image (`mask-not-kept`, `unlocatable` or `unmaskable`), and the image is
-written only when a read after it finds nothing new to mask.
+children and CSS-generated content, open shadow roots included), placeholders,
+selected options, list markers and a broken image's alt text.
 A navigation of the page to another origin is blocked; a screen that moves or
 tries to move there is `error-page`, `off-origin`. A browser error on a screen
 skips only that screen, `unreachable`, and a screen URL that is not plainly on
@@ -27,15 +20,15 @@ skips only that screen, `unreachable`, and a screen URL that is not plainly on
 first for the developer to sign in and close; its session stays in memory for
 the login screens and is never written, and with none they are `needs-login`.
 Screen names are made safe and unique (`-2`, `-3` on a repeat). It prints each
-screen's name, status, masks by kind, language flag and
-texts file (name, size, SHA-256), never a page text, a match, a URL or the
+screen's name, status, language flag and
+texts file (name, size, SHA-256), never a page text, a URL or the
 session; on SIGINT or SIGTERM it prints the screens done and removes the one
 in progress. `capture-result.json` holds the same per screen, with the image
 name, size and SHA-256; an `--only` run replaces its screen's entry and keeps
 the others and the supplied images. Each `ok` screen in the source language also gets `texts-<n>.json`:
 the blocks of the image that are seen (drawn in the viewport and not clipped,
 erased, inked in the background's colour, covered or `aria-hidden`; see `READ`)
-and hold no match, with the pieces of a block that holds a link or a control,
+with the pieces of a block that holds several,
 as a JSON list, and `boxes-<n>.json`: where
 each of those texts is in the image, `[x, y, width, height]` or null, kept for
 `outputs` and never sent. A screen's image, texts, boxes and match answer
@@ -67,8 +60,6 @@ how its match went (`ok`, `none` with no texts file, `missing`, the answer's
 error code or `http-<status>`), the counts, how many strings are `marked` and
 the ambiguous keys, with the skipped counts. An answer of another shape is an error naming its file.
 
-`find(text)` gives the emails in a text, each as `(match, "email")` in text
-order, read with full-width forms folded and format characters dropped.
 Importing the script opens no connection and starts no process.
 """
 
@@ -115,10 +106,10 @@ LOGIN_WAIT_S = 300
 WAIT_MS = 5000
 # One desktop viewport, when the job names none.
 WINDOW = (1280, 800)
-# Opaque boxes; Playwright's default mask colour is pink.
-MASK_COLOR = "#000000"
 # Page text is bounded: items per page, characters per item in the texts file.
 MAX_PAGE_ITEMS = 2000
+# the most pieces one block sends beside its own text
+MAX_BLOCK_PIECES = 50
 ITEM_CUT = 500
 # One upload call takes at most 10 images.
 MAX_SCREENS = 10
@@ -151,35 +142,27 @@ NAVIGATION_ERRORS = (
     ("Timeout", "timeout"),
 )
 
-# Per frame: `{lang, blocks: [[text, css path, kind, box, loose]]}`, kind `shown`
-# (seen in the viewport), `hidden` (rendered but not seen, or a field value),
-# `field` (an email, password or card field, masked whole) or `part` (a shown
-# piece of the block before it: its own text runs and its inline children, given
-# when one of them is a link or a control, so each reads on its own). Seen: a text
+# Per frame: `{lang, blocks: [[text, kind, box]]}`, kind `shown`
+# (seen in the viewport), `hidden` (rendered but not seen, or a hidden placeholder) or
+# `part` (a shown piece of the block before it: its own text runs and its inline
+# children, given when the block holds several, so each reads on its own). Seen: a text
 # node with ink (not transparent, not the background's colour, which is unknown
 # with no opaque background), not erased (clip-path, a mask, filter opacity(0)),
 # with a rect inside the viewport and every box that clips it, and not under
 # another element there, a pointer-events:none overlay too unless its z-index is
-# lower. `box` is `[x, y, width, height]` in viewport pixels, the block's
+# lower; a pointer-events:none text (a floating label) is seen when it is
+# painted over the element under it. `box` is `[x, y, width, height]` in viewport pixels, the block's
 # own text clipped to the viewport and its clipping boxes (the element's box when
-# the text is not its own nodes), or null; `loose` is true
-# when its text may be drawn outside its element's box (a text shadow, a
-# positioned pseudo-element, overflow), where a mask doesn't reach.
+# the text is not its own nodes), or null.
 # It only reads: no attribute, element, listener or navigation is added.
 READ = r"""() => {
   const out = [], W = innerWidth, H = innerHeight;
   const outer = (el) => { while (el.getRootNode().host) el = el.getRootNode().host; return el; };
-  const path = (el) => {
-    const steps = [];
-    for (el = outer(el); el.parentElement && el !== document.body; el = el.parentElement)
-      steps.unshift(`*:nth-child(${[...el.parentElement.children].indexOf(el) + 1})`);
-    return ['body', ...steps].join(' > ');
-  };
   const up = (e) => e.parentElement || e.getRootNode().host;
   const alpha = (color) => {
     const v = /\(([^)]*)\)/.exec(color || '');
     if (!v) return color === 'transparent' ? 0 : 1;
-    const parts = v[1].split(/[\s,\/]+/).filter(Boolean);
+    const parts = v[1].split(/[\s,\/]+/).filter(Boolean).slice(color.startsWith('color(') ? 1 : 0);
     return parts.length > 3 ? parseFloat(parts[3]) / (parts[3].endsWith('%') ? 100 : 1) : 1;
   };
   // the box, in viewport pixels, that the content of `e` is drawn within: the
@@ -254,16 +237,37 @@ READ = r"""() => {
     while (top && !top.contains(own)) top = top.parentElement;
     return zOf(o, top) < zOf(own, top);
   };
+  // `own` is painted over `top`: a higher z-index below their common box, else
+  // positioned over not positioned, else later in the page. shortcut: a field
+  // painted over by transform, opacity or isolation (not position) counts as
+  // not covering, so its label is still sent; upgrade by checking the field is opaque
+  const above = (own, top) => {
+    if (under(top, own)) return true;
+    if (under(own, top)) return false;
+    let common = own.parentElement;
+    while (common && !common.contains(top)) common = common.parentElement;
+    const lifted = (e) => {
+      for (; e && e !== common; e = e.parentElement) if (getComputedStyle(e).position !== 'static') return true;
+      return false;
+    };
+    const a = lifted(own), b = lifted(top);
+    return a !== b ? a : (top.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  };
+  // the field a label labels, also when `el` is inside the <label>
+  const field = (el) => (el.closest('label') || el).control;
   // what is drawn at the middle of `q` is `el` or holds it
   const onTop = (q, el) => {
     const x = Math.min(Math.max((q[0] + q[2]) / 2, 0), W - 1), y = Math.min(Math.max((q[1] + q[3]) / 2, 0), H - 1);
     const top = document.elementFromPoint(x, y), own = outer(el);
-    if (top && !own.contains(top) && !top.contains(own)) return false;
-    // elementFromPoint skips a pointer-events:none element, so those are checked here
+    if (top && !own.contains(top) && !top.contains(own) &&
+        !(getComputedStyle(el).pointerEvents === 'none' && top === field(el) && above(own, top))) return false;
+    // elementFromPoint skips a pointer-events:none element: `el` itself (a
+    // floating label), drawn when it is painted over its own field `top` (any
+    // other element on top is taken to cover it), and an overlay, checked here
     return !overlays().some((o) => {
       const r = o.getBoundingClientRect();
       return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && !o.contains(own) && !own.contains(o) &&
-        !under(o, own);
+        !under(o, own) && !(o === field(el) && above(own, o));
     });
   };
   const textRects = (n) => {
@@ -300,33 +304,20 @@ READ = r"""() => {
     const w = Math.ceil(Math.min(r, W)) - x, h = Math.ceil(Math.min(b, H)) - y;
     return l !== Infinity && w >= 1 && h >= 1 ? [x, y, w, h] : null;
   };
-  // the block's text may be drawn outside its element's box, where no mask
-  // reaches: a shadow copy, a positioned pseudo-element, overflow
-  const loose = (el, nodes) => {
-    const e = el.getBoundingClientRect(), style = getComputedStyle(el);
-    if (style.textShadow && style.textShadow !== 'none') return true;
-    for (const which of ['::before', '::after'])
-      if (pseudo(el, which) && /^(absolute|fixed)$/.test(getComputedStyle(el, which).position)) return true;
-    for (const n of nodes || []) {
-      const range = document.createRange();
-      range.selectNodeContents(n);
-      for (const q of range.getClientRects())
-        if (q.width > 0 && q.height > 0 &&
-            (q.left < e.left - 2 || q.right > e.right + 2 || q.top < e.top - 2 || q.bottom > e.bottom + 2)) return true;
-    }
-    return false;
-  };
   const add = (text, el, kind, nodes, parts) => {
     if (!text.trim()) return;
-    out.push([text, path(el), kind || (seen(el, nodes) ? 'shown' : 'hidden'), rect(nodes, el), loose(el, nodes)]);
-    for (const [part, of] of parts || [])
-      if (part.trim() && seen(el, of)) out.push([part, path(el), 'part', rect(of, el), false]);
+    out.push([text, kind || (seen(el, nodes) ? 'shown' : 'hidden'), rect(nodes, el)]);
+    // several pieces are given, so each string in them can match
+    // the most pieces Python keeps (MAX_BLOCK_PIECES), so a huge block is not scanned
+    const own = (parts || []).filter(([part]) => part.trim()).slice(0, 50);
+    if (own.length > 1)
+      for (const [part, of] of own)
+        if (seen(el, of)) out.push([part, 'part', rect(of, el)]);
   };
-  // a link or a control: its text is a string of its own
-  const control = (e) => e.localName === 'a' || e.localName === 'button' || e.localName === 'label' ||
-    /^(link|button|tab|menuitem)$/.test(e.getAttribute('role') || '');
   const pseudo = (el, which) => {
-    const c = getComputedStyle(el, which).content;
+    const style = getComputedStyle(el, which);
+    if (style.visibility !== 'visible') return '';
+    const c = style.content;
     if (!c || c === 'none' || c === 'normal') return '';
     const s = c.replace(/attr\(\s*([^\s)]+)\s*\)/g, (_, a) => JSON.stringify(el.getAttribute(a) || ''));
     return quoted(s);
@@ -358,19 +349,14 @@ READ = r"""() => {
       add([...(el.multiple || el.size > 1 ? el.options : el.selectedOptions)].map((o) => o.text).join(' '), el);
     else if (tag === 'input' && ['submit', 'button', 'reset'].includes(el.type)) add(el.value, el);
     else if (tag === 'input' || tag === 'textarea') {
-      // also a password field shown as text, by its autocomplete, and a card
-      // field, by its autocomplete, name or id (as _SECRET_KIND and _CARD_NAME);
-      // its placeholder is then under the mask, so no item
-      const masked = ['email', 'password'].includes(el.type) || /password|email|(^|\s)cc-/i.test(el.autocomplete || '') ||
-          /card.?(num|no(?![a-z]))|cc.?(num|no(?![a-z]))|cvc|cvv|csc|security.?code/i.test(`${el.name || ''} ${el.id}`);
-      if (masked) out.push(['', path(el), 'field', null, false]);
-      if (el.type !== 'password') add(el.value, el, 'hidden');
-      if (!el.value && !masked) add(el.placeholder, el);
+      // a transparent or faded placeholder (floating labels) is not drawn
+      const hint = getComputedStyle(el, '::placeholder');
+      if (!el.value) add(el.placeholder, el, alpha(hint.color) && alpha(hint.webkitTextFillColor) && hint.opacity !== '0' ? '' : 'hidden');
     } else return tag === 'iframe';
     return true;
   };
   const block = (el) => {
-    let text = marker(el) + pseudo(el, '::before'), nodes = [], parts = [], from = text.length, at = 0, split = false;
+    let text = marker(el) + pseudo(el, '::before'), nodes = [], parts = [], from = text.length, at = 0;
     // the block's own text run since the last piece, as a piece
     const run = () => {
       if (text.length > from) parts.push([text.slice(from), nodes.slice(at)]);
@@ -396,117 +382,38 @@ READ = r"""() => {
         } else if (leaf(child)) continue;
         else if (/^(inline|contents)$/.test(display) && child.localName !== 'svg') {
           if (top) run();
-          split = split || (top && control(child));
           text += pseudo(child, '::before');
           visit(child, false);
           text += pseudo(child, '::after');
           if (top) run();
         } else {
           run();
-          add(text, el, '', nodes, split ? parts : []);
+          add(text, el, '', nodes, parts);
           text = '';
           nodes = [];
           parts = [];
           from = at = 0;
-          split = false;
           block(child);
         }
       }
     };
     visit(el, true);
     run();
-    add(text + pseudo(el, '::after'), el, '', nodes, split ? parts : []);
+    add(text + pseudo(el, '::after'), el, '', nodes, parts);
   };
   block(document.documentElement);
   const meta = document.querySelector('meta[http-equiv="content-language" i]');
   return { lang: document.documentElement.lang || (meta && meta.content) || '', blocks: out };
 }"""
 
-# Any script's letters and digits, so an IDN or a look-alike domain is found too.
-_EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[\w-]+\.)+[^\W\d_]{2,}")
-# A space next to `@` or a dot, as a `<br>` between the parts leaves; read after
-# each space run is one space, so no run is scanned twice.
-_SPACES = re.compile(r"\s+")
-_JOINS = re.compile(r" ?([@.]) ?")
-# A field masked whole, as `READ` finds it: an email or password field by its
-# type or autocomplete, a card field by its autocomplete (`cc-*`), name or id.
-# `READ` holds the same two patterns, word for word.
-_SECRET_KIND = re.compile(r"password|email|(^|\s)cc-", re.IGNORECASE)
-_CARD_NAME = re.compile(
-    r"card.?(num|no(?![a-z]))|cc.?(num|no(?![a-z]))|cvc|cvv|csc|security.?code",
-    re.IGNORECASE,
-)
-# Characters that draw nothing: format, combining and enclosing marks, and the
-# Hangul fillers.
-_INVISIBLE = {"Cf", "Mn", "Me"}
-_FILLERS = {"\u115f", "\u1160", "\u3164", "\uffa0"}
-# Blocks read together, so an email split over up to this many elements is found.
-MAX_JOINED = 4
 # What a browser reads otherwise than `urlsplit` does in a URL: a backslash, a
 # control character, a space at either end.
 _UNSAFE = re.compile(r"[\\\x00-\x1f\x7f]|^ | $")
 
 
-def _fold(text: str) -> str:
-    """`text` as the email pattern reads it: NFKC (full-width forms as ASCII),
-    the characters that draw nothing dropped (a soft hyphen, a zero-width space,
-    a variation selector, a filler), each space run one space, and no space
-    next to `@` or a dot."""
-    folded = unicodedata.normalize("NFKC", text)
-    drawn = "".join(
-        c
-        for c in folded
-        if unicodedata.category(c) not in _INVISIBLE and c not in _FILLERS
-    )
-    return _JOINS.sub(r"\1", _SPACES.sub(" ", drawn))
-
-
-def _spans(text: str) -> List[Tuple[int, int, str]]:
-    """`(start, end, kind)` of each match in the folded `text`, in text order."""
-    return [(m.start(), m.end(), "email") for m in _EMAIL.finditer(text)]
-
-
-def find(text: str) -> List[Tuple[str, str]]:
-    """The matches in `text` as `(match, kind)`, in text order, read folded."""
-    text = _fold(text)
-    return [(text[start:end], kind) for start, end, kind in _spans(text)]
-
-
 def normalize(text: str) -> str:
     """`text` in NFC, each whitespace run (no-break spaces too) one space, trimmed."""
     return " ".join(unicodedata.normalize("NFC", text).split())
-
-
-def _hits(texts: List[str]) -> Dict[int, str]:
-    """Per place in `texts` (a frame's blocks in page order), the kind of a match
-    it holds or is part of. Up to `MAX_JOINED` adjacent blocks without a match of
-    their own are also read as one text, in page order and, for two, the other
-    way round (a layout can show them reversed), so an email split over several
-    elements is found."""
-    folded = [_fold(text) for text in texts]
-    own = {n: spans[0][2] for n, spans in enumerate(map(_spans, folded)) if spans}
-    hits = dict(own)
-    for size in range(2, MAX_JOINED + 1):
-        for n in range(len(folded) - size + 1):
-            places = list(range(n, n + size))
-            if any(p in own for p in places):
-                continue
-            orders = [places, places[::-1]] if size == 2 else [places]
-            for order in orders:
-                starts, joined = [], ""
-                for p in order:
-                    starts.append(len(joined))
-                    joined += folded[p]
-                for start, end, kind in _spans(joined):
-                    parts = [
-                        p
-                        for p, at in zip(order, starts)
-                        if at < end and start < at + len(folded[p])
-                    ]
-                    if len(parts) > 1:
-                        for p in parts:
-                            hits.setdefault(p, kind)
-    return hits
 
 
 def _is_text(text: str) -> bool:
@@ -517,17 +424,12 @@ def _is_text(text: str) -> bool:
 # --- capture ------------------------------------------------------------------------
 
 
-class Locator(Protocol):
-    def count(self) -> int: ...
-
-
 class Frame(Protocol):
     def evaluate(self, expression: str) -> Any: ...
-    def locator(self, selector: str) -> Locator: ...
 
 
 class Page(Protocol):
-    # the main frame first; a frame's locators reach no other frame
+    # the main frame first
     @property
     def frames(self) -> Sequence[Frame]: ...
     @property
@@ -538,23 +440,19 @@ class Page(Protocol):
     def url(self) -> str: ...
     def wait_for_timeout(self, timeout: float) -> None: ...
     def wait_for_event(self, event: str, *, timeout: float) -> Any: ...
-    def screenshot(self, *, mask: Sequence[Locator], mask_color: str) -> bytes: ...
+    def screenshot(self) -> bytes: ...
 
 
 class Look:
-    """What a page shows: its declared language, the kind of each element to
-    mask by `(frame, css path)`, the seen text items without a match with the
+    """What a page shows: its declared language, the seen text items with the
     box of each in the image (`[x, y, width, height]`, or None in a child frame
-    or when the reader gives none), whether any seen block holds text, and
-    whether a match can't be masked by its element's box."""
+    or when the reader gives none), and whether any seen block holds text."""
 
     def __init__(self) -> None:
         self.lang: Optional[str] = None
-        self.masks: Dict[Tuple[Any, str], str] = {}
         self.items: List[str] = []
         self.boxes: List[Optional[List[int]]] = []
         self.text = False
-        self.unmaskable = False
 
 
 def _box(value: Any) -> Optional[List[int]]:
@@ -578,43 +476,32 @@ def _look(page: Page) -> Look:
             look.lang = str(read["lang"]).split(",")[0].strip() or None
         # a child frame's boxes are in its own viewport, not the image's
         blocks = [
-            (
-                normalize(b[0]),
-                b[1],
-                b[2],
-                _box(b[3]) if number == 0 else None,
-                b[4] is True,
-            )
-            for b in ((list(block) + [None, False])[:5] for block in read["blocks"])
+            (normalize(b[0]), b[1], _box(b[2]) if number == 0 else None)
+            for b in ((list(block) + [None])[:3] for block in read["blocks"])
         ]
-        texts = [block for block in blocks if block[2] in ("shown", "hidden")]
-        hits = _hits([block[0] for block in texts])
-        n, kept = -1, False
-        for text, path, kind, box, loose in blocks:
+        kept, pieces = False, 0
+        for text, kind, box in blocks:
             if kind == "part":
                 # a piece of the block before it, an item when that block is
-                if kept and _is_text(text) and len(look.items) < MAX_PAGE_ITEMS:
+                pieces += 1
+                if (
+                    kept
+                    and pieces <= MAX_BLOCK_PIECES
+                    and _is_text(text)
+                    and len(look.items) < MAX_PAGE_ITEMS
+                ):
                     look.items.append(text)
                     look.boxes.append(box)
                 continue
             if kind not in ("shown", "hidden"):
                 continue
-            n += 1
             seen = kind == "shown" and _is_text(text)
+            pieces = 0
             look.text = look.text or seen
-            kept = False
-            if n in hits:
-                look.masks.setdefault((frame, path), hits[n])
-                # a mask over its box would leave the email showing, or black
-                # out the whole page
-                look.unmaskable = look.unmaskable or loose or path == "body"
-            elif seen and len(look.items) < MAX_PAGE_ITEMS:
+            kept = seen and len(look.items) < MAX_PAGE_ITEMS
+            if kept:
                 look.items.append(text)
                 look.boxes.append(box)
-                kept = True
-        for _, path, kind, _, _ in blocks:
-            if kind == "field":
-                look.masks.setdefault((frame, path), kind)
     return look
 
 
@@ -639,8 +526,6 @@ def _row(status: str, reason: Optional[str] = None) -> Dict[str, Any]:
     return {
         "status": status,
         "reason": reason,
-        "masks": 0,
-        "masked": {},
         "language_mismatch": False,
         "texts": None,
     }
@@ -700,53 +585,23 @@ def _time_limit(seconds: float, expired: Callable[[], Any]) -> Iterator[None]:
             signal.signal(signal.SIGALRM, previous)
 
 
-def _freeze(context: Any, page: Any) -> Any:
-    """Stop the page's scripts and animations, so the reads and the shot see one
-    frame (content that moves between them can't slip past the masks); the
-    DevTools session."""
+def _freeze(context: Any, page: Any) -> None:
+    """Stop the page's scripts and animations, so the read and the shot see one
+    frame."""
     cdp = context.new_cdp_session(page)
     cdp.send("Emulation.setScriptExecutionDisabled", {"value": True})
     cdp.send("Animation.enable")
     cdp.send("Animation.setPlaybackRate", {"playbackRate": 0})
-    return cdp
-
-
-def _closed_hides(cdp: Any) -> bool:
-    """Whether a closed shadow root, which the page reader can't see into, holds
-    an email or an email, password or card field."""
-    root = cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"]
-    texts: List[str] = []
-    stack = [(root, False)]
-    while stack:
-        node, closed = stack.pop()
-        if closed and node.get("nodeType") == 3:
-            texts.append(str(node.get("nodeValue", "")))
-        if closed and node.get("nodeName") in ("INPUT", "TEXTAREA"):
-            values = node.get("attributes", [])
-            attrs = dict(zip(values[::2], values[1::2]))
-            kind = f"{attrs.get('type', '')} {attrs.get('autocomplete', '')}"
-            names = f"{attrs.get('name', '')} {attrs.get('id', '')}"
-            if _SECRET_KIND.search(kind) or _CARD_NAME.search(names):
-                return True
-            texts += [attrs.get("value", ""), attrs.get("placeholder", "")]
-        for shadow in node.get("shadowRoots", []):
-            stack.append((shadow, closed or shadow.get("shadowRootType") == "closed"))
-        stack += [(child, closed) for child in node.get("children", [])]
-        if "contentDocument" in node:
-            stack.append((node["contentDocument"], closed))
-    return bool(_hits(texts))
 
 
 def _screen(
     context: Any, url: str, image: Path, texts: Path, source_language: str
 ) -> Dict[str, Any]:
-    """Open `url` in `context`, then save its masked image: the screen's result row.
+    """Open `url` in `context`, then save its image: the screen's result row.
 
-    The image is written once the read after the shot finds nothing new to
-    mask. An `ok` screen in the source language with a seen item no mask
-    pattern matches also gets `texts`, those items as JSON; the row's `texts`
-    names the file. A navigation or other browser error raises Playwright's
-    `Error`.
+    An `ok` screen in the source language with a seen item also gets `texts`,
+    those items as JSON; the row's `texts` names the file. A navigation or other
+    browser error raises Playwright's `Error`.
     """
     origin = _origin(url)
     moved: List[bool] = []
@@ -758,31 +613,16 @@ def _screen(
         if status >= 400:
             return _row("error-page", f"http-{status}")
         page.wait_for_timeout(WAIT_MS)
-        cdp = _freeze(context, page)
-        if _closed_hides(cdp):
-            return _row("mask-not-kept", "unmaskable")
+        _freeze(context, page)
         look = _look(page)
-        locators = [frame.locator(path) for frame, path in look.masks]
-        counts = [locator.count() for locator in locators]
         # a redirect to another origin (an outside sign-in page) is not the app
         if moved or not _same(page.url, origin):
             return _row("error-page", "off-origin")
-        if 0 in counts:
-            return _row("mask-not-kept", "unlocatable")
-        if look.unmaskable:
-            return _row("mask-not-kept", "unmaskable")
-        png = page.screenshot(mask=locators, mask_color=MASK_COLOR)
+        png = page.screenshot()
         if moved or not _same(page.url, origin):
             return _row("error-page", "off-origin")
-        if set(_look(page).masks) - set(look.masks):
-            return _row("mask-not-kept", "unmasked-after")
         row = _row("ok" if look.text else "empty")
-        kinds = list(look.masks.values())
-        row.update(
-            masks=sum(counts),
-            masked={kind: kinds.count(kind) for kind in sorted(set(kinds))},
-            language_mismatch=language_mismatch(look.lang, source_language),
-        )
+        row["language_mismatch"] = language_mismatch(look.lang, source_language)
         if row["status"] == "ok":
             image.write_bytes(png)
         if row["status"] == "ok" and not row["language_mismatch"] and look.items:

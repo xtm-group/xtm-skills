@@ -25,7 +25,7 @@ A request to one skill, written as Markdown:
 ````markdown
 Capture 1 screen from `localhost:5173` (checkout) and upload it to Transifex project **acme/web-app**
 
-_Email addresses and password and card fields are blacked out; names and phone numbers stay visible, so use test data._
+_Screens are uploaded as shown, so use test data._
 
 Add screenshots of 1 screen? yes / no
 ````

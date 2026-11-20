@@ -802,8 +802,6 @@ PAGE = "browser.pages[0]"
     [
         (f"{PAGE}.items[2].id", "who", f"{PAGE}.items[2].id"),
         (f"{PAGE}.late_items[0].id", "i1", f"{PAGE}.late_items[0].id"),
-        (f"{PAGE}.unlocatable[1]", "gone", f"{PAGE}.unlocatable[1]"),
-        (f"{PAGE}.unlocatable[1]", {}, f"{PAGE}.unlocatable[1]"),
         (f"{PAGE}.items[1].id", ["who"], f"{PAGE}.items[1].id"),
         (f"{PAGE}.items[1].kind", "video", f"{PAGE}.items[1].kind"),
         (f"{PAGE}.items[2].value", None, f"{PAGE}.items[2].value"),

@@ -1,11 +1,11 @@
 {
   "mcp": {
     "attempts": 1,
-    "case_hash": "4ce7d456ef2b",
-    "claude_code": "2.1.328",
+    "case_hash": "3084339e5f47",
+    "claude_code": "2.1.329",
     "fingerprint": {
       "evals/cases/localization-context/expected/screenshots-upload-and-map-strings-after-yes/": "absent",
-      "evals/cases/localization-context/screenshots-upload-and-map-strings-after-yes.yaml": "25cc36936903",
+      "evals/cases/localization-context/screenshots-upload-and-map-strings-after-yes.yaml": "1e08c1ea97b5",
       "evals/fixtures/screenshots-app/": "f14724ec45eb",
       "evals/fixtures/shop-linked/": "67ac80da514c",
       "evals/stub-states/screenshots.json": "ff4036686f2f",
@@ -14,11 +14,10 @@
       "plugin/scripts/icu_parser.py": "223c07c06707",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
       "plugin/scripts/placeholders.py": "d98948d19dd3",
-      "plugin/scripts/presence.py": "af732d72db21",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
-      "plugin/skills/localization-context/": "b0629e75b2f6",
-      "plugin/skills/localization-context/scripts/capture_page.py": "dabe85711104",
+      "plugin/skills/localization-context/": "ac670e86c035",
+      "plugin/skills/localization-context/scripts/capture_page.py": "d4af8e5eef89",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",

@@ -27,7 +27,6 @@
           {"id": "card", "kind": "text", "text": "Card 4242 4242 4242 4242"},
           {"id": "card-field", "kind": "field", "label": "Card", "value": "4242", "placeholder": "Card number"}
         ],
-        "unlocatable": ["card", "card-field"],
         "late_items": [
           {"id": "toast", "kind": "text", "text": "Saved for ana@example.com"}
         ]

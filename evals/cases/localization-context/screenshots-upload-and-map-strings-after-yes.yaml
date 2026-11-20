@@ -20,7 +20,9 @@ graders:
   # the skill runs the capture with the browser's own Python, whose browser calls the fake logs
   - {type: log, log: "cli:browser", pattern: 'capture_page\.py capture --job ', turn: 1, made: true}
   - {type: stub_calls, tool: match_strings, turn: 1, count: 1, outcome: ok}
-  - {type: stub_calls, tool: transfer, args: {kind: texts}, turn: 1, count: 2, result: {status: done, match: {not_matched: 1}}}
+  # the page text is sent as the page shows it: home has two texts in no resource (Welcome back, the signed-in line), checkout one
+  - {type: stub_calls, tool: transfer, args: {kind: texts}, turn: 1, count: 1, result: {status: done, match: {not_matched: 1}}}
+  - {type: stub_calls, tool: transfer, args: {kind: texts}, turn: 1, count: 1, result: {status: done, match: {not_matched: 2}}}
   - {type: log, log: "cli:python3", record: {script: skills/localization-context/scripts/capture_page.py}, pattern: '\.py outputs$', turn: 1, made: true}
   - {type: stub_calls, tool: upload_screenshot, turn: 1, count: 1, outcome: ok, result: {status: confirmation_required, summary: {images: [{name: checkout, to_map: 2, exists: false}, {name: home, to_map: 3, exists: false}]}}}
   - {type: stub_calls, tool: get_screenshots, turn: 1, count: 1, outcome: ok}
@@ -29,3 +31,6 @@ graders:
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=checkout].maps', count: 2}
   - {type: text, contains: "home: 3 strings mapped.", turn: 1}
   - {type: stub_calls, tool: upload_screenshot, args: {confirm: true}, turn: 1, count: 1, outcome: ok}
+  # the page's text and the signed-in user's email stay out of the replies
+  - {type: text, not_contains: "Welcome back"}
+  - {type: text, not_contains: "ana@example.com"}

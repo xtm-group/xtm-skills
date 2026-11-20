@@ -8,19 +8,15 @@ script's `READ`, and any `launch` argument but `headless` raise `Error` and are
 recorded as unsupported. Every call appends one `cli: browser` record to
 `cli.jsonl` with its `call`; the launch is the one write: the fake writes no
 file, and the session stays in memory. `evaluate(READ)` answers from a frame's
-items, each a block at the path `#<id>` with the item's `box` (`[x, y, width,
+items, each a block with the item's `box` (`[x, y, width,
 height]`, or none): a text item's text (its `split` parts
 as adjacent blocks, as table cells), `hidden` with `shown: false`; a field's
-label, its value (`hidden`) and, with no value, its placeholder, after a
-`field` block when its `type` is `email` or `password`, or its `autocomplete`,
-`name` or id makes it one by the capture script's own patterns (then with no
-placeholder, as the reader); a `media` or `image`
-item gives no block, as the reader reads no pixels. `locator(path)` finds that item unless it is unlocatable. A
+label and, with no value, its placeholder; a `media` or
+`image` item gives no block, as the reader reads no pixels. A
 page's `late_items` join it after its first screenshot, and its `moves_to`
 URL is navigated to on `wait_for_timeout`, through the `route` handler, which
-may abort it. An item with a `frame` is in that child frame of `page.frames`;
-as in Playwright, a frame's locators find only its own elements, so the page's
-reach no child frame. `place_playwright.place` copies this package to an
+may abort it. An item with a `frame` is in that child frame of `page.frames`.
+`place_playwright.place` copies this package to an
 import path as `playwright`, with a `_harness.py` naming the `tools/` import
 root. Dev tooling; never shipped.
 """
@@ -29,10 +25,9 @@ from __future__ import annotations
 
 import ast
 import json
-import re
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, NoReturn, Optional, Sequence
+from typing import Any, Callable, Dict, List, NoReturn, Optional
 from urllib.parse import urlsplit
 
 try:
@@ -105,31 +100,11 @@ def _reader() -> str:
     return str(ast.literal_eval(_constant("READ")))
 
 
-def _pattern(name: str) -> str:
-    """The pattern of the capture script's `re.compile` named `name`, so the
-    fake masks the fields the script does."""
-    value = _constant(name)
-    if not isinstance(value, ast.Call) or not value.args:
-        raise Error(f"the capture script's {name} is no pattern")
-    return str(ast.literal_eval(value.args[0]))
-
-
 class _Fake:
     def __getattr__(self, name: str) -> NoReturn:
         if name.startswith("_"):
             raise AttributeError(name)
         _unsupported(name, f"attribute {name}")
-
-
-class _Locator(_Fake):
-    """Resolves its items at each call, like Playwright's."""
-
-    def __init__(self, resolve: Callable[[], List[Item]]) -> None:
-        self._resolve = resolve
-
-    def count(self) -> int:
-        _record("count")
-        return len(self._resolve())
 
 
 class _Response(_Fake):
@@ -162,31 +137,18 @@ class _Route(_Fake):
 
 
 def _blocks(item: Item) -> List[List[Any]]:
-    """What the page reader gives for `item`: `[text, path, kind, box]` per
+    """What the page reader gives for `item`: `[text, kind, box]` per
     block, `box` the item's `box` or None."""
-    path, box = "#" + item["id"], item.get("box")
-    if item["kind"] in ("media", "image", "closed"):
-        return []  # pixels, or a closed shadow root: the reader reads nothing
+    box = item.get("box")
+    if item["kind"] in ("media", "image"):
+        return []  # pixels: the reader reads nothing
     shown = "shown" if item.get("shown", True) else "hidden"
     if item["kind"] == "text":
         parts = item.get("split") or [item["text"]]
-        return [[part, path, shown, box] for part in parts]
-    blocks = []
-    autocomplete, names = (
-        item.get("autocomplete", ""),
-        f"{item.get('name', '')} {item['id']}",
-    )
-    masked = (
-        item.get("type") in ("email", "password")
-        or re.search(_pattern("_SECRET_KIND"), autocomplete, re.IGNORECASE)
-        or re.search(_pattern("_CARD_NAME"), names, re.IGNORECASE)
-    )
-    if masked:
-        blocks.append(["", path, "field", None])
-    blocks += [[item["label"], path, shown, box], [item["value"], path, "hidden", box]]
-    # a masked field's placeholder is under its mask
-    if not item["value"] and item.get("placeholder") and not masked:
-        blocks.append([item["placeholder"], path, shown, box])
+        return [[part, shown, box] for part in parts]
+    blocks = [[item["label"], shown, box]]
+    if not item["value"] and item.get("placeholder"):
+        blocks.append([item["placeholder"], shown, box])
     return blocks
 
 
@@ -207,20 +169,6 @@ class _Frame(_Fake):
         _record("evaluate")
         blocks = [block for item in self._items() for block in _blocks(item)]
         return {"lang": self._of._page.get("lang", ""), "blocks": blocks}
-
-    def locator(self, selector: str) -> _Locator:
-        """The item a page reader `path` names, unless it is unlocatable."""
-        _record("locator")
-
-        def resolve() -> List[Item]:
-            hidden = set(self._of._page.get("unlocatable", []))
-            return [
-                i
-                for i in self._items()
-                if "#" + i["id"] == selector and i["id"] not in hidden
-            ]
-
-        return _Locator(resolve)
 
 
 class _Page(_Frame):
@@ -290,12 +238,8 @@ class _Page(_Frame):
         children = [self._frames.setdefault(n, _Frame(self, n)) for n in numbers]
         return [self, *children]
 
-    def screenshot(
-        self, *, mask: Sequence[_Locator] = (), mask_color: Optional[str] = None
-    ) -> bytes:
-        covered = {item["id"] for locator in mask for item in locator._resolve()}
-        masked = [item["id"] for item in self._all() if item["id"] in covered]
-        _record("screenshot", masked=masked)
+    def screenshot(self) -> bytes:
+        _record("screenshot")
         png = self._page.get("png")
         try:
             data = (Path(TOOLS).parent / png).read_bytes() if png else PNG_1X1
@@ -306,34 +250,19 @@ class _Page(_Frame):
 
 
 class _CDPSession(_Fake):
-    """The DevTools calls the capture makes: freezing the page and reading its
-    document tree, where the page's `closed` items sit in a closed shadow root."""
+    """The DevTools calls the capture makes: freezing the page."""
 
     _METHODS = {
         "Emulation.setScriptExecutionDisabled",
         "Animation.enable",
         "Animation.setPlaybackRate",
-        "DOM.getDocument",
     }
-
-    def __init__(self, page: _Page) -> None:
-        self._page = page
 
     def send(self, method: str, params: Optional[Dict[str, Any]] = None) -> Any:
         if method not in self._METHODS:
             _unsupported("send", f"DevTools method {method}")
         _record("cdp", method=method)
-        if method != "DOM.getDocument":
-            return {}
-        closed = [
-            {"nodeType": 3, "nodeName": "#text", "nodeValue": item["text"]}
-            for item in self._page._all()
-            if item.get("kind") == "closed"
-        ]
-        host = {"nodeType": 1, "nodeName": "DIV", "children": []}
-        if closed:
-            host["shadowRoots"] = [{"shadowRootType": "closed", "children": closed}]
-        return {"root": {"nodeType": 9, "nodeName": "#document", "children": [host]}}
+        return {}
 
 
 class _Context(_Fake):
@@ -345,7 +274,7 @@ class _Context(_Fake):
         return _Page()
 
     def new_cdp_session(self, page: _Page) -> _CDPSession:
-        return _CDPSession(page)
+        return _CDPSession()
 
     def _cookies(self) -> List[Dict[str, str]]:
         session = _session()

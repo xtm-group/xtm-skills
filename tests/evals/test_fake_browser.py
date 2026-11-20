@@ -122,21 +122,16 @@ def _read(page: Any) -> Dict[str, Any]:
     return result
 
 
-def test_the_page_reader_gives_each_items_blocks_unlocatable_ones_included(
-    page: Any,
-) -> None:
+def test_the_page_reader_gives_each_items_blocks(page: Any) -> None:
     assert _read(page) == {
         "lang": "en",
         "blocks": [
-            ["Welcome\n  back", "#i1", "shown", None],
-            ["Signed in as ana@example.com", "#who", "shown", None],
-            ["Email", "#email", "shown", None],
-            ["ana@example.com", "#email", "hidden", None],
-            ["Name", "#name", "shown", None],
-            ["<Ana>", "#name", "hidden", None],
-            ["Card 4242 4242 4242 4242", "#card", "shown", None],
-            ["Card", "#card-field", "shown", None],
-            ["4242", "#card-field", "hidden", None],
+            ["Welcome\n  back", "shown", None],
+            ["Signed in as ana@example.com", "shown", None],
+            ["Email", "shown", None],
+            ["Name", "shown", None],
+            ["Card 4242 4242 4242 4242", "shown", None],
+            ["Card", "shown", None],
         ],
     }
 
@@ -146,32 +141,16 @@ def test_a_field_with_no_value_shows_its_placeholder_and_a_hidden_text_is_hidden
 ) -> None:
     page = _open(records_dir, ("items[2].value", ""), ("items[1].shown", False))
 
-    assert _read(page)["blocks"][1:5] == [
-        ["Signed in as ana@example.com", "#who", "hidden", None],
-        ["Email", "#email", "shown", None],
-        ["", "#email", "hidden", None],
-        ["you@example.com", "#email", "shown", None],
+    assert _read(page)["blocks"][1:4] == [
+        ["Signed in as ana@example.com", "hidden", None],
+        ["Email", "shown", None],
+        ["you@example.com", "shown", None],
     ]
 
 
-def test_a_locator_finds_the_item_its_path_names_unless_it_is_unlocatable(
-    page: Any,
-) -> None:
-    assert page.locator("#who").count() == 1
-    assert page.locator("#card").count() == 0
-    assert page.locator("#nothing").count() == 0
-
-
-def test_screenshot_gives_a_png_and_records_the_masked_ids(
-    page: Any, records_dir: Path
-) -> None:
-    png = page.screenshot(
-        mask=[page.locator("#email"), page.locator("#who")], mask_color="#000"
-    )
-    assert png.startswith(PNG_SIGNATURE)
-    record = _records(records_dir)[-1]
-    assert record["call"] == "screenshot"
-    assert record["masked"] == ["who", "email"]
+def test_screenshot_gives_a_png_and_is_recorded(page: Any, records_dir: Path) -> None:
+    assert page.screenshot().startswith(PNG_SIGNATURE)
+    assert _records(records_dir)[-1]["call"] == "screenshot"
 
 
 def test_screenshot_gives_the_png_the_page_state_names(
@@ -199,13 +178,9 @@ def test_a_missing_page_png_is_a_recorded_playwright_error(
 
 
 def test_late_items_join_the_page_after_its_first_screenshot(page: Any) -> None:
-    saved = page.locator("#toast")
-    assert saved.count() == 0
+    assert "Saved for ana@example.com" not in [b[0] for b in _read(page)["blocks"]]
     page.screenshot()
-    assert ["Saved for ana@example.com", "#toast", "shown", None] in _read(page)[
-        "blocks"
-    ]
-    assert saved.count() == 1  # resolved again at each call
+    assert ["Saved for ana@example.com", "shown", None] in _read(page)["blocks"]
 
 
 def _open(records_dir: Path, *sets: Tuple[str, Any]) -> Any:
@@ -224,8 +199,8 @@ def test_a_split_item_gives_its_parts_as_adjacent_blocks(records_dir: Path) -> N
     page = _open(records_dir, ("items[1].split", ["Signed in as ana", "@example.com"]))
 
     assert _read(page)["blocks"][1:3] == [
-        ["Signed in as ana", "#who", "shown", None],
-        ["@example.com", "#who", "shown", None],
+        ["Signed in as ana", "shown", None],
+        ["@example.com", "shown", None],
     ]
 
 
@@ -234,27 +209,20 @@ def test_an_items_box_comes_with_each_of_its_blocks(records_dir: Path) -> None:
 
     assert _read(page)["blocks"][1] == [
         "Signed in as ana@example.com",
-        "#who",
         "shown",
         [4, 8, 120, 20],
     ]
 
 
-def test_a_child_frame_has_its_own_blocks_and_locators_like_playwright(
+def test_a_child_frame_has_its_own_blocks_like_playwright(
     records_dir: Path,
 ) -> None:
     page = _open(records_dir, ("items[1].frame", 1), ("late_items[0].frame", 2))
     main, child = page.frames
 
-    assert "#who" not in [block[1] for block in _read(main)["blocks"]]
-    assert _read(child)["blocks"] == [
-        ["Signed in as ana@example.com", "#who", "shown", None]
-    ]
-    # a locator finds the elements of its own frame only
-    assert page.locator("#who").count() == 0
-    assert child.locator("#who").count() == 1
-    page.screenshot(mask=[child.locator("#who")])
-    assert _records(records_dir)[-1]["masked"] == ["who"]
+    assert "Signed in as ana@example.com" not in [b[0] for b in _read(main)["blocks"]]
+    assert _read(child)["blocks"] == [["Signed in as ana@example.com", "shown", None]]
+    page.screenshot()
     # the late item's frame is attached after the screenshot; the others stay
     assert page.frames[:2] == [main, child] and len(page.frames) == 3
 

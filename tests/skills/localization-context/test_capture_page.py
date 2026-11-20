@@ -1,4 +1,4 @@
-"""Tests for the capture script: the mask patterns and `capture` on the fake Playwright."""
+"""Tests for the capture script: `capture` on the fake Playwright, the page reader in Chromium."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from unittest.mock import Mock
 import capture_page
 import pytest
 import script_result
-from capture_page import find, language_mismatch
+from capture_page import language_mismatch
 from evals.fakes import fake_playwright, place_playwright
 from evals.fakes.fake_playwright import sync_api
 
@@ -34,69 +34,6 @@ SESSION = {
 Capture = Callable[..., Tuple[object, Dict[str, Any]]]
 POSIX = pytest.mark.skipif(os.name == "nt", reason="sends POSIX signals")
 PAGE = Path(__file__).resolve().parents[2] / "fixtures" / "capture" / "page.html"
-
-
-# masks: the patterns
-
-
-@pytest.mark.parametrize(
-    ("text", "match"),
-    [
-        ("ana@example.com", "ana@example.com"),
-        ("5551234567@example.com", "5551234567@example.com"),
-        (
-            "Write to Ana.Lopez+news@Mail.Example.co.uk.",
-            "Ana.Lopez+news@Mail.Example.co.uk",
-        ),
-        ("ana\u00ad@example.com", "ana@example.com"),
-        ("ana\u200b@example.com", "ana@example.com"),
-        ("\uff41\uff4e\uff41\uff20example.com", "ana@example.com"),
-        ("Write to ana.lopez@example.\ncom for help", "ana.lopez@example.com"),
-    ],
-    ids=[
-        "plain",
-        "digits",
-        "plus-and-subdomain",
-        "soft-hyphen",
-        "zero-width",
-        "full-width",
-        "broken-at-a-dot",
-    ],
-)
-def test_an_email_is_found_also_when_format_characters_or_wide_forms_hide_it(
-    text: str, match: str
-) -> None:
-    assert find(text) == [(match, "email")]
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Follow @ana or ana@localhost",
-        "Event on 2026-11-07, 2026-11-14 and 2026-11-21",
-        "Call +30 210 123 4567",
-        "Card 4111 1111 1111 1111",
-        "Token: ghp_E2Eplanted0123456789abcdefABCDEF0123",
-        "Total 1 234 567,89 \u20ac",
-        "Order #1234567",
-    ],
-)
-def test_only_emails_are_found_never_dates_numbers_or_tokens(text: str) -> None:
-    assert find(text) == []
-
-
-def test_every_email_of_a_text_is_found_in_text_order() -> None:
-    text = "Write ana@example.com or bo@example.org"
-
-    assert find(text) == [("ana@example.com", "email"), ("bo@example.org", "email")]
-
-
-def test_long_text_is_read_in_linear_time() -> None:
-    text = "a." * 100_000 + "@" + "b-" * 100_000
-    start = time.perf_counter()
-
-    assert find(text) == []
-    assert time.perf_counter() - start < 10
 
 
 def test_import_loads_no_network_module_and_starts_no_process() -> None:
@@ -124,11 +61,6 @@ def test_import_loads_no_network_module_and_starts_no_process() -> None:
 # the page reader
 
 
-def test_the_page_reader_finds_fields_by_the_scripts_own_patterns() -> None:
-    assert f"/{capture_page._SECRET_KIND.pattern}/i" in capture_page.READ
-    assert f"/{capture_page._CARD_NAME.pattern}/i" in capture_page.READ
-
-
 class _Read:
     """A page of one frame whose reader gives `blocks`."""
 
@@ -140,35 +72,19 @@ class _Read:
         return {"lang": "en", "blocks": self.blocks}
 
 
-def test_the_pieces_of_a_block_are_items_only_when_the_block_is_one() -> None:
+def test_the_pieces_of_a_block_are_items_when_the_block_is_an_item() -> None:
     page = _Read(
         [
-            ["Home Help", "body > *:nth-child(1)", "shown", None, False],
-            ["Help", "body > *:nth-child(1)", "part", None, False],
-            [
-                "Mail ana@example.com Help",
-                "body > *:nth-child(2)",
-                "shown",
-                None,
-                False,
-            ],
-            ["ana@example.com", "body > *:nth-child(2)", "part", None, False],
+            ["Home Help", "shown", None],
+            ["Help", "part", None],
+            ["Not seen Help", "hidden", None],
+            ["Help", "part", None],
         ]
     )
 
     look = capture_page._look(page)  # type: ignore[arg-type]
 
     assert look.items == ["Home Help", "Help"]
-
-
-def test_an_email_split_over_adjacent_blocks_marks_both_of_them() -> None:
-    texts = ["Contact", "ana@example.com", "cell.bo", "@example.com"]
-    texts += ["2026-11-07", "2026-11-14", "2026-11-21", "+30 210 123 4567"]
-
-    # a block holding its own match keeps its neighbour unmarked; the date just
-    # after a split email's last part is masked with it (it could precede it on
-    # screen); the other dates and the phone stay
-    assert capture_page._hits(texts) == {1: "email", 2: "email", 3: "email", 4: "email"}
 
 
 @pytest.mark.parametrize(
@@ -213,10 +129,8 @@ def _row(
     name: str,
     status: str = "ok",
     reason: Optional[str] = None,
-    masks: int = 0,
     mismatch: bool = False,
     texts: int = 0,
-    masked: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Any]:
     """A summary row; `texts` is the number of the screen's texts file, as it is on disk."""
     data = Path(f"texts-{texts}.json").read_bytes() if texts else None
@@ -224,8 +138,6 @@ def _row(
         "name": name,
         "status": status,
         "reason": reason,
-        "masks": masks,
-        "masked": masked or {},
         "language_mismatch": mismatch,
         "texts": data
         and {
@@ -243,10 +155,9 @@ def _records(tmp_path: Path) -> List[Dict[str, Any]]:
     return [json.loads(line) for line in lines]
 
 
-def _shots(tmp_path: Path) -> List[List[str]]:
-    """The masked items of each screenshot taken."""
-    rows = _records(tmp_path)
-    return [row["masked"] for row in rows if row["call"] == "screenshot"]
+def _shots(tmp_path: Path) -> int:
+    """The number of screenshots taken."""
+    return sum(row["call"] == "screenshot" for row in _records(tmp_path))
 
 
 def _spy(
@@ -444,7 +355,7 @@ def test_an_unknown_navigation_error_leaves_that_screen_unreachable(
         _row("unsafe", "unreachable", "navigation-error"),
         _row("home", texts=2),
     ]
-    assert _shots(tmp_path) == [[]]
+    assert _shots(tmp_path) == 1
 
 
 @pytest.mark.parametrize(
@@ -501,10 +412,9 @@ def test_a_browser_that_does_not_start_is_missing_or_a_launch_error(
     assert capture([], [_screen("home", "/")]) == (1, {"error": error})
 
 
-def test_each_screen_gets_its_image_with_every_match_masked(
-    capture: Capture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_each_screen_gets_its_image_and_its_texts(
+    capture: Capture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    shots = _spy(monkeypatch, sync_api._Page, "screenshot")
     goto = sync_api._Page.goto
 
     def slow(self: Any, url: str, **options: Any) -> Any:
@@ -517,8 +427,6 @@ def test_each_screen_gets_its_image_with_every_match_masked(
         "/",
         "Welcome",
         {"id": "who", "kind": "text", "text": "Signed in as ana@example.com"},
-        {"id": "tel", "kind": "text", "text": "Call +30 210 123 4567"},
-        _field("email", "ana@example.com"),
         _field("name", "Ana"),
     )
     screens = [
@@ -536,19 +444,13 @@ def test_each_screen_gets_its_image_with_every_match_masked(
             "base": "ok",
             "signed_in": False,
             "screens": [
-                _row("home", masks=2, texts=1, masked={"email": 2}),
+                _row("home", texts=1),
                 _row("plain", texts=2),
                 _row("gone", "error-page", "http-404"),
                 _row("slow", "unreachable", "timeout"),
             ],
         },
     )
-    # a phone number is not masked
-    assert _shots(tmp_path) == [
-        ["who", "email"],
-        [],
-    ]
-    assert {shot["mask_color"] for shot in shots} == {"#000000"}
     assert sorted(os.listdir(".")) == [
         "boxes-1.json",
         "boxes-2.json",
@@ -559,24 +461,6 @@ def test_each_screen_gets_its_image_with_every_match_masked(
         "texts-1.json",
         "texts-2.json",
     ]
-
-
-def test_a_closed_shadow_root_holding_an_email_discards_the_screen(
-    capture: Capture, tmp_path: Path
-) -> None:
-    closed = {"id": "card", "kind": "closed", "text": "Mail ana@example.com"}
-    pages = [
-        _page("/", "Hi", closed),
-        _page("/plain", "Hi", {**closed, "text": "Hello"}),
-    ]
-
-    _, result = capture(pages, [_screen("home", "/"), _screen("plain", "/plain")])
-
-    assert result["screens"] == [
-        _row("home", "mask-not-kept", "unmaskable"),
-        _row("plain", texts=2),
-    ]
-    assert len(_shots(tmp_path)) == 1
 
 
 def test_the_page_is_frozen_before_it_is_read_and_shot(
@@ -637,140 +521,19 @@ def test_a_screen_over_the_time_limit_ends_the_run_keeping_the_screens_done(
     assert [t[0] for t in timers] == [capture_page.STOP_S]
 
 
-def test_email_and_password_fields_are_masked_whole_even_when_empty(
-    capture: Capture, tmp_path: Path
+def test_a_field_with_no_value_gives_its_placeholder_as_an_item(
+    capture: Capture,
 ) -> None:
     page = _page(
         "/",
         "Sign in",
-        _field("mail", "", type="email"),
-        _field("pass", "", type="password"),
-        _field("name", "Ana"),
+        _field("mail", "", placeholder="you@example.com"),
+        _field("name", "Ana", placeholder="Your name"),
     )
 
-    _, result = capture([page], [_screen("home", "/")])
+    capture([page], [_screen("home", "/")])
 
-    assert result["screens"] == [_row("home", masks=2, texts=1, masked={"field": 2})]
-    assert _shots(tmp_path) == [["mail", "pass"]]
-
-
-def test_card_fields_are_masked_whole_even_when_empty(
-    capture: Capture, tmp_path: Path
-) -> None:
-    page = _page(
-        "/",
-        "Pay",
-        _field("number", "4111 1111 1111 1111", autocomplete="cc-number"),
-        _field("expiry", "", autocomplete="billing cc-exp"),
-        _field("stripe", "", name="cardnumber"),
-        _field("cvv", "123"),
-        _field("card", "4111 1111 1111 1111", name="card_no"),
-        _field("code", "", name="securityCode", placeholder="CVC"),
-        _field("city", "Athens", name="city"),
-    )
-
-    _, result = capture([page], [_screen("pay", "/")])
-
-    assert result["screens"] == [_row("pay", masks=6, texts=1, masked={"field": 6})]
-    assert _shots(tmp_path) == [["number", "expiry", "stripe", "cvv", "card", "code"]]
-    assert "CVC" not in (_texts(1) or [])
-
-
-def test_a_closed_shadow_root_holding_a_card_field_is_found() -> None:
-    def document(attributes: List[str]) -> Mock:
-        field = {"nodeName": "INPUT", "attributes": attributes}
-        host = {"shadowRoots": [{"shadowRootType": "closed", "children": [field]}]}
-        cdp = Mock()
-        cdp.send.return_value = {"root": {"children": [host]}}
-        return cdp
-
-    assert capture_page._closed_hides(document(["autocomplete", "cc-number"]))
-    assert capture_page._closed_hides(document(["name", "cvc"]))
-    assert not capture_page._closed_hides(document(["name", "city", "value", "Athens"]))
-
-
-def test_a_placeholder_is_masked(capture: Capture, tmp_path: Path) -> None:
-    page = _page("/", "Hi", _field("email", "", placeholder="you@example.com"))
-
-    _, result = capture([page], [_screen("home", "/")])
-
-    assert result["screens"] == [_row("home", masks=1, texts=1, masked={"email": 1})]
-    assert _shots(tmp_path) == [["email"]]
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [{}, {"text": "To bo@x.io", "split": ["To bo", "@x.io"]}, {"frame": 1}],
-    ids=["text-node", "split", "child-frame"],
-)
-def test_an_unlocatable_match_takes_no_screenshot(
-    capture: Capture, tmp_path: Path, extra: Dict[str, Any]
-) -> None:
-    mail = {"id": "mail", "kind": "text", "text": "Mail ana@example.com", **extra}
-
-    _, result = capture(
-        [_page("/", mail, unlocatable=["mail"])], [_screen("home", "/")]
-    )
-
-    assert result["screens"] == [_row("home", "mask-not-kept", "unlocatable")]
-    assert _shots(tmp_path) == []
-
-
-@pytest.mark.parametrize(
-    "late",
-    [
-        "Saved for bo@example.com",
-        "Saved for ana@example.com",
-        _field("mail", "bo@example.com"),
-        {"id": "split", "kind": "text", "text": "bo@x.io", "split": ["bo", "@x.io"]},
-        {"id": "framed", "kind": "text", "text": "Saved for bo@x.io", "frame": 1},
-    ],
-    ids=["new-match", "more-elements", "field", "split", "child-frame"],
-)
-def test_a_match_after_the_screenshot_discards_the_image(
-    capture: Capture, tmp_path: Path, late: Any
-) -> None:
-    page = _page("/", "Signed in as ana@example.com", late_items=[late])
-
-    _, result = capture([page], [_screen("home", "/")])
-
-    assert result["screens"] == [_row("home", "mask-not-kept", "unmasked-after")]
-    assert len(_shots(tmp_path)) == 1
-    assert sorted(os.listdir(".")) == [JOB, RESULT]
-
-
-def test_a_match_split_over_child_elements_is_masked_and_left_out_of_the_texts(
-    capture: Capture, tmp_path: Path
-) -> None:
-    mail = {"id": "mail", "kind": "text", "text": "john.doe@example.com"}
-    split = {"split": ["john.doe", "@example.com"]}
-    # a label whose neighbour holds an email itself stays a text
-    contact = {"id": "c", "kind": "text", "text": "Contact", "split": ["Contact"]}
-    known = {"id": "known", "kind": "text", "text": "ana@example.com"}
-    page = _page("/", "Welcome", {**mail, **split}, contact, known)
-
-    _, result = capture([page], [_screen("home", "/")])
-
-    # the blocks next to a split email are masked with it: they may be part of it
-    assert result["screens"] == [_row("home", masks=4, masked={"email": 4})]
-    assert _shots(tmp_path) == [["i1", "mail", "c", "known"]]
-    assert _texts(1) is None
-
-
-def test_a_match_in_a_child_frame_is_masked_by_that_frames_locators(
-    capture: Capture, tmp_path: Path
-) -> None:
-    receipt = {"id": "receipt", "kind": "text", "text": "To bo@x.io", "frame": 1}
-    secret = {**_field("pass", "", type="password"), "frame": 1}
-
-    _, result = capture(
-        [_page("/", "Welcome", receipt, secret)], [_screen("home", "/")]
-    )
-
-    masked = {"email": 1, "field": 1}
-    assert result["screens"] == [_row("home", masks=2, texts=1, masked=masked)]
-    assert _shots(tmp_path) == [["receipt", "pass"]]
-    assert _texts(1) == ["Welcome", "pass"]
+    assert _texts(1) == ["Sign in", "mail", "you@example.com", "name"]
 
 
 def test_only_captures_the_named_screen(capture: Capture, tmp_path: Path) -> None:
@@ -781,7 +544,7 @@ def test_only_captures_the_named_screen(capture: Capture, tmp_path: Path) -> Non
     )
 
     assert result["screens"] == [_row("cart", texts=2)]
-    assert _shots(tmp_path) == [[]]
+    assert _shots(tmp_path) == 1
 
 
 def test_login_screens_get_the_session_of_a_visible_sign_in_first(
@@ -909,7 +672,7 @@ def test_a_redirect_to_another_origin_is_skipped_unshot(
         _row("home", texts=1),
         _row("account", "error-page", "off-origin"),
     ]
-    assert _shots(tmp_path) == [[]]
+    assert _shots(tmp_path) == 1
     assert not Path("screen-2.png").exists()
 
 
@@ -929,7 +692,7 @@ def test_a_late_navigation_to_another_origin_is_blocked_and_skipped(
     ]
     calls = [row["call"] for row in _records(tmp_path)]
     assert (calls.count("abort"), calls.count("continue")) == (1, 1)
-    assert _shots(tmp_path) == [[]]
+    assert _shots(tmp_path) == 1
 
 
 @pytest.mark.parametrize(
@@ -991,7 +754,7 @@ def test_a_default_port_is_the_origin_a_browser_requests() -> None:
     )
 
 
-def test_text_that_is_not_seen_is_masked_but_sent_nowhere(capture: Capture) -> None:
+def test_text_that_is_not_seen_is_sent_nowhere(capture: Capture) -> None:
     items = [
         "Welcome",
         {"id": "aside", "kind": "text", "text": "Below the fold", "shown": False},
@@ -1002,8 +765,8 @@ def test_text_that_is_not_seen_is_masked_but_sent_nowhere(capture: Capture) -> N
 
     _, result = capture([_page("/", *items)], [_screen("home", "/")])
 
-    # canvas and images are neither masked nor read
-    assert result["screens"] == [_row("home", masks=1, texts=1, masked={"email": 1})]
+    # canvas and images are not read
+    assert result["screens"] == [_row("home", texts=1)]
     assert _texts(1) == ["Welcome"]
 
 
@@ -1034,17 +797,6 @@ def test_a_page_item_with_a_lone_surrogate_still_gets_a_texts_file(
     assert json.loads(Path("texts-1.json").read_text(encoding="utf-8")) == ["Hi ?"]
 
 
-def test_an_email_hidden_by_a_soft_hyphen_is_masked(
-    capture: Capture, tmp_path: Path
-) -> None:
-    who = {"id": "who", "kind": "text", "text": "Signed in as ana\u00ad@example.com"}
-
-    capture([_page("/", "Hi", who)], [_screen("home", "/")])
-
-    assert _shots(tmp_path) == [["who"]]
-    assert _texts(1) == ["Hi"]
-
-
 @pytest.mark.parametrize(
     ("call", "message", "reason"),
     [
@@ -1066,8 +818,7 @@ def test_a_browser_error_on_a_screen_skips_only_that_screen(
     original = getattr(sync_api._Page, call)
 
     def broken(self: Any, *args: Any, **options: Any) -> Any:
-        # `evaluate` breaks only when read again after the screenshot
-        if self._page["path"] == "/" and (call == "screenshot" or self._shot):
+        if self._page["path"] == "/":
             raise sync_api.Error(message)
         return original(self, *args, **options)
 
@@ -1120,27 +871,14 @@ def test_the_session_is_in_no_output_or_file_also_after_an_exception(
     assert len(closed) == 2  # the visible window's browser and the headless one
 
 
-def test_a_page_with_no_text_is_empty_unless_a_mask_is_not_kept(
-    capture: Capture,
-) -> None:
-    mail = {"id": "mail", "kind": "text", "text": "ana@example.com"}
+def test_a_page_with_no_text_is_empty(capture: Capture) -> None:
     number = {"id": "num", "kind": "text", "text": "5551234567"}
-    pages = [
-        _page("/", title=""),
-        _page("/mail", mail, unlocatable=["mail"], title=""),
-        _page("/digits", number, title=""),
-    ]
-    screens = [
-        _screen("home", "/"),
-        _screen("mail", "/mail"),
-        _screen("digits", "/digits"),
-    ]
+    pages = [_page("/", title=""), _page("/digits", number, title="")]
 
-    _, result = capture(pages, screens)
+    _, result = capture(pages, [_screen("home", "/"), _screen("digits", "/digits")])
 
     assert [(s["name"], s["status"]) for s in result["screens"]] == [
         ("home", "empty"),
-        ("mail", "mask-not-kept"),
         ("digits", "empty"),
     ]
     assert sorted(os.listdir(".")) == [JOB, RESULT]
@@ -1174,7 +912,7 @@ def _texts(number: int) -> Optional[List[str]]:
     return items
 
 
-def test_an_ok_screen_gets_a_texts_file_of_its_items_without_a_match_or_a_url(
+def test_an_ok_screen_gets_a_texts_file_of_its_items_without_a_url(
     capture: Capture,
 ) -> None:
     page = _page(
@@ -1189,24 +927,19 @@ def test_an_ok_screen_gets_a_texts_file_of_its_items_without_a_match_or_a_url(
 
     _, result = capture([page], [_screen("home", "/?ref=mail-42")])
 
-    # the text blocks and the fields' labels in page order; no field value; a
-    # phone number is no match
+    # the text blocks and the fields' labels in page order; no field value
     greek = "\u039a\u03b1\u03bb\u03ce\u03c2"
-    assert _texts(1) == ["Welcome", greek, "Call +30 210 123 4567", "email", "mail"]
+    assert _texts(1) == [
+        "Welcome",
+        greek,
+        "Signed in as ana@example.com",
+        "Call +30 210 123 4567",
+        "email",
+        "mail",
+    ]
     assert greek in Path("texts-1.json").read_text(encoding="utf-8")
     assert result["screens"][0]["texts"] == _row("home", texts=1)["texts"]
     assert _saved()["screens"][0]["texts"] == _row("home", texts=1)["texts"]
-
-
-def test_an_item_is_cut_after_the_mask_patterns_are_checked(capture: Capture) -> None:
-    # an email at character 495 would be cut to a fragment of itself
-    straddling = "word " * 99 + "ana@example.com " + "tail " * 17 + "tail"
-    clean = "word " * 120
-
-    capture([_page("/", straddling, clean)], [_screen("home", "/")])
-
-    assert _texts(1) == [clean.strip()[: capture_page.ITEM_CUT]]
-    assert "ana@" not in Path("texts-1.json").read_text(encoding="utf-8")
 
 
 def test_a_texts_file_of_the_most_items_stays_under_the_size_limit(
@@ -1222,31 +955,21 @@ def test_a_texts_file_of_the_most_items_stays_under_the_size_limit(
     assert Path("texts-1.json").stat().st_size <= 4 * 1024 * 1024
 
 
-def test_a_screen_that_is_not_ok_or_has_no_item_left_gets_no_texts_file(
+def test_a_screen_that_is_not_ok_or_in_another_language_gets_no_texts_file(
     capture: Capture,
 ) -> None:
-    mail = {"id": "who", "kind": "text", "text": "ana@example.com"}
-    lost = {"id": "lost", "kind": "text", "text": "Mail bo@example.com"}
     pages = [
         _page("/gone", "Gone", status=404),
-        _page("/lost", lost, unlocatable=["lost"]),
         _page("/blank", title=""),
         _page("/fr", "Accueil", lang="fr"),
-        _page("/mail", mail, title=""),
     ]
     screens = [_screen(p["path"][1:], p["path"]) for p in pages]
 
     _, result = capture(pages, screens)
 
-    assert [s["status"] for s in result["screens"]] == [
-        "error-page",
-        "mask-not-kept",
-        "empty",
-        "ok",
-        "ok",
-    ]
-    assert [_texts(n) for n in range(1, 6)] == [None] * 5
-    assert [s["texts"] for s in _saved()["screens"]] == [None] * 5
+    assert [s["status"] for s in result["screens"]] == ["error-page", "empty", "ok"]
+    assert [_texts(n) for n in range(1, 4)] == [None] * 3
+    assert [s["texts"] for s in _saved()["screens"]] == [None] * 3
 
 
 def test_an_only_run_replaces_or_removes_its_files_and_keeps_the_others(
@@ -1299,7 +1022,7 @@ def test_capture_result_keeps_the_other_screens_of_an_only_run(
     capture(pages, screens)
     first = _saved()
     home = {**_row("home", texts=1), **_kept(1)}
-    cart = {**_row("cart", masks=1, texts=2, masked={"email": 1}), **_kept(2)}
+    cart = {**_row("cart", texts=2), **_kept(2)}
 
     capture([_page("/", "Home"), _page("/cart", title="")], screens, "--only", "cart")
     second = _saved()
@@ -1588,22 +1311,10 @@ with sync_playwright() as playwright:
     read = page.evaluate(capture_page.READ)
     after = page.content()
     look = capture_page._look(page)
-    locators = [frame.locator(path) for frame, path in look.masks]
-    counts = [locator.count() for locator in locators]
-    # each mask changes the pixels of its element's box
-    boxes = [(locator, locator.bounding_box()) for locator in locators]
-    changed = [
-        page.screenshot(clip=box, mask=[locator]) != page.screenshot(clip=box)
-        for locator, box in boxes
-        if box["y"] + box["height"] < 800
-    ]
 print(json.dumps({
     "same": before == after,
-    "blocks": [[capture_page.normalize(t), k] for t, _, k, *_ in read["blocks"]],
+    "blocks": [[capture_page.normalize(t), k] for t, k, *_ in read["blocks"]],
     "boxes": look.boxes,
-    "masked": sorted(look.masks.values()),
-    "counts": counts,
-    "changed": changed,
     "items": look.items,
 }))
 """
@@ -1643,6 +1354,9 @@ def test_text_the_image_doesnt_show_is_no_item(chromium_hidden: Dict[str, Any]) 
         "All rights reserved",
         "Help center",
         "Click here to continue",
+        "Click",
+        "here",
+        "to continue",
         "Scroll top",
         "Summary shown",
         "Visible text",
@@ -1661,26 +1375,17 @@ def test_the_page_reader_changes_nothing_in_the_page(chromium: Dict[str, Any]) -
 def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
     chromium: Dict[str, Any],
 ) -> None:
-    seen = [
-        "Account settings",
-        "Click here to continue",
-        "Phone: 212\u2013555\u20130155",
-        "Contact: css@example.com",
-        "+30 210 555 0199",
-        "alt@example.com",
-        "select@example.com",
-    ]
     assert chromium["blocks"] == [
-        *([text, "shown"] for text in seen),
-        ["field@example.com", "hidden"],
+        ["Account settings", "shown"],
+        ["Click here to continue", "shown"],
+        *([text, "part"] for text in ("Click", "here", "to continue")),
+        ["Phone: 212\u2013555\u20130155", "shown"],
+        ["Contact: css@example.com", "shown"],
+        *([text, "part"] for text in ("Contact:", "css@example.com")),
+        ["+30 210 555 0199", "shown"],
+        ["alt@example.com", "shown"],
+        ["select@example.com", "shown"],
         ["Your name", "shown"],
-        ["Call me at 555 123 4567", "hidden"],
-        ["", "field"],
-        ["typed@example.com", "hidden"],
-        ["", "field"],
-        ["", "field"],
-        ["4111 1111 1111 1111", "hidden"],
-        ["", "field"],
         ["Shadow: shadow@example.com", "shown"],
         ["cell.split", "shown"],
         ["@example.com", "shown"],
@@ -1692,18 +1397,25 @@ def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
     ]
 
 
-def test_every_match_in_chromium_is_masked_by_a_locator_that_finds_it(
+def test_the_page_reader_gives_the_items_the_image_shows(
     chromium: Dict[str, Any],
 ) -> None:
-    # emails, the password field and the card fields; a phone number is not masked
-    assert chromium["masked"] == ["email"] * 9 + ["field"] * 3
-    assert set(chromium["counts"]) == {1}
-    assert chromium["changed"] and all(chromium["changed"])
     assert chromium["items"] == [
         "Account settings",
         "Click here to continue",
+        "Click",
+        "here",
+        "to continue",
         "Phone: 212\u2013555\u20130155",
+        "Contact: css@example.com",
+        "Contact:",
+        "css@example.com",
+        "alt@example.com",
+        "select@example.com",
         "Your name",
+        "Shadow: shadow@example.com",
+        "cell.split",
+        "@example.com",
         "Banner",
     ]
 
@@ -2298,44 +2010,9 @@ def test_each_seen_text_in_chromium_has_its_box_in_the_image(
     assert [box[1] for box in boxes] == sorted(box[1] for box in boxes)
 
 
-# Pages that try to show an email or a password past the masks.
-# Each one is masked, or the screen is discarded as unmaskable.
-ATTACKS = {
-    "overflow": '<div style="width:120px;white-space:nowrap">averyveryverylongname@example.com</div>',
-    "zero-size": '<div style="width:0;height:0;white-space:nowrap">zero.size@example.com</div>',
-    "text-shadow": '<div style="color:transparent;text-shadow:0 120px 0 #000">ghost.user@example.com</div>',
-    "positioned-pseudo": "<style>.c::after{content:attr(data-e);position:absolute;top:150px}</style>"
-    '<p>Hi</p><div class="c" data-e="pseudo.user@example.com">Contact</div>',
-    "br-split": "<p>Hi</p><div>broken.user<br>@example.com</div>",
-    "idn": "<p>Hi</p><p>info@münchen.de</p><p>ivan@почта.рф</p>",
-    "homoglyph": "<p>Hi</p><p>john@exаmple.com</p>",
-    "combining-joiner": "<p>Hi</p><p>cgj.user&#x34F;@example.com</p>",
-    "variation-selector": "<p>Hi</p><p>vs.user&#xFE0F;@example.com</p>",
-    "three-blocks": '<p>Hi</p><div><span style="display:inline-block">three</span>'
-    '<span style="display:inline-block">@exam</span><span style="display:inline-block">ple.com</span></div>',
-    "table-cells": "<p>Hi</p><table><tr><td>t</td><td>@</td><td>example.org</td></tr></table>",
-    "reversed-flex": '<p>Hi</p><div style="display:flex;flex-direction:row-reverse">'
-    "<div>@example.com</div><div>flex.user</div></div>",
-    "object-fallback": '<p>Hi</p><object data="/missing.bin" type="application/x-nope">'
-    "Contact obj.user@example.com</object>",
-    "marker": "<style>li::marker{content:'marker.user@example.com'}</style><p>Hi</p><ul><li>Item</li></ul>",
-    "list-style": "<p>Hi</p><ul style=\"list-style-type:'ls.user@example.com ';list-style-position:inside\">"
-    "<li>Item</li></ul>",
-    "shown-password": '<p>Hi</p><input id="p" type="password" value="Hunter2-Secret!" '
-    'autocomplete="current-password"><script>p.type="text"</script>',
-    "body-inline": "<h1>Title</h1><a>MAILTO.USER@EXAMPLE.COM</a><p>Text</p>",
-    "closed-shadow": '<p>Hi</p><div><template shadowrootmode="closed"><p>closed.user@example.com</p>'
-    "</template></div>",
-    "closed-shadow-password": '<p>Hi</p><div><template shadowrootmode="closed">'
-    '<input type="password" value="hunter2secret"></template></div>',
-    "svg-use": '<p>Hi</p><svg width="400" height="40"><defs><text id="t" x="0" y="20">'
-    'use.user@example.com</text></defs><use href="#t"/></svg>',
-    "flicker": '<p>Hi</p><div id="a">x</div><div id="b">y</div><script>let n = 0;'
-    "setInterval(() => { n++; a.textContent = n % 2 ? 'flick.user@example.com' : 'x';"
-    "b.textContent = n % 2 ? 'y' : 'flick.user@example.com'; }, 3)</script>",
-}
-
-ATTACK_PROBE = """
+# Pages whose text the image shows, though an overlay or the page's colours
+# could hide it.
+READ_PROBE = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import capture_page
@@ -2348,25 +2025,12 @@ with sync_playwright() as playwright:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content('<html lang="en"><body>' + html + "</body></html>")
         page.wait_for_timeout(200)
-        cdp = capture_page._freeze(page.context, page)
-        closed = capture_page._closed_hides(cdp)
-        look = capture_page._look(page)
-        page.wait_for_timeout(50)
-        again = capture_page._look(page)
-        out[name] = {
-            "unmaskable": look.unmaskable or closed,
-            "masked": sorted(look.masks.values()),
-            "items": look.items,
-            # frozen: a read later finds the same masks
-            "stable": set(again.masks) == set(look.masks),
-        }
+        capture_page._freeze(page.context, page)
+        out[name] = {"items": capture_page._look(page).items}
         page.close()
 print(json.dumps(out))
 """
 
-
-# Pages whose text the image shows, though an overlay or the page's colours
-# could hide it.
 SHOWN = {
     "dark-scheme": "<style>:root{color-scheme:dark}</style><p>Dark page</p>",
     "decoration-below": '<div style="position:relative"><div style="position:absolute;'
@@ -2384,7 +2048,7 @@ def _read_pages(folder: Path, pages: Dict[str, str]) -> Dict[str, Any]:
     file.write_text(json.dumps(pages), encoding="utf-8")
     env = {**os.environ, "PLAYWRIGHT_BROWSERS_PATH": local["env"] + "/ms-playwright"}
     done = subprocess.run(
-        [local["python"], "-I", "-B", "-c", ATTACK_PROBE, str(SCRIPTS), str(file)],
+        [local["python"], "-I", "-B", "-c", READ_PROBE, str(SCRIPTS), str(file)],
         env=env,
         capture_output=True,
         text=True,
@@ -2393,11 +2057,6 @@ def _read_pages(folder: Path, pages: Dict[str, str]) -> Dict[str, Any]:
     assert done.returncode == 0, done.stderr
     result: Dict[str, Any] = json.loads(done.stdout)
     return result
-
-
-@pytest.fixture(scope="module")
-def attacks(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
-    return _read_pages(tmp_path_factory.mktemp("attacks"), ATTACKS)
 
 
 @pytest.fixture(scope="module")
@@ -2415,15 +2074,198 @@ def test_text_the_image_shows_is_an_item(
     assert shown[name]["items"] == [text]
 
 
-@pytest.mark.parametrize("name", sorted(ATTACKS))
-def test_an_email_or_password_no_mask_box_covers_is_masked_or_the_screen_discarded(
-    attacks: Dict[str, Any], name: str
-) -> None:
-    seen = attacks[name]
-    leaked = [item for item in seen["items"] if "@" in item or "Hunter2" in item]
+# A checkout form whose labels float over their fields (position:absolute,
+# pointer-events:none, as Bootstrap's .form-floating and MUI draw them).
+FLOATING_STYLE = (
+    "<style>h2{margin:0;height:40px}.ff{position:relative;margin:12px 0}"
+    ".ff input{display:block;width:300px;height:48px;padding:20px 8px 4px}"
+    ".ff label{position:absolute;top:0;left:8px;pointer-events:none;font-size:12px}</style>"
+)
+FLOATING_FIELDS = (
+    '<div class="ff"><input id="e" type="email" value="qa.user@example.com">'
+    '<label for="e">Email address</label></div>'
+    '<div class="ff"><input id="p" type="password" value="Hunter2-Secret!">'
+    '<label for="p">Password</label></div>'
+    '<div class="ff"><input id="n" autocomplete="cc-name" value="Jane Q Holder">'
+    '<label for="n">Name on card</label></div>'
+    '<div class="ff"><input id="c" autocomplete="cc-number" value="4111 1111 1111 1111">'
+    '<label for="c">Card number</label></div>'
+    '<div class="ff"><input id="x" autocomplete="cc-exp" value="12/30">'
+    '<label for="x">Expiry</label></div>'
+    '<div class="ff"><input id="v" autocomplete="cc-csc" value="987">'
+    '<label for="v">CVC</label></div>'
+)
+FLOATING_LABELS = [
+    "Email address",
+    "Password",
+    "Name on card",
+    "Card number",
+    "Expiry",
+    "CVC",
+]
+FORMS = {
+    "floating": FLOATING_STYLE + "<h2>Email</h2><form>" + FLOATING_FIELDS + "</form>",
+    # an opaque fixed layer drawn over the form from below the heading:
+    # the labels under it aren't seen
+    "floating-covered": FLOATING_STYLE
+    + "<h2>Email</h2><form>"
+    + FLOATING_FIELDS
+    + '</form><div style="position:fixed;left:0;right:0;top:52px;bottom:0;background:#000">'
+    "</div>",
+    "two-strings": "<p>Your plan renews soon. <b>Check your billing details.</b></p>",
+    "hidden-two-strings": "<p>Shown</p>"
+    '<p style="display:none">Hidden one. <b>Hidden two.</b></p>',
+    "one-string": "<p><b>Only one string</b></p>",
+    "blank-runs": "<p>\n  <b>Only bold</b>\n</p>",
+    "many-pieces": "<p>Earlier block</p><p>" + "<b>word</b> " * 3000 + "</p>",
+    # a floating label's field is told apart from what covers it: a z-indexed flex
+    # item (no position), or a box over a stacking context the label's parent makes
+    "floating-flex-covered": FLOATING_STYLE
+    + "<h2>Email</h2>"
+    + '<div style="display:flex"><div style="z-index:10;width:100%;margin-bottom:-700px;height:700px;'
+    'background:#000"></div></div><form>' + FLOATING_FIELDS + "</form>",
+    **{
+        "floating-" + name: "<style>.ctx{" + css + "}.ctx label{z-index:5}"
+        ".cover{position:relative;z-index:1;background:#fff;height:80px;margin-top:-80px}</style>"
+        + FLOATING_STYLE
+        + '<div class="ctx"><div class="ff"><input id="e" value="x">'
+        '<label for="e">Email address</label></div></div><div class="cover">Cover</div>'
+        for name, css in {
+            "opacity": "opacity:.99",
+            "transform": "transform:translateZ(0)",
+            "isolated": "isolation:isolate",
+        }.items()
+    },
+    # a label whose text is in a child of the <label>
+    "label-child": FLOATING_STYLE + '<div class="ff"><input id="e" value="x">'
+    '<label for="e"><span>Child label</span></label></div>',
+    # a label under its field, or before a positioned field: the field is over it
+    "label-under-field": FLOATING_STYLE
+    + '<div class="ff"><input id="e" style="position:relative;z-index:2">'
+    '<label for="e" style="z-index:1">Under label</label></div>',
+    "label-before-field": FLOATING_STYLE
+    + '<div class="ff"><label for="e">Early label</label>'
+    '<input id="e" style="position:relative"></div>',
+    # a typed value copied into a hidden ::after (the auto-grow textarea)
+    "hidden-after": "<style>.grow::after{content:attr(data-v);visibility:hidden}</style>"
+    '<div class="grow" data-v="my private note 555"><b>Notes</b></div>',
+    "fill-placeholder": "<style>input::placeholder{-webkit-text-fill-color:transparent}</style>"
+    '<input placeholder="Fill transparent">',
+    "srgb-placeholder": "<style>input::placeholder{color:color(srgb .2 .3 0)}</style>"
+    '<input placeholder="Visible hint">',
+    # Bootstrap's .form-floating hides the placeholder with a transparent colour
+    "clear-placeholder": "<style>input::placeholder{color:transparent}</style>"
+    '<input type="password" placeholder="Password">',
+    # MUI fades it out while the label sits in the field
+    "faded-placeholder": "<style>input::placeholder{opacity:0}</style>"
+    '<input placeholder="Hidden hint">',
+}
+# the field values, none of which may be an item
+FLOATING_VALUES = ["@", "Hunter2", "Jane Q Holder", "4111", "12/30", "987"]
 
-    assert leaked == []
-    assert seen["unmaskable"] or seen["masked"]
-    if name == "body-inline":
-        assert seen["unmaskable"]
-    assert seen["stable"]
+
+@pytest.fixture(scope="module")
+def forms(tmp_path_factory: pytest.TempPathFactory) -> Dict[str, Any]:
+    return _read_pages(tmp_path_factory.mktemp("forms"), FORMS)
+
+
+def test_a_floating_label_over_its_field_in_chromium_is_an_item(
+    forms: Dict[str, Any],
+) -> None:
+    items = forms["floating"]["items"]
+
+    assert items == ["Email", *FLOATING_LABELS]
+    assert [i for i in items for v in FLOATING_VALUES if v in i] == []
+
+
+def test_a_floating_label_under_an_opaque_layer_in_chromium_is_no_item(
+    forms: Dict[str, Any],
+) -> None:
+    assert forms["floating-covered"]["items"] == ["Email"]
+
+
+def test_each_string_of_a_block_in_chromium_is_an_item_beside_the_block(
+    forms: Dict[str, Any],
+) -> None:
+    assert forms["two-strings"]["items"] == [
+        "Your plan renews soon. Check your billing details.",
+        "Your plan renews soon.",
+        "Check your billing details.",
+    ]
+
+
+def test_the_pieces_of_a_hidden_block_and_a_block_of_one_string_are_no_items(
+    forms: Dict[str, Any],
+) -> None:
+    assert forms["hidden-two-strings"]["items"] == ["Shown"]
+    assert forms["one-string"]["items"] == ["Only one string"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "floating-flex-covered",
+        "floating-opacity",
+        "floating-transform",
+        "floating-isolated",
+    ],
+)
+def test_a_floating_label_covered_by_a_layer_made_in_another_way_is_no_item(
+    forms: Dict[str, Any], name: str
+) -> None:
+    assert "Email address" not in forms[name]["items"]
+    assert forms[name]["items"] in (["Email"], ["Cover"])
+
+
+def test_the_blank_runs_of_a_block_are_no_pieces(forms: Dict[str, Any]) -> None:
+    assert forms["blank-runs"]["items"] == ["Only bold"]
+
+
+@pytest.mark.parametrize(
+    "name", ["clear-placeholder", "faded-placeholder", "fill-placeholder"]
+)
+def test_a_placeholder_drawn_in_no_colour_or_faded_out_is_no_item(
+    forms: Dict[str, Any], name: str
+) -> None:
+    assert forms[name]["items"] == []
+
+
+def test_a_block_sends_at_most_the_most_pieces(forms: Dict[str, Any]) -> None:
+    items = forms["many-pieces"]["items"]
+
+    assert items[0] == "Earlier block"
+    assert len(items) == 1 + 1 + capture_page.MAX_BLOCK_PIECES
+
+
+def test_a_label_in_a_child_of_its_label_element_is_an_item(
+    forms: Dict[str, Any],
+) -> None:
+    assert forms["label-child"]["items"] == ["Child label"]
+
+
+@pytest.mark.parametrize("name", ["label-under-field", "label-before-field"])
+def test_a_label_painted_under_its_field_is_no_item(
+    forms: Dict[str, Any], name: str
+) -> None:
+    assert forms[name]["items"] == []
+
+
+def test_a_hidden_pseudo_element_is_no_item(forms: Dict[str, Any]) -> None:
+    assert forms["hidden-after"]["items"] == ["Notes"]
+
+
+def test_a_placeholder_in_a_colour_function_is_an_item(forms: Dict[str, Any]) -> None:
+    assert forms["srgb-placeholder"]["items"] == ["Visible hint"]
+
+
+def test_each_block_has_its_own_piece_limit() -> None:
+    first = [["Block one", "shown", None]] + [
+        [f"a{n}", "part", None] for n in range(30)
+    ]
+    second = [["Block two", "shown", None]] + [
+        [f"b{n}", "part", None] for n in range(30)
+    ]
+
+    look = capture_page._look(_Read(first + second))  # type: ignore[arg-type]
+
+    assert len(look.items) == 62
