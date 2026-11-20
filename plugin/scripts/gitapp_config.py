@@ -1103,22 +1103,16 @@ def _repo_path(repo: str, value: Any, field: str, where: str) -> str:
     path = _clean(value) if isinstance(value, str) else None
     # only a normal form can equal a path the repo walk gives
     if not path or path != posixpath.normpath(path) or "\\" in path:
-        detail = f"{where}: must be a repo path string in normal form"
+        detail = f"{where}: must be a normal '/' path inside the repo"
         fail("bad input", field=field, detail=detail)
     try:
+        path.encode("utf-8")  # a lone surrogate can't be printed back
         guard_path(repo, path, written=False)
     except PathRefused as exc:
         fail("file refused", code=exc.code, field=field, detail=where)
+    except (OSError, UnicodeError):  # a lone surrogate, a path past the OS limit
+        fail("bad input", field=field, detail=f"{where}: cannot be used as a path")
     return path
-
-
-def _list_of(request: Dict[str, Any], field: str) -> List[Any]:
-    value = request.get(field)
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        fail("bad input", field=field, detail=f"{field}: must be a list")
-    return value
 
 
 def _sources_in(
@@ -1135,6 +1129,7 @@ def _sources_in(
         if not isinstance(item, dict):
             detail = f"sources[{i}]: must be an object"
             fail("bad input", field="sources", detail=detail)
+        path = _repo_path(repo, item.get("path"), "sources", f"sources[{i}].path")
         listed = item.get("translations")
         if listed is not None and not isinstance(listed, list):
             detail = f"sources[{i}].translations: must be a list"
@@ -1151,15 +1146,17 @@ def _sources_in(
             if code is not None and not isinstance(code, str):
                 detail = f"{at}: 'transifex_code' must be a string"
                 fail("bad input", field="sources", detail=detail)
-            path = _repo_path(repo, each.get("path"), "sources", f"{at}.path")
+            tr_path = _repo_path(repo, each.get("path"), "sources", f"{at}.path")
             translations.append(
-                {"path": path, "language": language, "transifex_code": code or ""}
+                {"path": tr_path, "language": language, "transifex_code": code or ""}
             )
-        path = _repo_path(repo, item.get("path"), "sources", f"sources[{i}].path")
         sources.append({"path": path, "translations": translations})
+    out = request.get("left_out")
+    if out is not None and not isinstance(out, list):
+        fail("bad input", field="left_out", detail="left_out: must be a list")
     left_out = [
         _repo_path(repo, p, "left_out", f"left_out[{k}]")
-        for k, p in enumerate(_list_of(request, "left_out"))
+        for k, p in enumerate(out or [])
     ]
     return sources, left_out
 
