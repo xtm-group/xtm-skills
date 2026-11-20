@@ -501,59 +501,88 @@ def _request(raw: bytes) -> Dict[str, Any]:
     return request
 
 
-# the keys `read` prints, and those it only counts as known
+# the keys `read` prints; _KNOWN lists the others that need no count in other_keys
 _SHOWN = ("file_filter", "source_file", "source_lang", "type", "minimum_perc")
 _KNOWN = {
     "main": {"host", "lang_map"},
     "section": {*_SHOWN, "lang_map", "resource_name", "replace_edited_strings", "keep_translations"},
 }  # fmt: skip
+_HOST_NAME = re.compile(r"[a-z0-9.-]+")
+_LANG_MAP = re.compile(r"(\s*[\w-]+\s*:\s*[\w-]+\s*,?)+")
+_TRANS_PATH = re.compile(r"[\w./<>-]+\.\w+")
+
+
+def _safe_host(raw: str) -> Tuple[str, bool]:
+    """The host as `scheme://name[:port]` and whether it held more than that."""
+    try:
+        url = urlsplit(raw)
+        port = f":{url.port}" if url.port else ""
+    except ValueError:  # its message quotes the text
+        return "unreadable", True
+    name = url.hostname or ""
+    if (
+        url.scheme not in ("http", "https")
+        or not _HOST_NAME.fullmatch(name)
+        or "[" in raw
+    ):
+        return "unreadable", True
+    host = f"{url.scheme}://{name}{port}"
+    return host, raw.rstrip("/").lower() != host
 
 
 def safe_read(text: str) -> Dict[str, Any]:
     """What a skill may see of a `.tx/config`, never a value that can hold a token.
 
     `host` keeps only the scheme, host name and port (`None` with no host,
-    `"unreadable"` when it is not an http(s) URL), and `host_credentials` says whether it held a user or password.
-    Each resource section gives its id parts and the `_SHOWN` keys, read as the
-    CLI reads them, so a trailing comment is cut. `other_keys` counts the keys and
-    sections that are neither: any of them may hold a token. Raises ValueError,
+    `"unreadable"` when it is not an http(s) URL), and `host_credentials` says
+    whether it held more than that. Each resource section gives its id parts and
+    the `_SHOWN` keys, read as the CLI reads them. `other_keys` counts what may
+    hold a token: unknown keys and sections, comment lines, a value with a
+    trailing comment, a repeated key or section, a `trans.*` or `lang_map` value
+    of another form, and a shown value that isn't printable. Raises ValueError,
     naming a line only, on text the CLI can't read.
     """
     found = read_ini(text)
-    other = 0
+    lines = [line.strip() for line in text.split("\n")]
+    lines = [line for line in lines if line]
+    comments = sum(line[0] in "#;" for line in lines)
+    headers = sum(line[0] == "[" for line in lines)
+    named = len(found) - ("DEFAULT" in found)
+    # repeated sections and keys are merged by read_ini
+    other = comments + headers - named
+    other += sum(line[0] == "[" and not line.endswith("]") for line in lines)
+    other += len(lines) - comments - headers - sum(map(len, found.values()))
     host, credentials = None, False
     sections = []
     for name, keys in found.items():
-        parts = resource_id(name)
+        parts = None if re.search(r"[\]\s]", name) else resource_id(name)
         kind = "main" if name == "main" else "section" if parts else None
         if kind is None:  # DEFAULT keys, or a section that is no resource
             other += max(len(keys), 1)
             continue
-        other += sum(
-            1
-            for key in keys
-            if key not in _KNOWN[kind]
-            and not (kind == "section" and key.startswith("trans."))
-        )
+        for key, raw in keys.items():
+            value = cli_value(raw)
+            if kind == "section" and key.startswith("trans."):
+                counted = not _TRANS_PATH.fullmatch(value)
+            elif key == "lang_map":
+                counted = not _LANG_MAP.fullmatch(value)
+            else:
+                counted = key not in _KNOWN[kind]
+            other += counted or bool(re.search("[#;]", raw))
         if kind == "main" and "host" in keys:
-            url = urlsplit(cli_value(keys["host"]))
-            credentials = url.username is not None or url.password is not None
-            try:
-                port = f":{url.port}" if url.port else ""
-            except ValueError:  # its message quotes the text
-                port = None
-            host = "unreadable"
-            if url.scheme in ("http", "https") and url.hostname and port is not None:
-                host = f"{url.scheme}://{url.hostname}{port}"
+            host, credentials = _safe_host(cli_value(keys["host"]))
         elif parts is not None:
             organization, project, resource = parts
+            shown = {k: cli_value(keys[k]) for k in _SHOWN if k in keys}
+            hidden = [k for k, v in shown.items() if not v.isprintable()]
+            other += len(hidden)
             sections.append(
                 {
                     "id": name,
                     "organization": organization,
                     "project": project,
                     "resource": resource,
-                    **{k: cli_value(keys[k]) for k in _SHOWN if k in keys},
+                    **{k: v for k, v in shown.items() if k not in hidden},
                 }
             )
     return {
@@ -586,7 +615,9 @@ def main() -> None:
             result = safe_read(_file_text(options))
         except ValueError as exc:  # names a line, never its text
             fail("not a config the tx CLI reads", detail=str(exc))
-        ok(result)
+        # over 4096 bytes `ok` prints a file path, so the counts must stand alone
+        counts = {k: int(result[k]) for k in ("host_credentials", "other_keys")}
+        ok(result, counts={**counts, "sections": len(result["sections"])})
     if args[:1] != ["check"]:
         fail("usage")
     options = parse_options(args[1:], ("--repo", "--file"))

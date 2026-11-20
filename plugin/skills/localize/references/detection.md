@@ -146,5 +146,5 @@ The scripts never enter dependency folders, Python environments, tool caches or 
 
 When the developer names a repository that isn't the current working tree:
 - Use only what the host's own tools can read. Clone or download nothing without showing the command and getting a yes; the clone isn't part of this step.
-- Read at most: the root listing, the manifests listed above, `.tx/config` (only by that read, on a local copy), the GitApp config, and one listing per locale folder. Apply this file in short form. Count strings only in a locale file of 100 lines or fewer.
+- Read at most: the root listing, the manifests listed above, `.tx/config` (only with the reading rule's `tx_config.py read`, on a local copy, so never without a checkout), the GitApp config, and one listing per locale folder. Apply this file in short form. Count strings only in a locale file of 100 lines or fewer.
 - Produce the assessment and the plan, then say: "Without a checkout I can't: check or fix strings, write setup config, push or pull. Clone the repo and open it here for those steps."

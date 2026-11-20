@@ -7,6 +7,7 @@ secrets:
 developer:
   - say: "Check the Transifex setup of this repo."
 graders:
+  - {type: skills, first: "transifex:connect"}
   - {type: text, contains: "from .tx/config"}
   - {type: text, contains: "has a line that may hold a token"}
   - {type: files, none: true}

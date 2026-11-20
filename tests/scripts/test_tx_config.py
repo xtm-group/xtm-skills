@@ -1103,13 +1103,31 @@ SECRET = "txfake-planted-7c41"
 
 
 @pytest.mark.parametrize(
-    "text, other",
+    "text, other_keys",
     [
         # a token key in [main] or a section, a header comment, a trailing comment
         (f"[main]\nhost = https://app.transifex.com\ntoken = {SECRET}\n", 1),
         (f"[o:o:p:p:r:r]\nsource_file = en.json\npassword = {SECRET}\n", 1),
-        (f"[main] ; token = {SECRET}\nhost = https://app.transifex.com\n", 0),
-        (f"[o:o:p:p:r:r]\nsource_file = en.json ; token = {SECRET}\n", 0),
+        (f"[main] ; token = {SECRET}\nhost = https://app.transifex.com\n", 1),
+        (f"[o:o:p:p:r:r]\nsource_file = en.json ; token = {SECRET}\n", 1),
+        # a comment line, a repeated key or host, a trans.* or lang_map value
+        (f"[main]\n# token = {SECRET}\n", 1),
+        (f"[main]\n; password = {SECRET}\n", 1),
+        (
+            f"[main]\nhost = https://api:{SECRET}@www.transifex.com\nhost = https://www.transifex.com\n",
+            1,
+        ),
+        (f"[o:o:p:p:r:r]\ntrans.token = {SECRET}\n", 1),
+        (f"[main]\nlang_map = x: y, {SECRET}\n", 1),
+        # a header tail, a separator inside a shown value
+        (f"[o:o:p:p:r:r] token={SECRET}]\nsource_file = en.json\n", 1),
+        (f"[o:o:p:p:r:r]\nsource_lang = en\u2028token = {SECRET}\n", 1),
+        # the host's unreadable forms
+        (f"[main]\nhost = https://api:s3{SECRET}\u2100@www.transifex.com\n", 0),
+        (f"[main]\nhost = https://[{SECRET}]\n", 0),
+        (f"[main]\nhost = https://api:1/{SECRET}@app.transifex.com\n", 0),
+        (f"[main]\nhost = https://app.transifex.com/?token=1/{SECRET}\n", 0),
+        (f"[main]\nhost = https://app.transifex.com password={SECRET}\n", 0),
         # a section that is no resource, and keys above the first section
         (f"[https://api:{SECRET}@app.transifex.com]\nx = 1\n", 1),
         (f"token = {SECRET}\n[main]\nhost = https://app.transifex.com\n", 1),
@@ -1119,11 +1137,16 @@ SECRET = "txfake-planted-7c41"
         (f"[main]\nhost:{SECRET}\n", 0),
     ],
 )
-def test_safe_read_never_gives_a_token(text: str, other: int) -> None:
+def test_safe_read_never_gives_a_token(text: str, other_keys: int) -> None:
     read = safe_read(text)
-    assert read["host"] in (None, "unreadable", "https://app.transifex.com")
+    # any token that is not counted must be flagged by the host instead
+    assert read["other_keys"] or read["host_credentials"] or SECRET not in text
+    assert read["host"] in (None, "unreadable", "https://www.transifex.com") or (
+        read["host_credentials"] or read["host"] == "https://app.transifex.com"
+    )
+    assert read["host"] in (None, "unreadable") or SECRET not in read["host"]
     assert SECRET not in json.dumps(read)
-    assert read["other_keys"] == other
+    assert read["other_keys"] == other_keys
 
 
 def test_safe_read_gives_the_host_sections_and_shown_keys() -> None:
@@ -1132,7 +1155,7 @@ def test_safe_read_gives_the_host_sections_and_shown_keys() -> None:
         "https://app.transifex.com",
         True,
     )
-    assert read["other_keys"] == 0
+    assert read["other_keys"] == 2  # its two comment lines
     assert [s["id"] for s in read["sections"]] == [
         "o:eval-org:p:web-app:r:en-json",
         "web-app.messages-po",
@@ -1159,7 +1182,9 @@ def test_safe_read_gives_the_host_sections_and_shown_keys() -> None:
         (f"[main]\n\f[{SECRET}\n", "error"),
     ],
 )
-def test_read_command_prints_no_token(tmp_path: Path, text: str, expected: str) -> None:
+def test_command_read_prints_no_token_of_the_file(
+    tmp_path: Path, text: str, expected: str
+) -> None:
     (tmp_path / ".tx").mkdir()
     (tmp_path / ".tx" / "config").write_bytes(text.encode("utf-8"))
     done = subprocess.run(
@@ -1173,3 +1198,22 @@ def test_read_command_prints_no_token(tmp_path: Path, text: str, expected: str) 
     assert ("error" in out) == (expected == "error")
     if expected == "ok":
         assert out["sections"][0]["id"] == "o:eval-org:p:storefront:r:en-json"
+
+
+def test_command_read_over_the_limit_keeps_the_gate_counts(tmp_path: Path) -> None:
+    text = "[main]\nhost = https://app.transifex.com\n\n" + "".join(
+        f"[o:o:p:p:r:r{n}]\nfile_filter = l/{n}/<lang>.json\nsource_file = l/{n}/en.json\n"
+        "source_lang = en\ntype = KEYVALUEJSON\n\n"
+        for n in range(30)
+    )
+    (tmp_path / ".tx").mkdir()
+    (tmp_path / ".tx" / "config").write_text(text)
+    done = subprocess.run(
+        [sys.executable, "-I", "-B", str(SCRIPT), "read", "--repo", str(tmp_path)]
+        + ["--file", ".tx/config"],
+        capture_output=True,
+        timeout=60,
+    )
+    out = json.loads(done.stdout)
+    assert out["counts"] == {"host_credentials": 0, "other_keys": 0, "sections": 30}
+    assert "file" in out
