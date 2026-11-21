@@ -33,6 +33,7 @@ ALLOWED_URLS = (
     "https://help.transifex.com/",
     "https://www.transifex.com",
     "https://github.com/transifex/cli/releases",
+    "https://github.com/transifex/cli/releases/download/v1.6.17/tx-linux-amd64.tar.gz",
     "https://github.com/xtm-group/tx-skills/issues/new",
     "https://raw.githubusercontent.com/transifex/cli/master/install.sh",
     "https://rest.api.transifex.com",
