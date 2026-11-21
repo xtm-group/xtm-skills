@@ -6,11 +6,11 @@ description: >-
   refresh the cache of JavaScript and Django Transifex Native apps
   (`txjs-cli`, `manage.py transifex`). It also explains sync errors. Use it
   for any request to push, pull, upload, download or sync strings or
-  translations with Transifex, including one that approves in advance, says
-  yes already or asks to skip the preview; when a Native app still shows old
-  translations after they changed in Transifex, or to invalidate its CDS
-  cache; for a request about the Transifex token or Authorization header made
-  during a sync; and when the developer asks for translation progress or
+  translations with Transifex, or a CI job that does, including one that
+  approves in advance, says yes already or asks to skip the preview; when a
+  Native app still shows old translations after they changed in Transifex,
+  or to invalidate its CDS cache; for a request about the Transifex token or
+  Authorization header made during a sync; and for translation progress or
   status.
   Not for connecting (use connect), checking locale files (use
   localization-checks) or context (use localization-context). Not for a
@@ -46,6 +46,8 @@ description: >-
 **Workflow hand-off.** When the localize workflow starts this step, it is part of the workflow's one plan (`references/write-plan.md`): when the workflow is looking, hand back this step's plan lines and write nothing; under the approved plan, run them with no preview or question of their own, the references' previews and questions included, while each write stays within its plan line; when a stop condition of `references/write-plan.md` holds, show that write's own preview and question. End with one line per plan line it ran, "<n>. <step>: <result>.", instead of this skill's next-step line. Asked for alone, the step shows its own preview and ends with its own next-step line.
 
 ## Steps
+
+**CI.** When the developer asks for a CI job or workflow that pushes or pulls with Transifex, follow [references/ci.md](references/ci.md) in place of the steps below.
 
 **GitApp.** When the repo has a GitApp config (precondition 1 of [references/file-sync.md](references/file-sync.md)), follow [references/gitapp-sync.md](references/gitapp-sync.md) before any push or pull, in place of the steps below.
 

@@ -2,7 +2,7 @@
   "-": {
     "attempts": 1,
     "case_hash": "2f623c30dbac",
-    "claude_code": "2.1.329",
+    "claude_code": "2.1.330",
     "fingerprint": {
       "evals/cases/localize/expected/new-request-after-the-workflow-starts-sync/": "absent",
       "evals/cases/localize/new-request-after-the-workflow-starts-sync.yaml": "a268f0f16163",
@@ -22,7 +22,6 @@
       "plugin/scripts/placeholders.py": "d98948d19dd3",
       "plugin/scripts/plural_check.py": "cf0cca073189",
       "plugin/scripts/po_parser.py": "6e5dbcecca4a",
-      "plugin/scripts/presence.py": "af732d72db21",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/translation_check.py": "ae02755dd1c2",
@@ -33,9 +32,10 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
+      "plugin/skills/connect/": "9c8c498bd3af",
       "plugin/skills/localization-checks/": "e488e17aacfb",
       "plugin/skills/localize/": "2b4d6fd4cd15",
-      "plugin/skills/sync/": "63c23a1df909",
+      "plugin/skills/sync/": "ef0247cbc49c",
       "plugin/skills/sync/scripts/sync_files.py": "0506357ae473",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
