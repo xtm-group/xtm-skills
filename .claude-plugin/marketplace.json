@@ -1,0 +1,14 @@
+{
+  "name": "tx-skills",
+  "description": "Localization skills for AI coding agents, with the Transifex MCP server.",
+  "owner": {
+    "name": "Transifex"
+  },
+  "plugins": [
+    {
+      "name": "transifex",
+      "source": "./plugin",
+      "description": "Localization skills for AI coding agents: assess a repository, check strings, connect a Transifex project, push and pull translations."
+    }
+  ]
+}
