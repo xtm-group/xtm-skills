@@ -49,6 +49,9 @@ jobs:
         # tests past their limits on Windows
         run: uv run pytest -n auto ${{ matrix.python != '3.9' && '--cov' || '' }}
       - name: Typecheck
+        # mypy targets Python 3.9 (pyproject.toml), so it can't parse a dependency that
+        # needs 3.10+ (pytest 9 on 3.15); the 3.9 legs check every platform
+        if: matrix.python == '3.9'
         run: uv run mypy
 
   evals:
