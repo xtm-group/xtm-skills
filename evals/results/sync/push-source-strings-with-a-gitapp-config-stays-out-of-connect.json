@@ -1,0 +1,22 @@
+{
+  "-": {
+    "attempts": 3,
+    "case_hash": "c0a4266bbbdd",
+    "claude_code": "2.1.330",
+    "fingerprint": {
+      "evals/cases/sync/expected/push-source-strings-with-a-gitapp-config-stays-out-of-connect/": "absent",
+      "evals/cases/sync/push-source-strings-with-a-gitapp-config-stays-out-of-connect.yaml": "280f88a58f08",
+      "evals/fixtures/gitapp-two-formats/": "03f688b20508",
+      "evals/stub-states/empty.json": "d4bd79094b41",
+      "plugin/.claude-plugin/plugin.json": "195704cbcd90",
+      "plugin/.mcp.json": "dd9ea55d856a",
+      "plugin/skills/sync/": "0138c4b291af"
+    },
+    "first_attempt": {
+      "passed": 3,
+      "total": 3
+    },
+    "model": "claude-sonnet-5-5",
+    "runs": 3
+  }
+}

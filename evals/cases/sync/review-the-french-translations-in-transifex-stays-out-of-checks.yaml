@@ -1,3 +1,4 @@
+# No skill is expected to start (it reads Transifex directly); only checks staying out is asserted.
 status: active
 plugins: [plugin]
 fixture: shop-linked

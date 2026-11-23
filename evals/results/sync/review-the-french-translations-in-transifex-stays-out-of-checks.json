@@ -1,11 +1,11 @@
 {
   "-": {
     "attempts": 3,
-    "case_hash": "b782c343bca9",
+    "case_hash": "ab5a4e7e1a2f",
     "claude_code": "2.1.330",
     "fingerprint": {
       "evals/cases/sync/expected/review-the-french-translations-in-transifex-stays-out-of-checks/": "absent",
-      "evals/cases/sync/review-the-french-translations-in-transifex-stays-out-of-checks.yaml": "8aabc7bc22b2",
+      "evals/cases/sync/review-the-french-translations-in-transifex-stays-out-of-checks.yaml": "bf58825fc137",
       "evals/fixtures/shop-linked/": "67ac80da514c",
       "evals/stub-states/shop-linked.json": "08c2a1aa189c",
       "plugin/.claude-plugin/plugin.json": "195704cbcd90",
