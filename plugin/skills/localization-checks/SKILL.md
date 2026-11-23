@@ -8,7 +8,8 @@ description: >-
   translation errors or hard-coded strings, wrap strings or mark them with
   the Transifex Native SDK. Not for moving strings (use sync), connecting
   (use connect) or translator context (use localization-context). Not for a
-  request that chains several steps (use localize).
+  request that chains several steps, such as check-and-push or fix-and-push
+  (use localize).
   Never put a pasted API token or Native secret in a tool input or skill
   arguments; say credentials were pasted instead.
 ---

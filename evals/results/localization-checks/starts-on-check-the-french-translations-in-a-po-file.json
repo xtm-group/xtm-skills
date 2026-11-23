@@ -24,13 +24,13 @@
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/translation_check.py": "ae02755dd1c2",
-      "plugin/scripts/tx_config.py": "93121d85eaac",
+      "plugin/scripts/tx_config.py": "2c0920d750e0",
       "plugin/scripts/verify_changes.py": "b9aab1dbd5df",
       "plugin/scripts/xliff_parser.py": "2bc2ef6caae4",
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/localization-checks/": "c55be7b2cec8"
+      "plugin/skills/localization-checks/": "9758b263136e"
     },
     "first_attempt": {
       "passed": 3,
