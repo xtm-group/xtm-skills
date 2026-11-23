@@ -354,6 +354,60 @@ def test_a_new_resource_is_named_on_a_push(
     assert "name" not in _resource(fetch(root))
 
 
+@pytest.mark.parametrize("route", ["cli", "mcp"])
+def test_an_empty_resource_is_not_downloaded_on_a_source_push(
+    repo: Callable[..., Path], fetch: Callable[..., Result], route: str
+) -> None:
+    # Transifex can't export a resource with no strings
+    request = {**_request(), "no_strings": ["en-json"]}
+    result = _ok(fetch(repo(), route=route, request=request))
+    (resource,) = result["resources"]
+    assert resource["no_strings"] is True and "name" not in resource
+    assert not result["commands"] and not result["download_file"]
+
+
+def test_an_empty_resource_is_downloaded_after_the_push(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    # the push filled it, and the check after it reads Transifex's copy
+    root = repo()
+    request = {**_request(), "no_strings": ["en-json"]}
+    earlier = _ok(fetch(root, request=request))["fetch"]
+    result = _ok(fetch(root, "--after", earlier, request=request))
+    assert "no_strings" not in _resource((0, result))
+    assert EN in json.dumps(result["download_file"])
+
+
+def test_a_source_push_to_an_empty_resource_adds_every_string(
+    repo: Callable[..., Path], diff: Callable[..., Result]
+) -> None:
+    root = repo(CONFIG, {EN: '{"a": "A", "b": "B"}'})
+    request = {**_request(), "no_strings": ["en-json"]}
+    folder = Path(sync_files.fetch(root, "push_source", "cli", request)["fetch"])
+    code, value = diff(root, folder, op="push_source")
+    assert code == 0 and value["nothing"] is False and value["left_out"] == []
+    (resource,) = value["resources"]
+    assert (resource["added"], resource["changed"], resource["removed"]) == (2, 0, 0)
+    assert resource["no_strings"] is True
+
+
+@pytest.mark.parametrize("op", ["pull_translations", "push_source"])
+def test_a_request_without_a_parse_check_is_fetched(
+    repo: Callable[..., Path], op: str
+) -> None:
+    # only a translation push needs the parse check
+    request = {k: v for k, v in _request().items() if k != "parse"}
+    result = sync_files.fetch(repo(), op, "cli", request)
+    assert result["resources"]
+
+
+def test_a_request_with_a_bad_empty_list_is_refused(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    code, value = fetch(repo(), request={**_request(), "no_strings": "en-json"})
+    assert code != 0 and "no_strings" in json.dumps(value)
+
+
 @pytest.mark.parametrize("op", ["pull_translations", "pull_source"])
 def test_a_new_resource_is_left_out_of_a_pull(
     repo: Callable[..., Path], fetch: Callable[..., Result], op: str
@@ -1819,6 +1873,7 @@ def test_push_diff_previews_each_resource_with_both_commands(
                 {
                     "id": "web-app.new-json",
                     "create": True,
+                    "no_strings": False,
                     "added": 1,
                     "changed": 0,
                     "removed": 0,
@@ -1831,6 +1886,7 @@ def test_push_diff_previews_each_resource_with_both_commands(
                 {
                     "id": ID,
                     "create": False,
+                    "no_strings": False,
                     "added": 1,
                     "changed": 1,
                     "removed": 1,

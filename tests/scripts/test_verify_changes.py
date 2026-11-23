@@ -497,10 +497,10 @@ def test_a_parser_running_out_of_stack_fails_parses(
     # fails the file, never the script
     parse_text = json_parser.parse_text
 
-    def overflow(text: str, fmt: str) -> Any:
+    def overflow(text: str, fmt: str, strict: bool = True) -> Any:
         if "Hallo {name}" in text:
             raise RecursionError
-        return parse_text(text, fmt)
+        return parse_text(text, fmt, strict)
 
     monkeypatch.setattr(json_parser, "parse_text", overflow)
     diff, _ = change(repo, DE, "{nmae}", "{name}")
@@ -2901,3 +2901,93 @@ def test_a_chrome_file_is_named_messages_json_exactly(repo: Path) -> None:
     path = "_locales/en/Messages.JSON"
     result = run_rewrite(repo, path, "CHROME", before, after)
     assert result["failures"][0]["detail"].startswith("a CHROME file is named")
+
+
+# a plural made whole: the text around it copied into each branch
+
+
+def plural_fix(repo: Path, before: str, after: str) -> Result:
+    write(repo / EN, json.dumps({"a": before}, ensure_ascii=False) + "\n")
+    diff, _ = change(repo, EN, json.dumps(before, ensure_ascii=False)[1:-1], after)
+    return run_check(repo, diff)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (
+            "Translate {n, plural, one {# file} other {# files}}",
+            "{n, plural, one {Translate # file} other {Translate # files}}",
+        ),
+        # Transifex refuses the file before the fix: its entries still compare
+        (
+            "{n, plural, one {# file} other {# files}} · {size}",
+            "{n, plural, one {# file · {size}} other {# files · {size}}}",
+        ),
+        # a branch that reads as `other` does may go
+        (
+            "{n, plural, one {# 件} other {# 件}}を削除",
+            "{n, plural, other {# 件を削除}}",
+        ),
+        ("{n} 件を削除", "{n, plural, other {{n} 件を削除}}"),
+        ("削除{n, plural, other {件}}", "{n, plural, other {削除件}}"),
+    ],
+)
+def test_a_plural_made_whole_is_no_new_text(
+    repo: Path, before: str, after: str
+) -> None:
+    assert plural_fix(repo, before, after)["ok"] is True
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "{n, plural, one {Translate # file} other {Send # files}}",
+        # the `one` text is lost
+        "{n, plural, other {Translate # files}}",
+    ],
+)
+def test_a_word_changed_while_a_plural_is_made_whole_is_new_text(
+    repo: Path, after: str
+) -> None:
+    before = "Translate {n, plural, one {# file} other {# files}}"
+    assert rules(plural_fix(repo, before, after)) == ["no-new-text"]
+
+
+def test_a_refused_plural_left_by_a_fix_still_fails_to_parse(repo: Path) -> None:
+    before = "{n, plural, one {# file} other {# files}} · {size}"
+    assert rules(plural_fix(repo, before, before + " ")) == ["parses"]
+
+
+@pytest.mark.parametrize("entries", ["keep", "fix"])
+def test_an_edit_beside_a_refused_plural_it_leaves_alone_passes(
+    repo: Path, entries: str
+) -> None:
+    # the file was refused before the diff: the diff doesn't make it worse
+    refused = "{n, plural, one {# file} other {# files}} · {size}"
+    write(
+        repo / EN,
+        json.dumps({"a": refused, "b": "Hallo {nmae}"}, ensure_ascii=False, indent=2)
+        + "\n",
+    )
+    if entries == "keep":
+        diff, _ = change(
+            repo, EN, '"b": "Hallo {nmae}"', '"b": "Hallo {nmae}",\n  "c": "New"'
+        )
+    else:
+        diff, _ = change(repo, EN, "{nmae}", "{name}")
+    assert run_check(repo, diff, entries=entries)["ok"] is True
+
+
+def test_a_plural_made_an_ordinal_is_not_the_same_words(repo: Path) -> None:
+    before = "Translate {n, plural, one {# file} other {# files}}"
+    after = "{n, selectordinal, one {Translate # file} other {Translate # files}}"
+    assert rules(plural_fix(repo, before, after)) == ["no-new-text"]
+
+
+def test_a_fix_with_more_branch_choices_than_compared_is_refused(repo: Path) -> None:
+    # 7 two-branch plurals give 128 choices, over the 64 compared
+    names = "abcdefg"
+    plurals = " ".join(f"{{{c}, plural, one {{x}} other {{y}}}}" for c in names)
+    before, after = f"Go now {plurals}", f"Go {plurals} now"
+    assert rules(plural_fix(repo, before, after)) == ["no-new-text"]

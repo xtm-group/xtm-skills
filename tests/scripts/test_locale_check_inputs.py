@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import inventory
+import json_parser
 import locale_check
 import pytest
 import translation_check
@@ -535,7 +536,8 @@ def test_a_translation_takes_the_syntax_of_its_source(tmp_path: Path) -> None:
         "src/locales/en.json": "icu",
         "src/locales/ja.json": "icu",
     }
-    assert result["findings"] == []
+    # only the source's plural, which isn't its whole value
+    assert [f["rule"] for f in result["findings"]] == ["plural-not-whole"]
 
 
 def test_a_file_with_no_parsed_source_decides_its_own_syntax(tmp_path: Path) -> None:
@@ -848,10 +850,12 @@ def test_a_parse_is_dropped_after_its_last_use(
     alive_at_each_parse: List[int] = []
     real_parse = locale_check._parse
 
-    def parse(repo: Any, item: locale_check.LocaleFile) -> locale_check._Parsed:
+    def parse(
+        repo: Any, item: locale_check.LocaleFile, strict: bool = True
+    ) -> locale_check._Parsed:
         gc.collect()
         alive_at_each_parse.append(sum(ref() is not None for ref in parses))
-        parsed = real_parse(repo, item)
+        parsed = real_parse(repo, item, strict)
         parses.append(weakref.ref(parsed))
         return parsed
 
@@ -883,10 +887,12 @@ def test_a_file_that_cannot_be_read_is_unparseable_and_not_fixable(
 def test_a_file_nested_too_deep_is_unparseable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def deep(text: str) -> Any:
+    def deep(*args: Any) -> Any:
         raise RecursionError
 
     monkeypatch.setitem(verify_changes.PARSERS, "KEYVALUEJSON", deep)
+    # a full check reads a JSON file with the parser that keeps refused plurals
+    monkeypatch.setattr(json_parser, "parse_catalog", deep)
     repo = _tree(tmp_path, {"a/en.json": "{}\n"})
     result = locale_check.check(repo, _one("a/en.json"))
     assert result["unparseable"][0]["errors"] == [
@@ -905,15 +911,15 @@ def test_held_back_po_plurals_skip_a_pot_and_untranslated_entries() -> None:
         Entry("c", plurals={"0": "x", "1": "y", "2": "z"}),
     ]
     po = locale_check.LocaleFile("de.po", "translation", "PO", "ru", None, "g1")
-    assert locale_check._held_back(po, entries, [], 3) == ["a"]
+    assert locale_check._held_back(po, entries, [], 3, None) == ["a"]
     pot = locale_check.LocaleFile("de.pot", "translation", "PO", "ru", None, "g1")
-    assert locale_check._held_back(pot, entries, [], 3) == []
+    assert locale_check._held_back(pot, entries, [], 3, None) == []
     # a key both checks hold back is named once, in the order found
     found = [
         _plural("c", "plural-category-missing"),
         _plural("a", "plural-other-missing"),
     ]
-    assert locale_check._held_back(po, entries, found, 3) == ["c", "a"]
+    assert locale_check._held_back(po, entries, found, 3, None) == ["c", "a"]
 
 
 def test_findings_on_one_line_sort_by_type_before_key() -> None:

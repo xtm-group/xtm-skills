@@ -305,3 +305,105 @@ def test_arb_names_its_locale() -> None:
     assert json_parser.parse_catalog(ARB, json_parser.ARB)[1] == "en"
     assert json_parser.parse_catalog('{"a": "A"}', json_parser.ARB)[1] is None
     assert json_parser.parse_catalog('{"@@locale": 3}', json_parser.ARB)[1] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "fmt", "left"),
+    [
+        # a brace after the plural: Transifex reads up to it and refuses the file
+        (
+            '{"a": "{count, plural, one {# file} other {# files}} · {size}"}',
+            "KEYVALUEJSON",
+            "· {size}",
+        ),
+        (
+            '{"a": {"string": "{n, plural, one {x} other {y}} and {z}"}}',
+            "STRUCTURED_JSON",
+            "and {z}",
+        ),
+        # ARB reads `=N` branches, so they don't make the value a plain string
+        ('{"a": "{n, plural, =1 {x} other {y}} {z}"}', "ARB", "{z}"),
+        # a brace Transifex counts though it is quoted, or one closed twice
+        (
+            '{"a": "{n, plural, one {a \'{\' b} other {b}} · {s}"}',
+            "KEYVALUEJSON",
+            "· {s",
+        ),
+        ('{"a": "{n, plural, one {a} other {b}} }"}', "KEYVALUEJSON", "}"),
+        # a brace left open, and an `offset:`, which Transifex reads as no branch
+        (
+            '{"a": "{n, plural, one {# night} other {# nights}"}',
+            "KEYVALUEJSON",
+            "other {# nights",
+        ),
+        (
+            '{"a": "{n, plural, offset:1 one {x} other {y}}"}',
+            "KEYVALUEJSON",
+            "offset:1",
+        ),
+        # an `=0` in a nested plural doesn't make an ARB value a plain string
+        (
+            '{"a": "{n, plural, one {{m, plural, =0 {x} other {y}}} other {z}} {s}"}',
+            "ARB",
+            "{s}",
+        ),
+    ],
+)
+def test_text_after_a_plural_that_starts_the_value_is_refused(
+    text: str, fmt: str, left: str
+) -> None:
+    error = error_of(text, fmt)
+    assert error.line == 1
+    assert "plural of 'a':" in error.message
+    assert repr(left) in error.message
+
+
+def test_every_refused_plural_is_counted_and_the_first_named_as_written() -> None:
+    plural = "{n, plural, one {x} other {y}} · {z}"
+    text = json.dumps({"ok": "fine", "up.one": plural, "up.two": plural}, indent=1)
+    error = error_of(text)
+    assert error.line == 3
+    assert "refuses 2 plurals" in error.message
+    assert "first 'up.one':" in error.message
+    # an inventory still reads the file
+    assert len(json_parser.parse_catalog(text, "KEYVALUEJSON")[0]) == 3
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "{n, plural, one {# file} other {# files}}",
+        "  {n, plural, one {x {y}} other {z}}  ",
+        # plain text after the plural: Transifex keeps it outside the branches
+        "{n, plural, one {# file is} other {# files are}} ready",
+        # text before the plural: one plain string
+        "Translate {n, plural, one {# file} other {# files}} · {size}",
+        # outside ARB, `=N` makes it a plain string
+        "{n, plural, =1 {x} other {y}} · {size}",
+        "{g, select, a {x} other {y}} · {size}",
+        # an `=0` anywhere in the plural, nested too, makes it a plain string
+        "{n, plural, one {{m, plural, =0 {x} other {y}}} other {z}} · {size}",
+    ],
+)
+def test_a_value_transifex_reads_is_kept(value: str) -> None:
+    assert kv(json.dumps({"a": value}, ensure_ascii=False))[0].text == value
+
+
+def test_a_long_word_after_an_unclosed_branch_is_read_in_linear_time() -> None:
+    # each later start in the word reaches the same unclosed brace
+    value = "{n, plural, one {x}} " + "a" * 200_000 + " {y}"
+    start = time.perf_counter()
+    assert json_parser.refused_plural(value, json_parser.KEYVALUE) is not None
+    assert time.perf_counter() - start < 2
+
+
+def test_a_lenient_parse_reads_a_refused_plural() -> None:
+    text = '{"a": "{n, plural, one {x} other {y}} · {z}"}'
+    (entry,) = json_parser.parse_text(text, json_parser.KEYVALUE, strict=False)
+    assert entry.key == "a"
+
+
+def test_an_escaped_newline_after_a_plural_is_no_text() -> None:
+    # values are kept as written: `\\n` is the JSON escape of a newline
+    text = "{n, plural, one {x} other {y}}\\n"
+    assert json_parser.refused_plural(text, json_parser.KEYVALUE) is None

@@ -89,11 +89,12 @@ def rules_by_line(found: List[Finding]) -> List[Tuple[int, str]]:
 
 SOURCE = {
     "title": "Files",
-    "files": "{n, plural, one {# file} other {# files}} for {name}",
+    # the plural is the whole value: Transifex refuses text after it
+    "files": "{n, plural, one {# file for {name}} other {# files for {name}}}",
 }
 BROKEN = {
     "title": "Dateien",
-    "files": "{n, plural, one {# Datei} othr {# Dateien}} für {nmae}",
+    "files": "{n, plural, one {# Datei für {name}} othr {# Dateien für {nmae}}}",
 }
 JSON_FIX: List[Change] = [(3, "othr", "other"), (3, "{nmae}", "{name}")]
 
