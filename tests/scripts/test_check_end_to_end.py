@@ -105,7 +105,8 @@ def dump(pairs: dict) -> str:  # type: ignore[type-arg]
 
 def json_findings(text: str) -> List[Finding]:
     source = json_parser.parse_text(dump(SOURCE), json_parser.KEYVALUE)
-    parsed = json_parser.parse_text(text, json_parser.KEYVALUE)
+    # read as the full check does: a plural Transifex refuses is still checked
+    parsed = json_parser.parse_text(text, json_parser.KEYVALUE, strict=False)
     found = plural_check.check(parsed, "de.json", "de", icu=True)
     result = translation_check.check(
         parsed,

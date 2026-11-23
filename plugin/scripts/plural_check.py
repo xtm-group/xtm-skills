@@ -245,7 +245,8 @@ def _check_icu_entry(
         rules, detail = _problems(names, language, cats, exact=exact)
         if apart is not None and arg is apart[0]:
             rules = [NOT_WHOLE] + rules
-            detail = "; ".join(filter(None, [apart[1], detail]))
+            # the other rules' detail first: a long detail is cut at its end
+            detail = "; ".join(filter(None, [detail, apart[1]]))
         if not rules:
             continue
         excerpt = entry.text[arg.start : arg.end]
@@ -283,12 +284,18 @@ def _not_whole(
     if left is not None:
         if after:
             return plural, _REFUSED_AFTER
-        return (
-            plural,
-            f"Transifex refuses the file: it can't read {left[:20]!r} in this plural",
+        if left in [b.selector for b in plural.branches if not b.explicit]:
+            return None  # an unknown category is a finding of its own
+        detail = (
+            f"Transifex refuses the file: it can't read '{left[:20]}' in this plural"
         )
-    if json_parser.plain_plural(text[plural.start : plural.end], fmt):
-        return None  # Transifex reads the value as plain text whatever its shape
+        return plural, detail
+    # Transifex reads the value as plain text whatever its shape: an `=0`, `=1`
+    # or `=2` is in this plural, or in a later one of a value it starts
+    if json_parser.plain_plural(text[plural.start : plural.end], fmt) or (
+        not before and not json_parser.reads_plural(text, fmt)
+    ):
+        return None
     if before:
         return plural, _BEFORE
     return (plural, _AFTER) if after else None

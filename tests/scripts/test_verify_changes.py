@@ -16,8 +16,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import json_parser
 import pytest
+import verify_changes
 from test_locale_notes import PO_HEAD
 from verify_changes import BadRequest, check, parse_request, verify, words
 
@@ -495,14 +495,14 @@ def test_a_parser_running_out_of_stack_fails_parses(
 ) -> None:
     # the parsers turn deep nesting into a parse error; one that escapes still
     # fails the file, never the script
-    parse_text = json_parser.parse_text
+    parse = verify_changes.PARSERS["KEYVALUEJSON"]
 
-    def overflow(text: str, fmt: str, strict: bool = True) -> Any:
+    def overflow(text: str) -> Any:
         if "Hallo {name}" in text:
             raise RecursionError
-        return parse_text(text, fmt, strict)
+        return parse(text)
 
-    monkeypatch.setattr(json_parser, "parse_text", overflow)
+    monkeypatch.setitem(verify_changes.PARSERS, "KEYVALUEJSON", overflow)
     diff, _ = change(repo, DE, "{nmae}", "{name}")
     assert failed(run_check(repo, diff)) == [("parses", DE, 1)]
 
@@ -2985,9 +2985,41 @@ def test_a_plural_made_an_ordinal_is_not_the_same_words(repo: Path) -> None:
     assert rules(plural_fix(repo, before, after)) == ["no-new-text"]
 
 
-def test_a_fix_with_more_branch_choices_than_compared_is_refused(repo: Path) -> None:
-    # 7 two-branch plurals give 128 choices, over the 64 compared
-    names = "abcdefg"
-    plurals = " ".join(f"{{{c}, plural, one {{x}} other {{y}}}}" for c in names)
-    before, after = f"Go now {plurals}", f"Go {plurals} now"
+@pytest.mark.parametrize(("names", "ok"), [("abc", True), ("abcdefg", False)])
+def test_a_fix_with_more_branch_choices_than_compared_is_refused(
+    repo: Path, names: str, ok: bool
+) -> None:
+    # every render reads the same; 7 two-branch plurals give 128 choices, over
+    # the 64 compared, where 3 give 8
+    rest = "".join(f" {{{c}, plural, one {{x}} other {{y}}}}" for c in names[1:])
+    first = names[0]
+    before = f"X Go {{{first}, plural, one {{x}} other {{y}}}}{rest}"
+    after = f"X {{{first}, plural, one {{Go x}} other {{Go y}}}}{rest}"
+    assert plural_fix(repo, before, after)["ok"] is ok
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        # an `=0` makes Transifex read the value as plain text
+        "{n, plural, =0 {# files} one {# file} other {# files}}",
+        # dropping the offset changes the number `#` shows
+        "{n, plural, one {You and # other} other {You and # others}}",
+    ],
+)
+def test_a_fix_that_changes_how_a_plural_is_read_is_refused(
+    repo: Path, after: str
+) -> None:
+    before = "{n, plural, offset:1 one {You and # other} other {You and # others}}"
+    if "=0" in after:
+        before = "{n, plural, one {# file} other {# files}}"
     assert rules(plural_fix(repo, before, after)) == ["no-new-text"]
+
+
+def test_a_syntax_fix_beside_a_refused_plural_passes(repo: Path) -> None:
+    # the file didn't parse before the diff: its plurals can't be compared
+    refused = "{n, plural, one {# file} other {# files}} · {size}"
+    text = json.dumps({"a": refused, "b": "x"}, ensure_ascii=False, indent=2)
+    write(repo / EN, text.replace('"x"', '"x",,') + "\n")
+    diff, _ = change(repo, EN, '"x",,', '"x"')
+    assert run_check(repo, diff, entries="fix")["ok"] is True

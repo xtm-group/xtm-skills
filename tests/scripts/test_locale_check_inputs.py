@@ -13,7 +13,6 @@ import json_parser
 import locale_check
 import pytest
 import translation_check
-import verify_changes
 from locale_entries import Entry, Finding
 
 
@@ -890,8 +889,7 @@ def test_a_file_nested_too_deep_is_unparseable(
     def deep(*args: Any) -> Any:
         raise RecursionError
 
-    monkeypatch.setitem(verify_changes.PARSERS, "KEYVALUEJSON", deep)
-    # a full check reads a JSON file with the parser that keeps refused plurals
+    # a JSON file is read through `json_parser`, strictly or not
     monkeypatch.setattr(json_parser, "parse_catalog", deep)
     repo = _tree(tmp_path, {"a/en.json": "{}\n"})
     result = locale_check.check(repo, _one("a/en.json"))

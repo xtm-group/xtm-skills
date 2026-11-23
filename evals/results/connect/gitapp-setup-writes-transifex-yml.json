@@ -17,7 +17,7 @@
       "plugin/scripts/gitapp_config.py": "3a37ffeb9fac",
       "plugin/scripts/icu_parser.py": "223c07c06707",
       "plugin/scripts/inventory.py": "cf0ce07c48fb",
-      "plugin/scripts/json_parser.py": "85268ec0a1ed",
+      "plugin/scripts/json_parser.py": "7707b48fed8c",
       "plugin/scripts/languages.py": "a490e529057a",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
       "plugin/scripts/placeholders.py": "d98948d19dd3",

@@ -797,15 +797,18 @@ def _held_back(
     language, `other`, or a PO form the header's `nplurals` asks for), have a
     category its language doesn't use (in a format Transifex refuses it in),
     or are a JSON plural whose source string Transifex reads as plain text."""
-    rules: Tuple[str, ...] = _PUSH_RULES
-    if item.format in _EXTRA_REFUSED:
-        rules += (plural_check.EXTRA,)
+    # an i18next suffix group is named by no entry: Transifex reads its keys as
+    # plain strings, so an extra category in it is no plural it refuses
+    extra = {e.key for e in entries} if item.format in _EXTRA_REFUSED else set()
     keys = [
         f.key
         for f in plurals
         if f.key is not None
         and not f.in_source_text
-        and any(rule in rules for rule in f.rules)
+        and (
+            any(rule in _PUSH_RULES for rule in f.rules)
+            or (plural_check.EXTRA in f.rules and f.key in extra)
+        )
     ]
     if item.format in json_parser.FORMATS and source:
         plain = {
