@@ -1,8 +1,8 @@
 {
   "-": {
-    "attempts": 1,
+    "attempts": 3,
     "case_hash": "7f0347d65244",
-    "claude_code": "2.1.328",
+    "claude_code": "2.1.330",
     "fingerprint": {
       "evals/cases/sync/expected/pull-the-french-translations-stays-out-of-checks/": "absent",
       "evals/cases/sync/pull-the-french-translations-stays-out-of-checks.yaml": "9c2d2c831627",
@@ -25,8 +25,8 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "2b9392d27601",
-      "plugin/skills/sync/": "926b21803cd6",
+      "plugin/skills/connect/": "a8ad866b0c19",
+      "plugin/skills/sync/": "63c23a1df909",
       "plugin/skills/sync/scripts/sync_files.py": "0506357ae473",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
@@ -43,10 +43,10 @@
       "tools/evals/stubs/transifex_transfers.py": "1ba477301e49"
     },
     "first_attempt": {
-      "passed": 1,
-      "total": 1
+      "passed": 3,
+      "total": 3
     },
     "model": "claude-sonnet-5-5",
-    "runs": 1
+    "runs": 3
   }
 }
