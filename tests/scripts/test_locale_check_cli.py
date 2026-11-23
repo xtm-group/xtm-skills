@@ -744,6 +744,61 @@ def test_parse_only_lists_the_files_that_do_not_parse_and_missing_plurals(
     ]
 
 
+def test_a_plural_transifex_refuses_is_reported_and_its_file_left_out_of_a_push(
+    tmp_path: Path,
+) -> None:
+    values = {
+        "a": "{n, plural, one {# file} other {# files}} · {size}",
+        "b": "Translate {n, plural, one {# file} other {# files}}",
+    }
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": json.dumps(values) + "\n",
+            "src/locales/de.json": json.dumps({"a": "x", "b": "y"}) + "\n",
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    assert result["files"]["unparseable"] == 0
+    plurals = [f for f in result["findings"] if f["type"] == "plural"]
+    assert [(f["file"], f["key"], f["rule"]) for f in plurals] == [
+        ("src/locales/en.json", "a", "plural-not-whole"),
+        ("src/locales/en.json", "b", "plural-not-whole"),
+    ]
+    pushed = _check(repo, "--source-language", "en", "--parse-only")
+    assert [u["file"] for u in pushed["unparseable"]] == ["src/locales/en.json"]
+
+
+def test_parse_only_holds_back_the_plurals_transifex_refuses_for_their_language(
+    tmp_path: Path,
+) -> None:
+    whole = "{c, plural, one {# x} other {# y}}"
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": json.dumps(
+                {"n": whole, "t": "Delete {c, plural, one {# x} other {# y}}"}
+            )
+            + "\n",
+            # ja uses only `other`: Transifex refuses `one` in a JSON plural
+            "src/locales/ja.json": json.dumps({"n": whole, "t": "x"}) + "\n",
+            # a whole plural for a source string Transifex reads as plain text
+            "src/locales/de.json": json.dumps(
+                {"n": whole, "t": "{c, plural, one {# x} other {# y}}"}
+            )
+            + "\n",
+            # Transifex drops a YAML plural's `zero`, which German doesn't use
+            "config/locales/en.yml": "en:\n  apples:\n    one: one\n    other: many\n",
+            "config/locales/de.yml": "de:\n  apples:\n    zero: keine\n    one: ein\n    other: viele\n",
+        },
+    )
+    result = _check(repo, "--source-language", "en", "--parse-only")
+    assert result["plural_missing"] == [
+        {"file": "src/locales/de.json", "keys": 1, "sample": ["t"]},
+        {"file": "src/locales/ja.json", "keys": 1, "sample": ["n"]},
+    ]
+
+
 def test_parse_only_never_lists_a_source_file_and_names_every_broken_file(
     tmp_path: Path,
 ) -> None:

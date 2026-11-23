@@ -6,7 +6,9 @@ CODES] [--after FOLDER]` reads a JSON request on stdin (`resources`, the
 project's resources as Transifex lists them; `stats`, the project's language
 stats rows, or each resource's rows by its slug, a list as is or as the MCP
 tools wrap it (`{"result": [...]}`); `parse`, the parse check's result, or null
-but for a translation push) and prints the scope: the resources
+but for a translation push; for a source push, `no_strings`, the slugs of listed
+resources that hold no strings, which Transifex can't export, so they are
+compared with nothing and not downloaded) and prints the scope: the resources
 of `.tx/config` in scope, each with its source file, push keys, `minimum_perc`
 and languages, `named_unknown` (the languages named that no resource holds), and
 the files left out with their reason (a resource whose entry is bad, unsafe or
@@ -48,8 +50,8 @@ it takes the translation files of the languages named, else of those on disk,
 and leaves out a resource Transifex lacks, a language the project lacks, a named
 language with no local file, a language `tx push -t -l` would send two local files for (one mapped to
 it, the other mapped to it or having it as its local code; with both files), a file that doesn't parse, one the check
-didn't check (with its reason), one whose plurals miss
-a form (with its key count, and sample keys for the first 5 such files), and the
+didn't check (with its reason), one with plurals Transifex
+would refuse (with its key count, and sample keys for the first 5 such files), and the
 types no parser here reads. It fetches the source and translation files into
 `tx/` and, for each language whose stats row reports reviewed strings or that
 has no row (the project's rows of a language counted by their most reviewed
@@ -257,11 +259,14 @@ MAX_TEXT = 80
 # why a file is sent whole: Transifex reads what these parsers don't
 SENT_WHOLE = ("no-parser", UNSUPPORTED)
 
-# each `.tx/config` type's parser
+# each `.tx/config` type's parser; a JSON plural Transifex refuses is read, as
+# the parse check already leaves its file out of a push, and Transifex's own
+# copy or a pull's local file can hold one
 _PARSERS: Dict[str, Callable[[Path], List[Entry]]] = {
-    json_parser.KEYVALUE: partial(json_parser.parse, fmt=json_parser.KEYVALUE),
-    json_parser.STRUCTURED: partial(json_parser.parse, fmt=json_parser.STRUCTURED),
-    json_parser.ARB: partial(json_parser.parse, fmt=json_parser.ARB),
+    **{
+        fmt: partial(json_parser.parse, fmt=fmt, strict=False)
+        for fmt in json_parser.FORMATS
+    },
     yaml_parser.RAILS: partial(yaml_parser.parse, fmt=yaml_parser.RAILS),
     yaml_parser.GENERIC: partial(yaml_parser.parse, fmt=yaml_parser.GENERIC),
     po_parser.FORMAT: po_parser.parse,
@@ -368,9 +373,11 @@ def _request(raw: bytes, op: str) -> Dict[str, Any]:
         _bad("languages")
     slugs = request["resources"]["resources"]
     request["stats"] = _rows(request.get("stats"), slugs)
+    if not tx_config.is_string_list(request.setdefault("no_strings", [])):
+        _bad("no_strings")
     parse = request.get("parse")
-    # a translation push needs the parse check: Transifex rejects a file whose
-    # plurals miss a form
+    # a translation push needs the parse check: Transifex rejects a file with
+    # plurals its language doesn't take
     if parse is None and op == "push_translations":
         _bad("parse")
     if parse is not None and not (
@@ -400,7 +407,7 @@ def _request(raw: bytes, op: str) -> Dict[str, Any]:
 
 def _counted(value: Any) -> bool:
     """The parse check's `files`, when given: `checked` counts the files it
-    parsed, those that don't parse or miss a plural form included."""
+    parsed, those that don't parse or have plurals Transifex refuses included."""
     return value is None or (
         isinstance(value, dict)
         and isinstance(value.get("checked"), int)
@@ -644,7 +651,8 @@ def fetch(
     translations = pull or push
     mcp = route == "mcp"
     remote_slugs = set(request["resources"]["resources"])
-    parse = request["parse"] or {}
+    no_strings = set(request.get("no_strings", []))
+    parse = request.get("parse") or {}
     unparseable = {item["file"] for item in parse.get("unparseable", [])}
     # files the check skipped, with its reason: none of them is known to parse
     skipped_files = parse.get("not_checked", {"count": 0, "sample": []})
@@ -664,7 +672,7 @@ def fetch(
     # those it names among them: none was checked
     for given in parse.get("not_listed", []):
         unchecked.setdefault(_given(root, given), "not-listed")
-    # files whose plurals miss a form their language needs: Transifex rejects them
+    # files with plurals Transifex refuses, such as one missing a form
     plurals = {
         item["file"]: {"keys": item["keys"], "sample": item["sample"]}
         for item in parse.get("plural_missing", [])
@@ -755,6 +763,10 @@ def fetch(
             continue
         source_path = _guarded(root, source, rid)
         new = section["resource"] not in remote_slugs
+        # an existing resource with no strings: Transifex can't export it
+        holds_none = (
+            not new and op == "push_source" and section["resource"] in no_strings
+        )
         minimum = _minimum(keys)
         rows = own_rows.get(section["resource"]) or project_rows
         paths: Dict[str, str] = {}
@@ -858,12 +870,14 @@ def fetch(
         if new:
             # a new resource has nothing to fetch
             resource["name"] = keys.get("resource_name") or Path(source).name
+        elif holds_none:
+            resource["no_strings"] = True
         else:
             # a pull mustn't write another resource's source file either
             claim(source, rid)
         # a source file has no mode: the transfer tools take one for a
         # translation only
-        if not new and not pull and (languages or not translations):
+        if not new and not holds_none and not pull and (languages or not translations):
             files.append(
                 {"resource": section["resource"], "language": None, "path": source}
             )
@@ -930,7 +944,11 @@ def fetch(
         # another's
         groups: Dict[Tuple[str, str], List[str]] = {}
         for resource in resources:
-            if "name" in resource or (translations and not resource["languages"]):
+            if (
+                "name" in resource
+                or resource.get("no_strings")
+                or (translations and not resource["languages"])
+            ):
                 continue
             codes = ",".join(lang["remote"] for lang in resource["languages"])
             # a push compares every language, whatever `minimum_perc` says
@@ -1339,14 +1357,15 @@ def push_diff(
         rid, source, fmt = resource["id"], resource["source_file"], resource["type"]
         local = _guarded(root, source, rid)
         create = "name" in resource
+        blank = create or resource.get("no_strings")
         fetched = _guarded(folder, f"tx/{source}", rid)
         if not local.is_file():
             left_out.append({"path": source, "reason": "missing"})
             continue
-        if not create and not _present(folder, fetched, f"tx/{source}"):
+        if not blank and not _present(folder, fetched, f"tx/{source}"):
             left_out.append({"path": source, "reason": "not-fetched"})
             continue
-        remote = None if create else (fetched, f"tx/{source}")
+        remote = None if blank else (fetched, f"tx/{source}")
         found, whole = _compare_files(fmt, (local, source), remote)
         if whole is not None and whole["reason"] not in SENT_WHOLE:
             # a source file that doesn't parse is fixed before it is pushed
@@ -1380,6 +1399,7 @@ def push_diff(
             {
                 "id": rid,
                 "create": create,
+                "no_strings": bool(resource.get("no_strings")),
                 "added": len(found["added"]),
                 "changed": changed,
                 "removed": len(found["removed"]),
@@ -2350,6 +2370,9 @@ def _fetch_main(args: List[str]) -> None:
     if route not in ROUTES:
         fail("usage", option="--route")
     request = _request(sys.stdin.buffer.read(), op)
+    if after is not None:
+        # after the push, a resource that held no strings holds some: fetch it
+        request["no_strings"] = []
     # the resources the earlier push created exist now, whatever the listing says
     request["resources"]["resources"] += [
         resource["id"].split(".", 1)[1]

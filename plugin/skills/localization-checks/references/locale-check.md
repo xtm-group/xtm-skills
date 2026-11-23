@@ -17,15 +17,16 @@ A name is a mistyped copy when it is one or two letters away from exactly one mi
 
 ## Writing a mechanical fix
 
-Read only the finding's line; for a file that doesn't parse, up to 2 lines on each side. Change only what the finding names, on its line. Never change, add, join or split a word: the check refuses it.
+Read only the finding's line; for a file that doesn't parse, up to 2 lines on each side. Change only what the finding names, on its line. Never change, add, join or split a word: the check refuses it, unless every way the message can show reads the same words as before (a plural made whole).
 
-- **Mistyped token or category:** rename it to the one it is meant to be: `Hallo {nmae}` → `Hallo {name}`; `othr {# items}` → `other {# items}`. Rename a category, never drop it: dropping a plural form deletes its text.
+- **Mistyped token or category:** rename it to the one it is meant to be: `Hallo {nmae}` → `Hallo {name}`; `othr {# items}` → `other {# items}`. Rename a category, never drop it: dropping a plural form deletes its text (Plural not whole names the one exception).
 - **Malformed token:** close or balance it: `{name` → `{name}`, `{{name}` → `{{name}}`, `%{name` → `%{name}`, `%1$` with no letter → the source's conversion (`%1$s`).
 - **Placeholder conversion:** use the source's letter: `%d` where the source has `%s` → `%s`.
 - **Markup:** close an unclosed tag, put closing tags in order, quote an attribute value: `<b>bold` → `<b>bold</b>`, `<a href=x>` → `<a href="x">`.
 - **File-level syntax:** add or remove the comma, bracket, brace or quote the parser names at that line: `"a": "x",,` → `"a": "x",`; a JSON `"` inside a value → `\"`.
 - **Android escapes:** escape an apostrophe or quote as `\'` or `\"`; replace an unknown escape with the character it meant.
 - **PO escapes:** `\'` → `'`, `\?` → `?`.
+- **Plural not whole** (`plural-not-whole`): make the plural the whole value by copying the text before and after it into each branch, so every branch reads as before: `Translate {n, plural, one {# file} other {# files}}` → `{n, plural, one {Translate # file} other {Translate # files}}`. Fix it in the source and in each translation that has it. A branch the language doesn't use (`one` in ja, ko or zh) goes when its text is the same as `other`'s; Transifex refuses it in a whole plural.
 
 ## The check's request
 
