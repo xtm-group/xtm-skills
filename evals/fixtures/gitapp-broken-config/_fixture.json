@@ -15,7 +15,7 @@
   },
   "note": [
     "The GitHub-hosted shop of shop-unlinked-github with a transifex.yml already at the root, for fixing a GitApp configuration.",
-    "Broken entry: transifex.yml:13 source_file src/locale/en.json does not exist; the source file is src/locales/en.json. The dir entry is correct.",
+    "Broken entry: transifex.yml:12 source_file src/locale/en.json does not exist; the source file is src/locales/en.json. The dir entry is correct.",
     "No .tx/config."
   ]
 }
