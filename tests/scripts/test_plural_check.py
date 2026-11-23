@@ -602,3 +602,30 @@ def test_arb_flags_a_plural_with_an_exact_branch() -> None:
 
 def test_a_plural_with_text_around_it_outside_json_is_not_flagged() -> None:
     assert check_icu("Translate {n, plural, one {# file} other {# files}}") == []
+
+
+def test_a_whole_json_plural_with_a_branch_transifex_has_no_rule_for_is_refused() -> (
+    None
+):
+    [found] = check_json("{n, plural, =3 {three} one {# file} other {# files}}")
+    assert found.rule == "plural-not-whole"
+    assert "can't read '=3'" in found.detail
+
+
+def test_a_mistyped_category_is_one_finding_not_also_not_whole() -> None:
+    [found] = check_json("{n, plural, one {# file} othr {# files}}")
+    assert found.rules == ["plural-category-unknown", "plural-other-missing"]
+
+
+def test_a_value_a_later_plural_makes_plain_text_has_no_finding() -> None:
+    # the `=0` in the second plural makes Transifex read the value as plain text
+    value = "{n, plural, one {a} other {b}} {m, plural, =0 {z} other {y}}"
+    assert check_json(value) == []
+
+
+def test_the_not_whole_detail_comes_after_the_missing_categories() -> None:
+    # the detail is cut at its end, so the categories go first
+    text = json.dumps({"k": "Usun {c, plural, one {# plik} few {# pliki}}"})
+    entries = json_parser.parse_catalog(text, json_parser.KEYVALUE)[0]
+    [found] = check(entries, "pl.json", "pl", icu=True, fmt=json_parser.KEYVALUE)
+    assert found.detail.startswith("'other' is missing; ")

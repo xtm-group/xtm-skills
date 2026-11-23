@@ -738,3 +738,15 @@ def test_a_file_that_is_not_there_is_an_error(tmp_path: Path, name: str) -> None
     code, out = run_notes(tmp_path, "--files", name)
     assert code == 1
     assert json.loads(out) == {"error": "file not found", "file": name}
+
+
+def test_the_listing_reads_a_file_with_a_plural_transifex_refuses(
+    tmp_path: Path,
+) -> None:
+    # notes can be added before the plural is fixed
+    refused = '{"n": {"string": "{c, plural, one {#} other {#}} {size}"}}\n'
+    repo = _tree(
+        tmp_path, {".tx/config": TX_STRUCTURED, "src/locales/en.json": refused}
+    )
+    (listed,) = listing(repo, ["src/locales/en.json"])["files"]
+    assert listed["need_note"] == ["n"]

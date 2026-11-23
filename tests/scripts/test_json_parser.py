@@ -355,7 +355,7 @@ def test_text_after_a_plural_that_starts_the_value_is_refused(
     error = error_of(text, fmt)
     assert error.line == 1
     assert "plural of 'a':" in error.message
-    assert repr(left) in error.message
+    assert f"'{left}'" in error.message
 
 
 def test_every_refused_plural_is_counted_and_the_first_named_as_written() -> None:
@@ -407,3 +407,41 @@ def test_an_escaped_newline_after_a_plural_is_no_text() -> None:
     # values are kept as written: `\\n` is the JSON escape of a newline
     text = "{n, plural, one {x} other {y}}\\n"
     assert json_parser.refused_plural(text, json_parser.KEYVALUE) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "fmt", "left"),
+    [
+        # Transifex has no rule for these branch words
+        ("{n, plural, =3 {three} one {# file} other {# files}}", "KEYVALUEJSON", "=3"),
+        ("{n, plural, =3 {three} other {# files}}", "ARB", "=3"),
+        ("{n, plural, one {a} othr {b}}", "KEYVALUEJSON", "othr"),
+        # an `=0` whose brace never closes is no branch, so no plain string
+        ("{n, plural, one {a} other {b}} =0 {x · {s}", "KEYVALUEJSON", "=0 {x · {s}"),
+    ],
+)
+def test_a_branch_transifex_has_no_rule_for_is_refused(
+    value: str, fmt: str, left: str
+) -> None:
+    assert json_parser.refused_plural(value, fmt) == left
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # a long word with no brace after it
+        "{n, plural, other {x} " + "a" * 200_000 + " }",
+        # a plural that never closes
+        "{n, plural, " + " " * 200_000,
+    ],
+    ids=["long-word", "never-closes"],
+)
+def test_a_long_value_is_read_in_linear_time(value: str) -> None:
+    start = time.perf_counter()
+    json_parser.refused_plural(value, json_parser.KEYVALUE)
+    assert time.perf_counter() - start < 2
+
+
+def test_the_parse_error_quotes_the_text_as_written() -> None:
+    error = error_of('{"a": "{n, plural, one {x} other {y}} \\u00b7 {z}"}')
+    assert "can't read '\\u00b7 {z}'" in error.message

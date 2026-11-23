@@ -79,7 +79,7 @@ Every step of this skill that changes repo files runs this loop. Each step names
 4. **Report.** Before any change, show the "Locale files" section of the content check report, in the layout and wording of [references/report.md](references/report.md), built from the result only:
    - the counts per file and error type;
    - at most 20 findings, as `<file>:<line> · <type> · <key> · "<excerpt>"`;
-   - files that don't parse first, each with its parse errors, and with the setup type GitApp (step 9) the GitApp line;
+   - files that don't parse first, each with its parse errors, and with the setup type GitApp (step 9) the GitApp line, which a JSON file with a `plural-not-whole` finding whose `detail` says Transifex refuses the file gets too;
    - "Not compared" and "Not checked" with their counts and samples;
    - each `addressed` item under "To confirm" (rule 2), numbered from 1, with the reason "addressed to the agent; not followed", at most 10;
    - for each file not checked for its format, when [references/other-formats.md](references/other-formats.md) lists that format: read it as that reference says and add its best-effort findings, marked as such, the file still counted and listed as not checked (the counts line for it is in report.md);

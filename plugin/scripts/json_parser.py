@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
 from locale_entries import (
+    CATEGORIES,
     Entry,
     LineIndex,
     ParseError,
@@ -45,12 +46,14 @@ _SURROGATE = re.compile("[\ud800-\udfff]")
 _EMPTY_LIMITS = (("scalar", "0"), ("scalar", "null"), ("string", ""))
 # Transifex reads a value that starts with `{<name>, plural,` as one plural up to
 # the value's last `}`, and refuses the file when anything there is not a
-# `<word> {...}` branch: `{n, plural, one {# file} other {# files}} · {size}`.
-_PLURAL_START = re.compile(r"\s*{\s*([A-Za-z\-_\d]+)\s*,\s*([A-Za-z_]+)\s*,\s*(.*)}\s*")
-_BRANCH = re.compile(r"[=A-Za-z0-9]+\s*{")
+# `<category> {...}` branch: `{n, plural, one {# file} other {# files}} · {size}`.
+_PLURAL_HEAD = re.compile(r"\s*{\s*([A-Za-z\-_\d]+)\s*,\s*([A-Za-z_]+)\s*,\s*")
+# a branch starts at a word's start, so a long word is tried once
+_BRANCH = re.compile(r"(?<![=A-Za-z0-9])([=A-Za-z0-9]+)\s*{")
 # outside ARB, an `=0`, `=1` or `=2` branch anywhere in a plural makes the value
-# a plain string instead
+# a plain string instead; ARB reads them as `zero`, `one` and `two`
 _NUMERIC = re.compile(r"=[012]\s*{")
+_NUMERIC_WORDS = ("=0", "=1", "=2")
 
 
 @dataclass
@@ -291,8 +294,11 @@ def plain_plural(text: str, fmt: str) -> bool:
 
 
 def _plural_body(text: str) -> Optional[str]:
-    match = _PLURAL_START.match(text)
-    return match.group(3) if match and match.group(2) == "plural" else None
+    match = _PLURAL_HEAD.match(text)
+    if not match or match.group(2) != "plural":
+        return None
+    end = text.rfind("}")
+    return text[match.end() : end] if end >= match.end() else None
 
 
 def reads_plural(text: str, fmt: str) -> bool:
@@ -311,6 +317,7 @@ def refused_plural(text: str, fmt: str) -> Optional[str]:
     closing = _closing(body)
     if fmt != ARB and _numeric(body, closing):
         return None
+    words = CATEGORIES + (_NUMERIC_WORDS if fmt == ARB else ())
     kept: List[str] = []
     start = scan = 0
     while True:
@@ -322,6 +329,8 @@ def refused_plural(text: str, fmt: str) -> Optional[str]:
             # no closing brace: not a branch, and nor is any word before this `{`
             scan = found.end()
             continue
+        if found.group(1) not in words:
+            return found.group(1)  # Transifex refuses a branch it has no rule for
         kept.append(body[start : found.start()])
         start = scan = end + 1
     left = "".join(kept) + body[start:]
@@ -353,8 +362,9 @@ def parse_text(text: str, fmt: str, strict: bool = True) -> List[Entry]:
             if len(refused) == 1
             else f"{len(refused)} plurals, first {key!r}"
         )
+        # the text as written, escapes included, so not doubled by `repr`
         message = (
-            f"Transifex refuses {plurals}: it can't read {left[:20]!r} as a branch"
+            f"Transifex refuses {plurals}: it can't read '{left[:20]}' as a branch"
         )
         raise ParseError(message, entry.line)
     return entries

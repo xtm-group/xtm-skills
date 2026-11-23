@@ -34,6 +34,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import (
     Any,
@@ -90,15 +91,13 @@ DIGEST_CHARS = 16
 MAX_RENDERS = 64
 
 # each format's parser; Android files are read as source files, so strings
-# marked `translatable="false"` are entries too
+# marked `translatable="false"` are entries too; a JSON plural Transifex refuses
+# is read, as a fix changes it: the check fails one the diff adds or changes
 PARSERS: Dict[str, Callable[[str], List[Entry]]] = {
-    json_parser.KEYVALUE: lambda text: json_parser.parse_text(
-        text, json_parser.KEYVALUE
-    ),
-    json_parser.STRUCTURED: lambda text: json_parser.parse_text(
-        text, json_parser.STRUCTURED
-    ),
-    json_parser.ARB: lambda text: json_parser.parse_text(text, json_parser.ARB),
+    **{
+        fmt: partial(json_parser.parse_text, fmt=fmt, strict=False)
+        for fmt in json_parser.FORMATS
+    },
     yaml_parser.RAILS: lambda text: yaml_parser.parse_text(text, yaml_parser.RAILS),
     yaml_parser.GENERIC: lambda text: yaml_parser.parse_text(text, yaml_parser.GENERIC),
     po_parser.FORMAT: po_parser.parse_text,
@@ -1316,10 +1315,8 @@ def _only_line_failures(
 # -- locale rules --------------------------------------------------------------
 
 
-def _parse(fmt: str, text: str, strict: bool = True) -> Union[List[Entry], ParseError]:
+def _parse(fmt: str, text: str) -> Union[List[Entry], ParseError]:
     try:
-        if fmt in json_parser.FORMATS:
-            return json_parser.parse_text(text, fmt, strict)
         return PARSERS[fmt](text)
     except ParseError as exc:
         return exc
@@ -1451,10 +1448,11 @@ def _refused_plural(
     fmt: str, old: Union[List[Entry], ParseError], new: List[Entry]
 ) -> Optional[Entry]:
     """An entry of `new` the diff adds or changes whose plural Transifex refuses:
-    one the diff leaves as it was is no failure of it."""
-    if fmt not in json_parser.FORMATS:
+    one the diff leaves as it was is no failure of it. When the file didn't
+    parse before the diff, its plurals can't be compared, so none fails."""
+    if fmt not in json_parser.FORMATS or isinstance(old, ParseError):
         return None
-    kept = set() if isinstance(old, ParseError) else {(_key(e), e.text) for e in old}
+    kept = {(_key(e), e.text) for e in old}
     for entry in new:
         if (_key(entry), entry.text) not in kept:
             if json_parser.refused_plural(entry.text, fmt) is not None:
@@ -1469,9 +1467,31 @@ def _same_words(old: str, new: str, syntax: str, xliff: bool = False) -> bool:
         else []
     )
     icu = bool(parsed) and not any(m.errors for m in parsed)
+    if icu and not _same_plurals(*parsed):
+        return False
     if words(old, syntax, icu, xliff=xliff) == words(new, syntax, icu, xliff=xliff):
         return True
     return icu and _same_renders(*parsed)
+
+
+def _same_plurals(old: icu_parser.Message, new: icu_parser.Message) -> bool:
+    """Whether each branching argument keeps its type and offset, and the fix
+    adds no `=N` branch: a plural made a `selectordinal` picks other branches,
+    an offset changes the number `#` shows, and an added `=N` makes a JSON
+    plural plain text or adds a category in ARB."""
+    shapes: Dict[str, Tuple[str, int]] = {}
+    explicit: List[Set[Tuple[str, str]]] = []
+    for message in (old, new):
+        explicit.append(set())
+        for arg in icu_parser.arguments(message):
+            if arg.branches:
+                shape = (arg.type, arg.offset)
+                if shapes.setdefault(arg.name, shape) != shape:
+                    return False
+                explicit[-1].update(
+                    (arg.name, b.selector) for b in arg.branches if b.explicit
+                )
+    return not explicit[1] - explicit[0]
 
 
 def _rendered(message: icu_parser.Message, choice: Dict[str, str]) -> str:
@@ -1501,13 +1521,9 @@ def _same_renders(old: icu_parser.Message, new: icu_parser.Message) -> bool:
     a fix may copy the text around a plural into each branch, or drop a branch
     that reads as `other` does."""
     selectors: Dict[str, Set[str]] = {}
-    types: Dict[str, str] = {}
     for message in (old, new):
         for arg in icu_parser.arguments(message):
             if arg.branches:
-                # a plural made a `selectordinal` picks other branches
-                if types.setdefault(arg.name, arg.type) != arg.type:
-                    return False
                 selectors.setdefault(arg.name, {"other"}).update(
                     b.selector for b in arg.branches
                 )
@@ -1758,12 +1774,11 @@ def _locale_failures(
             detail = f"{listed.format} has no parser here, so only notes or fixes to named lines are checked"
             return [_failure("entries", path, None, detail)]
         return _notes_only_failures(file_diff, listed.format, before, after)
-    # a plural Transifex refuses is what a fix changes: read it as entries
-    new = _parse(listed.format, after.text(), strict=False)
+    new = _parse(listed.format, after.text())
     if isinstance(new, ParseError):
         detail = f"does not parse after the diff ({new.rule})"
         return [_failure("parses", path, new.line, detail)]
-    old = [] if before is None else _parse(listed.format, before.text(), strict=False)
+    old = [] if before is None else _parse(listed.format, before.text())
     refused = _refused_plural(listed.format, old, new)
     if refused is not None:
         detail = "does not parse after the diff (Transifex refuses a plural it changes)"

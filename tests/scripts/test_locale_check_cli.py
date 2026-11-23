@@ -799,11 +799,49 @@ def test_parse_only_holds_back_the_plurals_transifex_refuses_for_their_language(
     ]
 
 
+def test_parse_only_holds_back_an_android_plural_with_an_extra_category(
+    tmp_path: Path,
+) -> None:
+    res = "app/src/main/res"
+    plural = (
+        '<resources>\n  <plurals name="files">\n'
+        '    <item quantity="one">%d file</item>\n'
+        '    <item quantity="other">%d files</item>\n'
+        "  </plurals>\n</resources>\n"
+    )
+    repo = _tree(
+        tmp_path,
+        {f"{res}/values/strings.xml": plural, f"{res}/values-ja/strings.xml": plural},
+    )
+    result = _check(repo, "--source-language", "en", "--parse-only")
+    assert result["plural_missing"] == [
+        {"file": f"{res}/values-ja/strings.xml", "keys": 1, "sample": ["files"]}
+    ]
+
+
+def test_parse_only_keeps_an_i18next_suffix_group_with_an_extra_category(
+    tmp_path: Path,
+) -> None:
+    # Transifex reads suffix keys as plain strings: there is no plural to refuse
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": '{"files_one": "# file", "files_other": "# files"}\n',
+            "src/locales/ja.json": '{"files_one": "1 x", "files_other": "# x"}\n',
+        },
+    )
+    result = _check(
+        repo, "--source-language", "en", "--framework", "i18next", "--parse-only"
+    )
+    assert result["plural_missing"] == []
+
+
 def test_parse_only_never_lists_a_source_file_and_names_every_broken_file(
     tmp_path: Path,
 ) -> None:
     files: Dict[str, Any] = {
-        "src/locales/en.json": '{"n": "{c, plural, one {#} othr {#}}"}\n'
+        # English has no `few`: a plural finding a source file is never held for
+        "src/locales/en.json": '{"n": "{c, plural, one {#} few {#} other {#}}"}\n'
     }
     for i in range(40):
         files[f"g/f{i:02d}/en.json"] = '{"a": ,}\n'
