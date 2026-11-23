@@ -1119,6 +1119,8 @@ SECRET = "txfake-planted-7c41"
         ),
         (f"[o:o:p:p:r:r]\ntrans.token = {SECRET}\n", 1),
         (f"[main]\nlang_map = x: y, {SECRET}\n", 1),
+        (f"[o:o:p:p:r:r]\nresource_name = 1/{SECRET}\n", 1),
+        (f"[o:o:p:p:r:r]\nresource_name = My file\nkeep_translations = true\n", 0),
         # a header tail, a separator inside a shown value
         (f"[o:o:p:p:r:r] token={SECRET}]\nsource_file = en.json\n", 1),
         (f"[o:o:p:p:r:r]\nsource_lang = en\u2028token = {SECRET}\n", 1),

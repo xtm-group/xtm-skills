@@ -507,6 +507,8 @@ _KNOWN = {
     "main": {"host", "lang_map"},
     "section": {*_SHOWN, "lang_map", "resource_name", "replace_edited_strings", "keep_translations"},
 }  # fmt: skip
+_PLAIN = ("resource_name", "replace_edited_strings", "keep_translations")
+_PLAIN_VALUE = re.compile(r"[\w .-]*")  # no `/`, which a token starts with
 _HOST_NAME = re.compile(r"[a-z0-9.-]+")
 _LANG_MAP = re.compile(r"(\s*[\w-]+\s*:\s*[\w-]+\s*,?)+")
 _TRANS_PATH = re.compile(r"[\w./<>-]+\.\w+")
@@ -566,6 +568,8 @@ def safe_read(text: str) -> Dict[str, Any]:
                 counted = not _TRANS_PATH.fullmatch(value)
             elif key == "lang_map":
                 counted = not _LANG_MAP.fullmatch(value)
+            elif key in _PLAIN:
+                counted = not _PLAIN_VALUE.fullmatch(value)
             else:
                 counted = key not in _KNOWN[kind]
             other += counted or bool(re.search("[#;]", raw))
