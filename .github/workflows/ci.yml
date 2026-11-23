@@ -73,3 +73,37 @@ jobs:
         env:
           BASE: origin/${{ github.base_ref }}
         run: uv run python tools/run_evals.py check --base "$BASE"
+
+  cve-scan:
+    name: cve-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          # every dependency in uv.lock is a dev dependency, and Trivy skips those by default
+          TRIVY_INCLUDE_DEV_DEPS: "true"
+        with:
+          scan-type: fs
+          scan-ref: "."
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          # the fixtures are sample apps the evals read and never install
+          skip-dirs: evals/fixtures,tests/fixtures
+
+  ci:
+    name: ci
+    # one required check for branch protection; always() because a job skipped after a failed need would count as passing
+    if: always()
+    needs: [checks, evals, cve-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail when a needed job did not pass
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
