@@ -341,15 +341,19 @@ def test_plugin_script_calls_are_graded_on_the_python3_log_not_on_bash_text() ->
 
 
 def test_a_case_that_starts_a_chaining_skill_never_forbids_connect() -> None:
-    # sync, localize and localization-context run connect's check themselves
+    # these skills start connect or run its check, so no case may forbid connect
     chaining = {
         "transifex:sync",
         "transifex:localize",
         "transifex:localization-context",
     }
     for case in cases.load({})["cases"]:
-        skills = [g for g in case["graders"] if g["type"] == "skills"]
-        if any(g.get("first") in chaining for g in skills):
+        graders = list(case["graders"])
+        for message in case["developer"]:
+            graders += message.get("graders") or []
+        skills = [g for g in graders if g["type"] == "skills"]
+        starts = [g.get("first") or (g.get("order") or [None])[0] for g in skills]
+        if chaining.intersection(starts):
             assert not any(
                 "transifex:connect" in g.get("not_started", []) for g in skills
             ), case["name"]
