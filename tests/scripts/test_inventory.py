@@ -1757,6 +1757,36 @@ def test_the_default_globs_find_gettext_catalogs_and_their_template(
     assert [t["language"] for t in group["translations"]] == ["it"]
 
 
+@pytest.mark.parametrize("app", ["", "app/"])
+def test_a_flask_babel_template_beside_translations_is_the_source(
+    tmp_path: Path, app: str
+) -> None:
+    catalog = f"{app}translations/it/LC_MESSAGES/messages.po"
+    _tree(tmp_path, {f"{app}messages.pot": PO, catalog: PO})
+    (group,) = inventory.collect(tmp_path)["groups"]
+    assert group["source"]["path"] == f"{app}messages.pot"
+    # a template inside `translations/` wins over the one beside it
+    _tree(tmp_path, {f"{app}translations/messages.pot": PO})
+    (group,) = inventory.collect(tmp_path)["groups"]
+    assert group["source"]["path"] == f"{app}translations/messages.pot"
+    assert group["unmatched"] == []
+
+
+def test_each_flask_babel_app_keeps_its_own_template(tmp_path: Path) -> None:
+    files = {}
+    for app in ("a", "b"):
+        files[f"{app}/messages.pot"] = PO
+        files[f"{app}/translations/it/LC_MESSAGES/messages.po"] = PO
+    _tree(tmp_path, files)
+    sources = {
+        g["pattern"]: g["source"]["path"] for g in inventory.collect(tmp_path)["groups"]
+    }
+    assert sources == {
+        f"{app}/translations/<lang>/LC_MESSAGES/messages.po": f"{app}/messages.pot"
+        for app in ("a", "b")
+    }
+
+
 def test_a_pot_beside_flat_catalogs_opens_no_group(tmp_path: Path) -> None:
     _tree(
         tmp_path,
@@ -1778,6 +1808,7 @@ def test_a_given_language_catalog_beats_a_pot(tmp_path: Path, given: str) -> Non
     )
     (group,) = inventory.collect(tmp_path, source_language=given)["groups"]
     assert group["source"]["path"] == folder.format("en")
+    assert group["source_language"]["code"] == "en"
     assert [t["language"] for t in group["translations"]] == ["it"]
     assert group["unmatched"] == [
         {"path": "locale/django.pot", "reason": "no-language"}

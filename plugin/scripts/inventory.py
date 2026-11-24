@@ -563,6 +563,14 @@ def _glob_groups(
     for values, path, lang in loose:
         if values in grouped:
             grouped[values].append((path, lang))
+    # Flask-Babel's documented layout keeps `messages.pot` beside `translations/`:
+    # it joins that one group, unless the group already has a template
+    if glob.startswith("**/") and "/LC_MESSAGES/" in glob:
+        for values, path, lang in loose:
+            up = (values[0] + "translations/", *values[1:])
+            if values not in grouped and up in grouped:
+                if not any(p.endswith(".pot") for p, _ in grouped[up]):
+                    grouped[up].append((path, lang))
     return sorted((_fill(glob, values), files) for values, files in grouped.items())
 
 
@@ -913,7 +921,11 @@ def _shape(
             if own is not None:
                 unmatched.append({"path": source["path"], "reason": "no-language"})
                 source = own
-            status, code = ("given", given) if given else ("unclear", None)
+            status, code = (
+                ("given", own["language"] if own else given)
+                if given
+                else ("unclear", None)
+            )
     elif given:
         source = take_given(given)
         status, code = "given", source["language"] if source else given
