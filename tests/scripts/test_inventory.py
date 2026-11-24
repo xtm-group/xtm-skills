@@ -1765,7 +1765,8 @@ def test_a_pot_beside_flat_catalogs_opens_no_group(tmp_path: Path) -> None:
     assert _patterns(inventory.collect(tmp_path)) == ["locale/<lang>.po"]
 
 
-def test_a_given_language_catalog_beats_a_pot(tmp_path: Path) -> None:
+@pytest.mark.parametrize("given", ["en", "en-us", "en_US"])
+def test_a_given_language_catalog_beats_a_pot(tmp_path: Path, given: str) -> None:
     folder = "locale/{}/LC_MESSAGES/django.po"
     _tree(
         tmp_path,
@@ -1775,7 +1776,7 @@ def test_a_given_language_catalog_beats_a_pot(tmp_path: Path) -> None:
             folder.format("it"): PO,
         },
     )
-    (group,) = inventory.collect(tmp_path, source_language="en")["groups"]
+    (group,) = inventory.collect(tmp_path, source_language=given)["groups"]
     assert group["source"]["path"] == folder.format("en")
     assert [t["language"] for t in group["translations"]] == ["it"]
     assert group["unmatched"] == [

@@ -884,6 +884,19 @@ def _shape(
                 return item
         return None
 
+    def take_given(code: str) -> Optional[Dict[str, Any]]:
+        # as given, then its Transifex spelling, then its language (`en-us`)
+        for want in (code, languages.match(code), languages.base(code)):
+            found = take(want) if want else None
+            if found is not None:
+                return found
+        # else the one file of its language (`en` takes `en-US.json`)
+        same = [i for i in items if languages.base(i["language"]) == code.lower()]
+        if len(same) == 1:
+            items.remove(same[0])
+            return same[0]
+        return None
+
     # the source language: declared, a source form, given, the file holding
     # every key, else unclear
     candidates: List[Dict[str, Any]] = []
@@ -895,21 +908,14 @@ def _shape(
         status, code = "detected", source["language"]
         if code is None:
             # a catalog of the given language beats a `.pot` (Django's `en`)
-            own = take(given) if given and source["path"].endswith(".pot") else None
+            pot = source["path"].endswith(".pot")
+            own = take_given(given) if given and pot else None
             if own is not None:
                 unmatched.append({"path": source["path"], "reason": "no-language"})
                 source = own
             status, code = ("given", given) if given else ("unclear", None)
     elif given:
-        # as given, then its Transifex spelling, then its language (`en-us`)
-        for want in (given, languages.match(given), languages.base(given)):
-            if source is None and want:
-                source = take(want)
-        # else the one file of its language (`en` takes `en-US.json`)
-        same = [i for i in items if languages.base(i["language"]) == given.lower()]
-        if source is None and len(same) == 1:
-            source = same[0]
-            items.remove(source)
+        source = take_given(given)
         status, code = "given", source["language"] if source else given
     else:
         every = set().union(*(_keys(i["entries"]) for i in items))
