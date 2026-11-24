@@ -16,7 +16,7 @@
       "plugin/scripts/android_parser.py": "abb25b0239d9",
       "plugin/scripts/gitapp_config.py": "3a37ffeb9fac",
       "plugin/scripts/icu_parser.py": "223c07c06707",
-      "plugin/scripts/inventory.py": "cf0ce07c48fb",
+      "plugin/scripts/inventory.py": "d5ae57ed73ac",
       "plugin/scripts/json_parser.py": "ed163176bcc6",
       "plugin/scripts/languages.py": "a490e529057a",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
