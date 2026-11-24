@@ -10,7 +10,8 @@ recorded as unsupported. Every call appends one `cli: browser` record to
 file, and the session stays in memory. `evaluate(READ)` answers from a frame's
 items, each a block with the item's `box` (`[x, y, width,
 height]`, or none): a text item's text (its `split` parts
-as adjacent blocks, as table cells), `hidden` with `shown: false`; a field's
+as adjacent blocks, as table cells), `hidden` with `shown: false`, a
+control's hidden text (`trigger`) with `trigger: true`; a field's
 label and, with no value, its placeholder; a `media` or
 `image` item gives no block, as the reader reads no pixels. A
 page's `late_items` join it after its first screenshot, and its `moves_to`
@@ -143,6 +144,8 @@ def _blocks(item: Item) -> List[List[Any]]:
     if item["kind"] in ("media", "image"):
         return []  # pixels: the reader reads nothing
     shown = "shown" if item.get("shown", True) else "hidden"
+    if item.get("trigger"):
+        shown = "trigger"
     if item["kind"] == "text":
         parts = item.get("split") or [item["text"]]
         return [[part, shown, box] for part in parts]
