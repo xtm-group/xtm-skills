@@ -1734,6 +1734,20 @@ def test_the_default_globs_find_apps_below_the_root(tmp_path: Path) -> None:
     assert groups[theme + "alpha-<lang>.po"]["source"]["path"] == theme + "alpha.pot"
 
 
+def test_the_default_globs_find_flask_babel_and_its_template(tmp_path: Path) -> None:
+    _tree(
+        tmp_path,
+        {
+            "translations/messages.pot": PO,
+            "translations/it/LC_MESSAGES/messages.po": PO,
+        },
+    )
+    (group,) = inventory.collect(tmp_path)["groups"]
+    assert group["pattern"] == "translations/<lang>/LC_MESSAGES/messages.po"
+    assert group["source"]["path"] == "translations/messages.pot"
+    assert [t["language"] for t in group["translations"]] == ["it"]
+
+
 def test_the_default_globs_run_with_a_config_argument(tmp_path: Path) -> None:
     config = (
         "[o:o:p:p:r:r]\nfile_filter = api/l/<lang>.json\nsource_file = api/l/en.json\n"

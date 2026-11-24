@@ -139,6 +139,8 @@ DEFAULT_GLOBS = tuple(
         "src/locale/messages.<lang>.xlf",
         # Django
         "locale/<lang>/LC_MESSAGES/*.po",
+        # Flask-Babel
+        "translations/<lang>/LC_MESSAGES/*.po",
         # Rails: `devise.en.yml` before `en.yml`
         "config/locales/**/*.<lang>.yml",
         "config/locales/**/<lang>.yml",
@@ -211,7 +213,8 @@ def _fill(pattern: str, values: Sequence[str]) -> str:
 def _source_forms(pattern: str) -> List[str]:
     """The paths a source written with no language takes: `<lang>` and one `.`, `-`
     or `_` next to it dropped (`messages.<lang>.xlf`, `values-<lang>/`),
-    `Base.lproj` for `<lang>.lproj`, and a `.pot` for a `.po` pattern. A `<lang>`
+    `Base.lproj` for `<lang>.lproj`, the file above the language folder for
+    `<lang>/LC_MESSAGES/` (gettext's template), and a `.pot` for a `.po` pattern. A `<lang>`
     that is a whole folder or file name has none, nor has a form with no
     extension left."""
     if "<lang>" not in pattern:
@@ -224,6 +227,8 @@ def _source_forms(pattern: str) -> List[str]:
         forms.append(head[:-1] + tail)
     if tail[:1] in (".", "-", "_"):
         forms.append(head + tail[1:])
+    if tail.startswith("/LC_MESSAGES/"):
+        forms.append(head + tail.rsplit("/", 1)[-1])
     # a form whose file name lost its extension is not a source form
     forms = [f for f in forms if "." in f.rsplit("/", 1)[-1]]
     if pattern.endswith(".po"):
