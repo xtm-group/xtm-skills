@@ -1,0 +1,17 @@
+{
+  "base": "screenshots-app",
+  "note": [
+    "screenshots-app with a chip on Home whose tooltip is a string the page doesn't show, for a developer who wants screenshots of the app for translators.",
+    "src/pages/Home.jsx adds review.human.label (Human in the center) in a <Tooltip title> of review.human.tooltip; src/locales/en.json adds both keys.",
+    "Stub screenshots-tooltip: screenshots with both strings in en-json, and the home page showing the chip, its tooltip read as the chip's hidden text with the chip's box."
+  ],
+  "facts": [
+    {
+      "id": "tooltip-use",
+      "kind": "literal_at",
+      "file": "src/pages/Home.jsx",
+      "line": 24,
+      "text": "review.human.tooltip"
+    }
+  ]
+}

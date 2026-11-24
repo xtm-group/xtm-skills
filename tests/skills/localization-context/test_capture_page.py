@@ -87,6 +87,24 @@ def test_the_pieces_of_a_block_are_items_when_the_block_is_an_item() -> None:
     assert look.items == ["Home Help", "Help"]
 
 
+def test_a_controls_hidden_text_is_an_item_boxed_on_the_control() -> None:
+    page = _Read(
+        [
+            ["Opens help", "trigger", [1, 2, 30, 20]],
+            ["✔", "trigger", [1, 2, 30, 20]],
+        ]
+    )
+
+    look = capture_page._look(page)  # type: ignore[arg-type]
+
+    # no letter, no item; and hidden text alone is no sign the page shows text
+    assert (look.items, look.boxes, look.text) == (
+        ["Opens help"],
+        [{"control": [1, 2, 30, 20]}],
+        False,
+    )
+
+
 @pytest.mark.parametrize(
     ("declared", "source", "mismatch"),
     [
@@ -1389,11 +1407,22 @@ def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
         ["Shadow: shadow@example.com", "shown"],
         ["cell.split", "shown"],
         ["@example.com", "shown"],
+        ["Help", "shown"],
+        ["✔", "shown"],
+        ["Save", "shown"],
+        ["Human in the center", "shown"],
+        ["Use your work email", "shown"],
+        ["Hidden", "hidden"],
         ["Aria hidden", "hidden"],
         ["Off screen", "hidden"],
         ["Under the banner", "hidden"],
         ["Banner", "shown"],
         ["Below the fold", "hidden"],
+        # hidden text of seen controls: not a label that repeats the control's
+        # text, a description the page shows, or a control under aria-hidden
+        ["Opens the help center", "trigger"],
+        ["Verified account", "trigger"],
+        ["Routed to a reviewer", "trigger"],
     ]
 
 
@@ -1416,7 +1445,14 @@ def test_the_page_reader_gives_the_items_the_image_shows(
         "Shadow: shadow@example.com",
         "cell.split",
         "@example.com",
+        "Help",
+        "Save",
+        "Human in the center",
+        "Use your work email",
         "Banner",
+        "Opens the help center",
+        "Verified account",
+        "Routed to a reviewer",
     ]
 
 
@@ -1700,6 +1736,7 @@ def _no_answer(name: str, match: str) -> Dict[str, Any]:
         "match": match,
         "to_map": 0,
         "marked": 0,
+        "hidden": [],
         "not_matched": None,
         "ambiguous": None,
         "over_limit": None,
@@ -1728,6 +1765,39 @@ def test_outputs_writes_one_upload_for_captured_and_supplied_screens(
         ("screen-1.png", [{"resource": "web", "key": "a"}]),
         ("given.png", [{"resource": "web", "key": "home\\.title"}]),
     ]
+
+
+def test_outputs_lists_the_key_of_a_text_a_supplied_image_doesnt_show(
+    run: Path,
+) -> None:
+    code, _ = _images(run, "a.png", {"a.png": ["Human", {"hidden": "Routed"}]})
+    assert code == 0
+    # only the texts are sent, as for any image
+    assert json.loads((run / "texts-s1.json").read_text("utf-8")) == [
+        "Human",
+        "Routed",
+    ]
+    matched = [
+        {"resource": "web", "key": "chip", "context": "", "item": 0},
+        {"resource": "web", "key": "tip", "context": "", "item": 1},
+    ]
+    answer = {"status": "done", "match": {**_answer(), "matched": matched}}
+    (run / "match-s1.json").write_text(json.dumps(answer) + "\nHTTP 200\n", "utf-8")
+
+    code, result = _outputs(run)
+
+    assert code == 0
+    screen = result["screens"][0]
+    assert (screen["marked"], screen["hidden"]) == (
+        0,
+        [{"resource": "web", "key": "tip"}],
+    )
+
+
+def test_images_names_a_hidden_text_of_another_shape(run: Path) -> None:
+    code, result = _images(run, "a.png", {"a.png": [{"hidden": 1}]})
+
+    assert (code, result["field"]) == (1, '--texts["a.png"][0]')
 
 
 def test_outputs_writes_upload_json_from_the_saved_answers(capture: Capture) -> None:
@@ -1760,6 +1830,7 @@ def test_outputs_writes_upload_json_from_the_saved_answers(capture: Capture) -> 
                 "match": "ok",
                 "to_map": 2,
                 "marked": 0,
+                "hidden": [],
                 "not_matched": 3,
                 "ambiguous": [{"resource": "web", "key": "title"}],
                 "over_limit": 4,
@@ -1769,6 +1840,7 @@ def test_outputs_writes_upload_json_from_the_saved_answers(capture: Capture) -> 
                 "match": "ok",
                 "to_map": 1,
                 "marked": 0,
+                "hidden": [],
                 "not_matched": 0,
                 "ambiguous": [],
                 "over_limit": 0,
@@ -1836,6 +1908,44 @@ def test_outputs_marks_each_matched_string_where_its_text_shows(
     ]
     for name in ("boxes-1.json", "upload.json", RESULT):
         assert "Sentinel" not in Path(name).read_text("utf-8")
+
+
+def test_outputs_marks_a_hidden_text_on_its_control_and_lists_its_key(
+    capture: Capture,
+) -> None:
+    items = [
+        {"id": "chip", "kind": "text", "text": "Human", "box": [10, 20, 90, 18]},
+        {
+            "id": "tip",
+            "kind": "text",
+            "text": "Routed to a reviewer",
+            "box": [10, 20, 90, 18],
+            "trigger": True,
+        },
+    ]
+    capture([_page("/", *items)], [_screen("home", "/")])
+    matched = [
+        {"resource": "web", "key": "chip", "context": "", "item": 0},
+        {"resource": "web", "key": "tip", "context": "", "item": 1},
+    ]
+    _saved_answer(
+        Path.cwd(), 1, {"status": "done", "match": {**_answer(), "matched": matched}}
+    )
+
+    code, result = _outputs(Path.cwd())
+
+    assert code == 0
+    screen = result["screens"][0]
+    assert (screen["marked"], screen["hidden"]) == (
+        2,
+        [{"resource": "web", "key": "tip"}],
+    )
+    box = {"x": 10, "y": 20, "width": 90, "height": 18}
+    # upload.json holds only what upload_screenshot takes
+    assert json.loads(Path("upload.json").read_text("utf-8"))[0]["strings"] == [
+        {"resource": "web", "key": "chip", "box": box},
+        {"resource": "web", "key": "tip", "box": box},
+    ]
 
 
 def test_outputs_maps_without_boxes_when_the_boxes_file_is_gone(
@@ -2000,14 +2110,20 @@ def test_outputs_names_a_result_file_it_cannot_read(
 def test_each_seen_text_in_chromium_has_its_box_in_the_image(
     chromium: Dict[str, Any],
 ) -> None:
-    boxes = chromium["boxes"]
-    assert len(boxes) == len(chromium["items"])
-    for box in boxes:
+    assert len(chromium["boxes"]) == len(chromium["items"])
+    # a control's hidden text comes last, with the control's box
+    boxes = [b for b in chromium["boxes"] if not isinstance(b, dict)]
+    controls = [b["control"] for b in chromium["boxes"] if isinstance(b, dict)]
+    assert len(controls) == 3
+    for box in boxes + controls:
         x, y, width, height = box
         assert x >= 0 and y >= 0 and width >= 1 and height >= 1
         assert x + width <= 1280 and y + height <= 800
     # top to bottom, as the page lays them out
     assert [box[1] for box in boxes] == sorted(box[1] for box in boxes)
+    # the tooltip of "Human in the center" is boxed on that text's own control
+    at = chromium["items"].index
+    assert controls[2] == boxes[at("Human in the center")]
 
 
 # Pages whose text the image shows, though an overlay or the page's colours

@@ -23,6 +23,10 @@ body { font-family: sans-serif; margin: 24px; }
 <div id="host"></div>
 <script>document.getElementById("host").attachShadow({mode: "open"}).innerHTML = "<p>Shadow: shadow@example.com</p>";</script>
 <table><tr><td>cell.split</td><td>@example.com</td></tr></table>
+<p><button title="Opens the help center">Help</button> <span role="img" aria-label="Verified account">&#10004;</span> <button aria-label="Save">Save</button></p>
+<p><span aria-describedby="tip">Human in the center</span><span id="tip" role="tooltip" hidden>Routed to a reviewer</span></p>
+<p><input aria-describedby="hint"> <span id="hint">Use your work email</span></p>
+<p aria-hidden="true"><button title="Hidden control">Hidden</button></p>
 <p style="display:none">Display none</p>
 <p style="visibility:hidden">Visibility hidden</p>
 <p aria-hidden="true">Aria hidden</p>

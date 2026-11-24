@@ -28,17 +28,21 @@ name, size and SHA-256; an `--only` run replaces its screen's entry and keeps
 the others and the supplied images. Each `ok` screen in the source language also gets `texts-<n>.json`:
 the blocks of the image that are seen (drawn in the viewport and not clipped,
 erased, inked in the background's colour, covered or `aria-hidden`; see `READ`)
-with the pieces of a block that holds several,
+with the pieces of a block that holds several, and the hidden text of each seen
+control (its `title`, `aria-label`, `aria-description` or an `aria-describedby`
+text the page doesn't show: a tooltip or a label),
 as a JSON list, and `boxes-<n>.json`: where
-each of those texts is in the image, `[x, y, width, height]` or null, kept for
+each of those texts is in the image, `[x, y, width, height]` or null, a hidden
+text's as `{"control": <its control's box>}`, kept for
 `outputs` and never sent. A screen's image, texts, boxes and match answer
 files from an earlier run are removed before it is captured again.
 
 `capture_page.py images --files <p,...> --texts <file>` reads `{"<path>":
 ["<text>", ...]}` from the texts file (in the current folder, written by the
 host's file tool, so no text passes through the shell): the texts each image
-shows. It adds each image to `capture-result.json` as a `supplied` screen with
-its path below the current folder, size and SHA-256, and, when it shows texts,
+shows, `{"hidden": "<text>"}` for one it doesn't (a tooltip), which its
+`boxes-s<k>.json` flags so `outputs` lists its key. It adds each image to
+`capture-result.json` as a `supplied` screen with its path below the current folder, size and SHA-256, and, when it shows texts,
 a `texts-s<k>.json` for `match_strings`, as a captured screen's; so `outputs`
 writes one `upload.json` for captured and supplied screens alike, with the keys
 Transifex holds. Names are the file names, made safe and unique as the
@@ -55,10 +59,11 @@ Playwright, and the image format and size are not its checks.
 `HTTP <status>`) or a transfer status saved there, and writes `upload.json` as
 `images` does, the answer's matched `{resource, key}` as `strings`, each with
 the `box` of the text it matched (the answer's `item`) when the screen's boxes
-file has one, so Transifex marks the string on the image. It prints per screen
+file has one, so Transifex marks the string on the image (a hidden text on its
+control). It prints per screen
 how its match went (`ok`, `none` with no texts file, `missing`, the answer's
-error code or `http-<status>`), the counts, how many strings are `marked` and
-the ambiguous keys, with the skipped counts. An answer of another shape is an error naming its file.
+error code or `http-<status>`), the counts, how many strings are `marked`, the
+keys matched to hidden text (`hidden`) and the ambiguous keys, with the skipped counts. An answer of another shape is an error naming its file.
 
 Importing the script opens no connection and starts no process.
 """
@@ -145,7 +150,8 @@ NAVIGATION_ERRORS = (
 # Per frame: `{lang, blocks: [[text, kind, box]]}`, kind `shown`
 # (seen in the viewport), `hidden` (rendered but not seen, or a hidden placeholder) or
 # `part` (a shown piece of the block before it: its own text runs and its inline
-# children, given when the block holds several, so each reads on its own). Seen: a text
+# children, given when the block holds several, so each reads on its own) or
+# `trigger` (a seen control's hidden text, with the control's box). Seen: a text
 # node with ink (not transparent, not the background's colour, which is unknown
 # with no opaque background), not erased (clip-path, a mask, filter opacity(0)),
 # with a rect inside the viewport and every box that clips it, and not under
@@ -402,6 +408,21 @@ READ = r"""() => {
     add(text + pseudo(el, '::after'), el, '', nodes, parts);
   };
   block(document.documentElement);
+  // the text a seen control keeps for hover, focus or a screen reader (a
+  // tooltip, a label) that the image doesn't show, with the control's box.
+  // shortcut: light DOM only, and a tooltip put in the page only while it is
+  // open is missed; upgrade by hovering each control
+  const flat = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  for (const el of document.querySelectorAll('[title],[aria-label],[aria-description],[aria-describedby]')) {
+    if (!seen(el, null)) continue;
+    const own = flat(el.textContent);
+    // a description shown on the page is read as its own block
+    const described = (el.getAttribute('aria-describedby') || '').split(/\s+/)
+      .map((id) => id && el.ownerDocument.getElementById(id)).filter((d) => d && !seen(d, null));
+    for (const t of [el.getAttribute('title'), el.getAttribute('aria-label'),
+      el.getAttribute('aria-description'), ...described.map((d) => d.textContent)])
+      if (flat(t) && flat(t) !== own) out.push([t, 'trigger', rect(null, el)]);
+  }
   const meta = document.querySelector('meta[http-equiv="content-language" i]');
   return { lang: document.documentElement.lang || (meta && meta.content) || '', blocks: out };
 }"""
@@ -446,12 +467,13 @@ class Page(Protocol):
 class Look:
     """What a page shows: its declared language, the seen text items with the
     box of each in the image (`[x, y, width, height]`, or None in a child frame
-    or when the reader gives none), and whether any seen block holds text."""
+    or when the reader gives none; `{"control": <box>}` for a control's hidden
+    text), and whether any seen block holds text."""
 
     def __init__(self) -> None:
         self.lang: Optional[str] = None
         self.items: List[str] = []
-        self.boxes: List[Optional[List[int]]] = []
+        self.boxes: List[Any] = []
         self.text = False
 
 
@@ -481,6 +503,12 @@ def _look(page: Page) -> Look:
         ]
         kept, pieces = False, 0
         for text, kind, box in blocks:
+            if kind == "trigger":
+                # hidden text: boxed on its control, and no sign the page shows text
+                if _is_text(text) and len(look.items) < MAX_PAGE_ITEMS:
+                    look.items.append(text)
+                    look.boxes.append({"control": box})
+                continue
             if kind == "part":
                 # a piece of the block before it, an item when that block is
                 pieces += 1
@@ -1066,9 +1094,10 @@ def install() -> Dict[str, Any]:
 # --- images -------------------------------------------------------------------------
 
 
-def _supplied(name: str, paths: List[str]) -> Dict[str, List[str]]:
+def _supplied(name: str, paths: List[str]) -> Dict[str, List[Any]]:
     """The texts each file in `paths` shows, from the JSON object in the texts
-    file `name` (a BOM allowed); a bad field fails naming it."""
+    file `name` (a BOM allowed), `{"hidden": <text>}` for one the image doesn't
+    show (a tooltip); a bad field fails naming it."""
     try:
         file = guard_path(Path.cwd().resolve(), name, written=False)
     except PathRefused as error:
@@ -1087,6 +1116,8 @@ def _supplied(name: str, paths: List[str]) -> Dict[str, List[str]]:
         if not isinstance(texts, list) or len(texts) > MAX_PAGE_ITEMS:
             fail("bad input", field=field)
         for i, text in enumerate(texts):
+            if isinstance(text, dict) and set(text) == {"hidden"}:
+                text = text["hidden"]
             if not isinstance(text, str) or len(text) > ITEM_CUT:
                 fail("bad input", field=f"{field}[{i}]")
     return supplied
@@ -1145,11 +1176,18 @@ def images(paths: List[str], texts_file: str) -> Dict[str, Any]:
         texts = None
         if supplied[path]:
             numbers += 1
-            data = json.dumps(supplied[path], ensure_ascii=False).encode("utf-8")
+            shown = [t["hidden"] if isinstance(t, dict) else t for t in supplied[path]]
+            data = json.dumps(shown, ensure_ascii=False).encode("utf-8")
             texts_path = Path(f"texts-s{numbers}.json")
             texts_path.write_bytes(data)
             # an earlier run's answer for another image is never read for this one
             _match_file(texts_path).unlink(missing_ok=True)
+            # no box: the skill never reads an image; a hidden text is only flagged
+            boxes = [
+                {"control": None} if isinstance(t, dict) else None
+                for t in supplied[path]
+            ]
+            _boxes_file(texts_path).write_text(json.dumps(boxes), encoding="utf-8")
             texts = {
                 "name": texts_path.name,
                 "bytes": len(data),
@@ -1250,23 +1288,29 @@ def _read_boxes(texts: Dict[str, Any]) -> List[Any]:
     return value if isinstance(value, list) else []
 
 
-def _marked(items: List[Dict[str, Any]], boxes: List[Any]) -> List[Dict[str, Any]]:
+def _marked(
+    items: List[Dict[str, Any]], boxes: List[Any]
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
     """`items` as `{resource, key}`, each with the `box` of the text it matched
-    when there is one."""
+    when there is one, and the keys matched to a control's hidden text."""
     strings: List[Dict[str, Any]] = []
+    hidden: List[Dict[str, str]] = []
     for item in items:
         string: Dict[str, Any] = {"resource": item["resource"], "key": item["key"]}
         at = item.get("item")
-        if (
-            isinstance(at, int)
-            and _is_count(at)
-            and at < len(boxes)
-            and _box(boxes[at])
-        ):
-            x, y, width, height = boxes[at]
+        box = None
+        # `_is_count` refuses a bool; isinstance narrows the type
+        if isinstance(at, int) and _is_count(at) and at < len(boxes):
+            box = boxes[at]
+        if isinstance(box, dict):
+            hidden.append(dict(string))
+            box = box.get("control")
+        place = _box(box)
+        if place:
+            x, y, width, height = place
             string["box"] = {"x": x, "y": y, "width": width, "height": height}
         strings.append(string)
-    return strings
+    return strings, hidden
 
 
 def outputs() -> Dict[str, Any]:
@@ -1286,8 +1330,10 @@ def outputs() -> Dict[str, Any]:
         if any(r["path"] == image["image"] for r in rows):
             fail("cannot read the result file", field=RESULT)
         unmatchable = unmatchable or (answer and answer["skipped"])
-        strings = (
-            _marked(answer["matched"], _read_boxes(row["texts"])) if answer else []
+        strings, hidden = (
+            _marked(answer["matched"], _read_boxes(row["texts"]))
+            if answer
+            else ([], [])
         )
         rows.append(
             {
@@ -1304,6 +1350,7 @@ def outputs() -> Dict[str, Any]:
                 "match": how,
                 "to_map": len(strings),
                 "marked": sum("box" in string for string in strings),
+                "hidden": hidden,
                 "not_matched": answer and answer["not_matched"],
                 "ambiguous": answer and _keys(answer["ambiguous"]),
                 "over_limit": answer and answer["over_limit"],
