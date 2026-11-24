@@ -1,5 +1,5 @@
 {
-  "name": "tx-skills",
+  "name": "transifex-localization-skills",
   "description": "Localization skills for AI coding agents, with the Transifex MCP server.",
   "owner": {
     "name": "Transifex"

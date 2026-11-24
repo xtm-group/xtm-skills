@@ -1,4 +1,4 @@
-# tx-skills
+# transifex-localization-skills
 
 Localization skills for AI coding agents, with [Transifex](https://www.transifex.com/). You ask in plain words ("localize this app", "push the new strings", "pull French"), and the agent checks your locale files, links the repo to a Transifex project and moves strings and translations both ways.
 
@@ -36,10 +36,10 @@ The `plugin/` folder is a Claude Code plugin, named `transifex`, which loads the
 
 ```
 /plugin marketplace add xtm-group/transifex-localization-skills
-/plugin install transifex@tx-skills
+/plugin install transifex@transifex-localization-skills
 ```
 
-It stays installed for every session. To update, run `/plugin marketplace update tx-skills`. To try a local clone instead, see Development.
+It stays installed for every session. To update, run `/plugin marketplace update transifex-localization-skills`. To try a local clone instead, see Development.
 
 ### Other agents
 
