@@ -363,9 +363,9 @@ def parse_text(text: str, fmt: str, strict: bool = True) -> List[Entry]:
             else f"{len(refused)} plurals, first {key!r}"
         )
         # the text as written, escapes included, so not doubled by `repr`
-        message = (
-            f"Transifex refuses {plurals}: it can't read '{left[:20]}' as a branch"
-        )
+        # "can't read": Transifex takes a branch word with a category in it
+        # (`another`), which the full check flags as a mistyped category
+        message = f"Transifex can't read {plurals}: '{left[:20]}' is no branch"
         raise ParseError(message, entry.line)
     return entries
 

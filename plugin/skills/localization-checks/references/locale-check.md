@@ -40,4 +40,4 @@ The edit loop's request for these fixes:
  "entries": "fix"}
 ```
 
-With `"entries": "fix"` the check keeps every entry's key and plural categories, refuses a changed word ("needs new text"), and checks that each file parses and its tokens are well formed after the diff. A fix it refuses goes under "Not fixed" with the reason `check:<rule>`.
+With `"entries": "fix"` the check keeps every entry's key and plural categories, refuses a changed word ("needs new text") unless every way the message can show reads as before, and checks that each file parses and its tokens are well formed after the diff. A fix it refuses goes under "Not fixed" with the reason `check:<rule>`.

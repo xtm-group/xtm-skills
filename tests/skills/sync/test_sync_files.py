@@ -938,6 +938,19 @@ def test_a_source_push_takes_the_locale_checks_own_result(
     assert result["left_out"] == [{"path": EN, "reason": "unparseable"}]
 
 
+def test_a_translation_push_leaves_out_a_resource_whose_source_plural_is_refused(
+    repo: Callable[..., Path], fetch: Callable[..., Result]
+) -> None:
+    # the source is fixed first, though the push sends only French
+    refused = '{"a": "{n, plural, one {# file} other {# files}} · {size}"}'
+    root = repo(files={**FILES, EN: refused})
+    parse = _parse_check(root, EN, "src/locales/fr.json")
+    request = _request(stats=[_row("fr")], parse=parse)
+    result = _ok(fetch(root, op="push_translations", request=request))
+    assert result["resources"] == []
+    assert result["left_out"] == [{"path": EN, "reason": "unparseable"}]
+
+
 def test_a_source_push_sends_a_file_the_locale_check_doesnt_read(
     repo: Callable[..., Path], fetch: Callable[..., Result]
 ) -> None:

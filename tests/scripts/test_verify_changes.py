@@ -3016,6 +3016,18 @@ def test_a_fix_that_changes_how_a_plural_is_read_is_refused(
     assert rules(plural_fix(repo, before, after)) == ["no-new-text"]
 
 
+def test_a_plural_made_whole_in_one_branch_only_is_refused(repo: Path) -> None:
+    # the same words, but `other` no longer shows them
+    before = "Translate {n, plural, one {# file} other {# files}}"
+    after = "{n, plural, one {Translate # file} other {# files}}"
+    assert rules(plural_fix(repo, before, after)) == ["no-new-text"]
+
+
+def test_a_fix_of_a_name_used_as_plural_and_as_ordinal_passes(repo: Path) -> None:
+    both = "{n, selectordinal, one {#st} other {#th}} {n, plural, one {# pt} other {# pts}}"
+    assert plural_fix(repo, both.replace("} {", "}  {"), both)["ok"] is True
+
+
 def test_a_syntax_fix_beside_a_refused_plural_passes(repo: Path) -> None:
     # the file didn't parse before the diff: its plurals can't be compared
     refused = "{n, plural, one {# file} other {# files}} · {size}"

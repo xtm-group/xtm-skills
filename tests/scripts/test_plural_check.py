@@ -623,6 +623,16 @@ def test_a_value_a_later_plural_makes_plain_text_has_no_finding() -> None:
     assert check_json(value) == []
 
 
+def test_the_cant_read_detail_comes_first() -> None:
+    # locale-check.md's row 2 reads it, and a long detail is cut at its end
+    value = "{n, plural, =5 {fünf} one {# x} othr {# y} manyy {# z}}"
+    entries = json_parser.parse_catalog(json.dumps({"a": value}), json_parser.KEYVALUE)[
+        0
+    ]
+    [found] = check(entries, "de.json", "de", icu=True, fmt=json_parser.KEYVALUE)
+    assert found.detail.startswith("Transifex refuses the file: it can't read '=5'")
+
+
 def test_the_not_whole_detail_comes_after_the_missing_categories() -> None:
     # the detail is cut at its end, so the categories go first
     text = json.dumps({"k": "Usun {c, plural, one {# plik} few {# pliki}}"})

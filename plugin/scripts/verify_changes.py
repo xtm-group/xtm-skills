@@ -1470,8 +1470,22 @@ def _same_words(old: str, new: str, syntax: str, xliff: bool = False) -> bool:
     if icu and not _same_plurals(*parsed):
         return False
     if words(old, syntax, icu, xliff=xliff) == words(new, syntax, icu, xliff=xliff):
-        return True
+        # a renamed branch keeps the word compare; text moved between branches
+        # must render the same, or a half-copied text passes
+        return (
+            not icu
+            or _selectors(parsed[0]) != _selectors(parsed[1])
+            or _same_renders(*parsed)
+        )
     return icu and _same_renders(*parsed)
+
+
+def _selectors(message: icu_parser.Message) -> Set[Tuple[str, str]]:
+    return {
+        (arg.name, branch.selector)
+        for arg in icu_parser.arguments(message)
+        for branch in arg.branches
+    }
 
 
 def _same_plurals(old: icu_parser.Message, new: icu_parser.Message) -> bool:
@@ -1479,19 +1493,21 @@ def _same_plurals(old: icu_parser.Message, new: icu_parser.Message) -> bool:
     adds no `=N` branch: a plural made a `selectordinal` picks other branches,
     an offset changes the number `#` shows, and an added `=N` makes a JSON
     plural plain text or adds a category in ARB."""
-    shapes: Dict[str, Tuple[str, int]] = {}
+    # one name may be a plural and a selectordinal in the same message
+    shapes: List[Dict[str, Set[Tuple[str, int]]]] = []
     explicit: List[Set[Tuple[str, str]]] = []
     for message in (old, new):
+        shapes.append({})
         explicit.append(set())
         for arg in icu_parser.arguments(message):
             if arg.branches:
-                shape = (arg.type, arg.offset)
-                if shapes.setdefault(arg.name, shape) != shape:
-                    return False
+                shapes[-1].setdefault(arg.name, set()).add((arg.type, arg.offset))
                 explicit[-1].update(
                     (arg.name, b.selector) for b in arg.branches if b.explicit
                 )
-    return not explicit[1] - explicit[0]
+    return not explicit[1] - explicit[0] and all(
+        found <= shapes[0].get(name, found) for name, found in shapes[1].items()
+    )
 
 
 def _rendered(message: icu_parser.Message, choice: Dict[str, str]) -> str:
