@@ -14,7 +14,7 @@ description: >-
 
 # Feedback
 
-Feedback repository: `xtm-group/tx-skills`.
+Feedback repository: `xtm-group/transifex-localization-skills`.
 
 ## Rules
 
@@ -64,5 +64,5 @@ Feedback repository: `xtm-group/tx-skills`.
      FEEDBACK_BODY
      ```
      Add no labels. Show the new issue's link. If it fails, say the error in one line and don't retry. If the error says the repository can't be found, or is a 403 or 404, say the developer has no access to the feedback repository and show the text to send another way. For any other error, give the link below.
-   - **Yes, and `gh` is missing or signed out.** Give `https://github.com/xtm-group/tx-skills/issues/new` with the title and the body, ready to paste. If the page says not found, the developer has no access to the feedback repository and should keep the text.
+   - **Yes, and `gh` is missing or signed out.** Give `https://github.com/xtm-group/transifex-localization-skills/issues/new` with the title and the body, ready to paste. If the page says not found, the developer has no access to the feedback repository and should keep the text.
    - **No.** Send nothing. Show the text so the developer can keep it, and stop.

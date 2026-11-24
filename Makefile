@@ -32,7 +32,7 @@ coverage:
 # Run eval cases against the plugin and write evals/runs/<utc>/report.json. A
 # failed run is retried only with ARGS="--retries N" (none by default), and a
 # case that passes is recorded in evals/results/. With no CASE or SKILL only what
-# evals-check would fail on runs: a case added or edited since origin/main, and a gate case whose run keys changed (with --release or --repeat, every case).
+# evals-check would fail on runs: a case added or edited since origin/master, and a gate case whose run keys changed (with --release or --repeat, every case).
 #   make evals                      # what evals-check lists
 #   make evals CASE=<name>          # one case: <skill>/<behaviour>
 #   make evals CASE="<name> <name>" # several
@@ -50,7 +50,7 @@ evals-rerun-failed:
 	uv run python tools/run_evals.py --rerun-failed$(if $(RUN),=$(RUN))
 
 # Without a model run: list what CI would fail on, with the command to run it
-# (exit 1 when there is something). Compares with origin/main; BASE=<ref> changes it.
+# (exit 1 when there is something). Compares with origin/master; BASE=<ref> changes it.
 #   make evals-check
 #   make evals-check ARGS=--stale   # every stale case, not only what CI checks
 evals-check:
