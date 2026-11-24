@@ -1,4 +1,4 @@
-"""The evals job runs no model, so it holds no key, no Claude Code and no sandbox."""
+"""CI workflow rules: the evals job runs no model, and every action in every workflow is pinned to a commit."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from typing import Any, Dict
 
 import yaml
 
-CI = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
+CI = WORKFLOWS / "ci.yml"
 
 
 def _jobs() -> Dict[str, Any]:
@@ -29,7 +30,13 @@ def test_the_evals_job_checks_the_head_commit_of_the_pull_request() -> None:
 
 
 def test_every_action_is_pinned_to_a_commit() -> None:
-    uses = [s["uses"] for job in _jobs().values() for s in job["steps"] if "uses" in s]
+    uses = [
+        s["uses"]
+        for path in sorted(WORKFLOWS.glob("*.yml"))
+        for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values()
+        for s in job.get("steps", [])
+        if "uses" in s
+    ]
     assert uses
     for ref in uses:
         assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref), ref

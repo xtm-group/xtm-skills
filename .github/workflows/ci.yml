@@ -93,6 +93,7 @@ jobs:
           scan-type: fs
           scan-ref: "."
           scanners: vuln
+          # MEDIUM is not gated, so CVE-2025-71176 in the Python 3.9 pytest pin passes; Dependabot tracks it
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
