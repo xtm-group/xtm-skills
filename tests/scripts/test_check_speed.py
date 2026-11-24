@@ -64,8 +64,10 @@ def test_forty_thousand_strings_check_in_time(tmp_path: Path) -> None:
         made = {}
         for i in range(count):
             if i % 10 == 0:
-                text = "{n, plural, one {# %s} other {# %ss}} <b>%d</b>" % (
+                # the whole value is the plural, as Transifex reads one
+                text = "{n, plural, one {# %s <b>%d</b>} other {# %ss <b>%d</b>}}" % (
                     items,
+                    i,
                     items,
                     i,
                 )

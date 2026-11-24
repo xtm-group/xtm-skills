@@ -21,7 +21,9 @@ result prints through `script_result.ok`: over 4096 bytes it goes to a
 temporary file outside the repo. `--files` limits the check to some of the
 inventory's files, given as separate arguments (`--paired` adds the
 translations of a listed source file); `--parse-only` runs only the parse
-and, on translation files, the plural check, for a push. The same files give
+and, on translation files, the plural check, for a push. A full check reads a
+JSON file Transifex refuses for a plural's shape, to report each such plural;
+`--parse-only` lists it as unparseable. The same files give
 the same result, byte for byte.
 
 `notes --files <path>… [--keys <key>…] [--kinds note|limit…]` lists, for each
@@ -104,8 +106,12 @@ _BY_EXTENSION = {
 # the inventory's skip reasons for a path it refused to read
 _REFUSED = ("secret", "unsafe-path")
 TOO_LARGE = "too-large"
-# the plural rules that hold a translation back from a push
+# the plural rules that hold a translation back from a push: Transifex refuses a
+# translation file with a plural that misses a form of its language
 _PUSH_RULES = (plural_check.MISSING, plural_check.OTHER_MISSING)
+# the formats whose plural with a category the language doesn't use Transifex
+# refuses too; it drops such a category from a YAML plural
+_EXTRA_REFUSED = (*json_parser.FORMATS, android_parser.FORMAT)
 # the library names of the localize skill's i18n table, and i18next with its
 # ICU plugin; any other `--framework` name is flagged
 FRAMEWORKS = (
@@ -390,9 +396,10 @@ class _Parsed:
     fields: verify_changes.Fields = verify_changes.NO_FIELDS
 
 
-def _parse(repo: Any, item: LocaleFile) -> _Parsed:
+def _parse(repo: Any, item: LocaleFile, strict: bool = True) -> _Parsed:
     """`item` read in its format; an Android translation's `translatable="false"`
-    strings are dropped, as they are not its own."""
+    strings are dropped, as they are not its own. Not `strict`, a JSON file
+    Transifex refuses for a plural's shape is read, for its findings."""
     try:
         path = guard_path(repo, item.path, written=False)
     except PathRefused as exc:
@@ -418,6 +425,8 @@ def _parse(repo: Any, item: LocaleFile) -> _Parsed:
             parsed.entries, _, version2 = xliff_parser.parse_catalog(text)
             if version2:
                 parsed.fields = fields._replace(limit=None)
+        elif item.format in json_parser.FORMATS:
+            parsed.entries = json_parser.parse_text(text, item.format, strict)
         else:
             parsed.entries = verify_changes.PARSERS[item.format](text)
     except ParseError as exc:
@@ -505,7 +514,8 @@ def check(
         pair = kept.pop(item.path, None)
         if pair is None:
             cache = placeholders.Cache(xliff=item.format == "XLIFF")
-            pair = (_parse(repo, item), cache)
+            # a push leaves out a file Transifex refuses: the check reports why
+            pair = (_parse(repo, item, strict=parse_only), cache)
         uses[item.path] -= 1
         if uses[item.path]:
             kept[item.path] = pair
@@ -600,7 +610,9 @@ def check(
                     plurals.append(finding)
             if parse_only:
                 if item.role == TRANSLATION:
-                    keys = _held_back(item, entries, plurals, parsed.nplurals)
+                    keys = _held_back(
+                        item, entries, plurals, parsed.nplurals, source_entries
+                    )
                     if keys:
                         plural_missing.append(
                             {
@@ -779,16 +791,34 @@ def _held_back(
     entries: Sequence[Entry],
     plurals: Sequence[Finding],
     nplurals: Optional[int],
+    source: Optional[Sequence[Entry]],
 ) -> List[str]:
-    """The keys of a translation's plurals that miss a form: a category of its
-    language, `other`, or a PO form the header's `nplurals` asks for."""
+    """The keys of a translation's plurals that miss a form (a category of its
+    language, `other`, or a PO form the header's `nplurals` asks for), have a
+    category its language doesn't use (in a format Transifex refuses it in),
+    or are a JSON plural whose source string Transifex reads as plain text."""
+    # an i18next suffix group is named by no entry: Transifex reads its keys as
+    # plain strings, so an extra category in it is no plural it refuses
+    extra = {e.key for e in entries} if item.format in _EXTRA_REFUSED else set()
     keys = [
         f.key
         for f in plurals
         if f.key is not None
         and not f.in_source_text
-        and any(rule in _PUSH_RULES for rule in f.rules)
+        and (
+            any(rule in _PUSH_RULES for rule in f.rules)
+            or (plural_check.EXTRA in f.rules and f.key in extra)
+        )
     ]
+    if item.format in json_parser.FORMATS and source:
+        plain = {
+            e.key for e in source if not json_parser.reads_plural(e.text, item.format)
+        }
+        keys += [
+            e.key
+            for e in entries
+            if e.key in plain and json_parser.reads_plural(e.text, item.format)
+        ]
     if item.format == po_parser.FORMAT and nplurals is not None:
         if not item.path.lower().endswith(".pot"):
             keys += [
@@ -913,7 +943,7 @@ def list_notes(
         if why is not None:
             skipped.append({"file": path, "reason": "not-checked", "detail": why})
             continue
-        parsed = _parse(repo, item)
+        parsed = _parse(repo, item, strict=False)
         if parsed.entries is None:
             rule = parsed.error.rule if parsed.error else "file-parse"
             skipped.append({"file": path, "reason": "unparseable", "detail": rule})

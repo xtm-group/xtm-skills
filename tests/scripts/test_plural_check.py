@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import List, Optional, Tuple
 
 import android_parser
@@ -9,6 +10,7 @@ import icu_parser
 import json_parser
 import plural_check
 import po_parser
+import pytest
 import yaml_parser
 from locale_entries import Entry, Finding
 from plural_check import check
@@ -16,7 +18,7 @@ from plural_check import check
 
 def icu_file(value: str, key: str = "k") -> List[Entry]:
     text = '{\n  "%s": "%s"\n}\n' % (key, value)
-    return json_parser.parse_text(text, json_parser.KEYVALUE)
+    return json_parser.parse_text(text, json_parser.KEYVALUE, strict=False)
 
 
 def check_icu(value: str, language: Optional[str] = "en") -> List[Finding]:
@@ -508,3 +510,132 @@ def test_the_icu_parse_can_be_shared() -> None:
     found = check(icu_file(value), "en.json", "en", icu=True, parse=parse)
     assert seen == [value]
     assert [f.rule for f in found] == ["plural-category-unknown"]
+
+
+# a JSON plural with text around it
+
+
+def check_json(value: str, fmt: str = json_parser.KEYVALUE) -> List[Finding]:
+    text = json.dumps({"k": value}, ensure_ascii=False)
+    entries = json_parser.parse_catalog(text, fmt)[0]
+    return check(entries, "en.json", "en", icu=True, fmt=fmt)
+
+
+@pytest.mark.parametrize(
+    ("value", "says"),
+    [
+        ("Translate {n, plural, one {# file} other {# files}}", "as plain text"),
+        # an escaped newline before the plural is text to Transifex
+        ("\n{n, plural, one {# file} other {# files}}", "as plain text"),
+        ("{n, plural, one {# file is} other {# files are}} ready", "untranslated"),
+    ],
+)
+def test_a_json_plural_with_text_around_it_is_not_whole(value: str, says: str) -> None:
+    [found] = check_json(value)
+    assert found.rules == ["plural-not-whole"]
+    assert says in found.detail
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # an escaped newline after the plural is no text
+        "{n, plural, one {# file} other {# files}}\n",
+        # outside ARB, an `=0`, `=1` or `=2` keeps the value plain text in any case
+        "{n, plural, =0 {none} other {# files}} · {size}",
+    ],
+)
+def test_a_json_plural_transifex_reads_as_it_is_has_no_finding(value: str) -> None:
+    assert check_json(value) == []
+
+
+def test_a_json_plural_with_another_explicit_branch_and_text_after_is_refused() -> None:
+    # `=3` keeps no value plain text: Transifex refuses it, as the push does
+    [found] = check_json("{n, plural, =3 {three} other {# x}} · {size}")
+    assert found.rule == "plural-not-whole"
+    assert "refuses the file" in found.detail
+
+
+def test_a_whole_json_plural_transifex_refuses_names_what_it_cant_read() -> None:
+    [found] = check_json("{n, plural, offset:1 one {# file} other {# files}}")
+    assert found.rule == "plural-not-whole"
+    assert "can't read 'offset:1'" in found.detail
+
+
+def test_a_json_plural_transifex_refuses_says_so() -> None:
+    [found] = check_json("{n, plural, one {# file} other {# files}} · {size}")
+    assert found.rule == "plural-not-whole"
+    assert "refuses the file" in found.detail
+
+
+def test_a_value_with_two_plurals_gets_one_finding() -> None:
+    plurals = (
+        "{a, plural, one {# x} other {# y}} and {b, plural, one {# x} other {# y}}"
+    )
+    assert [f.rule for f in check_json(plurals)] == ["plural-not-whole"]
+
+
+@pytest.mark.parametrize(
+    ("value", "fmt"),
+    [
+        ("{n, plural, one {# file} other {# files}}", json_parser.KEYVALUE),
+        (" {n, plural, one {# file} other {# files}} ", json_parser.STRUCTURED),
+        ("Rank {n, selectordinal, one {#st} other {#th}}", json_parser.KEYVALUE),
+        # outside ARB, `=N` keeps it plain text, whole or not
+        ("Got {n, plural, =0 {none} other {# files}}", json_parser.KEYVALUE),
+        (
+            "{g, select, a {{n, plural, one {x} other {y}}} other {z}}",
+            json_parser.KEYVALUE,
+        ),
+    ],
+)
+def test_a_json_value_moving_text_would_not_change_is_not_flagged(
+    value: str, fmt: str
+) -> None:
+    assert check_json(value, fmt) == []
+
+
+def test_arb_flags_a_plural_with_an_exact_branch() -> None:
+    found = check_json("Got {n, plural, =0 {none} other {# files}}", json_parser.ARB)
+    assert [f.rule for f in found] == ["plural-not-whole"]
+
+
+def test_a_plural_with_text_around_it_outside_json_is_not_flagged() -> None:
+    assert check_icu("Translate {n, plural, one {# file} other {# files}}") == []
+
+
+def test_a_whole_json_plural_with_a_branch_transifex_has_no_rule_for_is_refused() -> (
+    None
+):
+    [found] = check_json("{n, plural, =3 {three} one {# file} other {# files}}")
+    assert found.rule == "plural-not-whole"
+    assert "can't read '=3'" in found.detail
+
+
+def test_a_mistyped_category_is_one_finding_not_also_not_whole() -> None:
+    [found] = check_json("{n, plural, one {# file} othr {# files}}")
+    assert found.rules == ["plural-category-unknown", "plural-other-missing"]
+
+
+def test_a_value_a_later_plural_makes_plain_text_has_no_finding() -> None:
+    # the `=0` in the second plural makes Transifex read the value as plain text
+    value = "{n, plural, one {a} other {b}} {m, plural, =0 {z} other {y}}"
+    assert check_json(value) == []
+
+
+def test_the_cant_read_detail_comes_first() -> None:
+    # locale-check.md's row 2 reads it, and a long detail is cut at its end
+    value = "{n, plural, =5 {fünf} one {# x} othr {# y} manyy {# z}}"
+    entries = json_parser.parse_catalog(json.dumps({"a": value}), json_parser.KEYVALUE)[
+        0
+    ]
+    [found] = check(entries, "de.json", "de", icu=True, fmt=json_parser.KEYVALUE)
+    assert found.detail.startswith("Transifex refuses the file: it can't read '=5'")
+
+
+def test_the_not_whole_detail_comes_after_the_missing_categories() -> None:
+    # the detail is cut at its end, so the categories go first
+    text = json.dumps({"k": "Usun {c, plural, one {# plik} few {# pliki}}"})
+    entries = json_parser.parse_catalog(text, json_parser.KEYVALUE)[0]
+    [found] = check(entries, "pl.json", "pl", icu=True, fmt=json_parser.KEYVALUE)
+    assert found.detail.startswith("'other' is missing; ")

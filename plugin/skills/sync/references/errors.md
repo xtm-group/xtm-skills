@@ -29,7 +29,7 @@ Fixed text: copy each line exactly, filling in only the \<placeholders>, one lin
 - `not-fetched`: "I couldn't fetch it from Transifex";
 - `over-limit`: file-sync.md's size-limit line instead;
 - `unsupported-format` or `no-parser`: "it is in a format I can't compare, so I can't list what this would overwrite or lose in it"; then, for a translation push, common-steps.md's Transifex editor line, once for all such files;
-- `plural-missing`: "it needs a translator: \<n> plurals miss a form \<lang> needs (for example \<key>), and Transifex would reject the file", \<n> being its `keys` and \<key> its first `sample`; with no `sample`, leave out " (for example \<key>)";
+- `plural-missing`: "it can't be pushed yet: Transifex would reject \<n> of its plurals for \<lang> (for example \<key>)", \<n> being its `keys` and \<key> its first `sample`; with no `sample`, leave out " (for example \<key>)";
 - `unparseable` or `file-parse`: "it doesn't parse: fix it first"; then the parse check's errors for it, when it gave any;
 - `duplicate-key`: "a key appears twice in it: fix it first";
 - `fetched-unparseable`: "Transifex's copy of it doesn't parse, so I can't compare it" (a source pull says pull-source.md's Transifex copy line instead);

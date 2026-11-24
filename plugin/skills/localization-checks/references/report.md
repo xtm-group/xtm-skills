@@ -55,7 +55,7 @@ At most 20 changed lines; "<m> more lines; ask to see them." when there are more
 
 - "Needs a translator: …" for a translation file; "Needs new text: …" for a file whose role is `source` or `unknown`.
 - "Fix in source: <file>:<line> <key>: the source text has the error; fix it in <the source file, or 'the source'>."
-- "Not fixed: <file>:<line> <key>: <reason>." Reasons: `not-utf8` "the file is not UTF-8 or mixes line endings, so it is not fixed automatically"; `duplicate-key` "the key appears twice; choose which one stays"; `extra-category` "removing a plural form deletes text"; `extra-token` "the translation has a token the source lacks; check which one is right"; `check:<rule>` "the proposed fix failed the check (<rule>)".
+- "Not fixed: <file>:<line> <key>: <reason>." Reasons: `not-utf8` "the file is not UTF-8 or mixes line endings, so it is not fixed automatically"; `duplicate-key` "the key appears twice; choose which one stays"; `extra-category` "removing a plural form deletes text"; `refused-plural` "Transifex can't read this plural; it needs rewriting by hand"; `extra-token` "the translation has a token the source lacks; check which one is right"; `check:<rule>` "the proposed fix failed the check (<rule>)".
 
 Then: "Fix <N> errors? yes / no" ("Fix 1 error? yes / no" for one)
 
@@ -75,7 +75,7 @@ The first that applies, in this order. Each is an offer; none runs here. Say the
 3. **File-based with a project link** (a `configs` entry of type `file-based` with `linked` true), each on its own line and each needing its own yes:
    - source files changed, or nothing needed fixing in the files checked: "Next, I can push the source strings (source push)."
    - translation files changed: "Next, I can push the fixed translations (translation push)."
-   - A file that still fails to parse is never in either push.
+   - A file that still fails to parse, or whose plural Transifex refuses, is never in either push.
 4. **GitApp:**
    - after an applied fix (step 8): "GitApp reads your default branch: commit the fixes and merge them, and GitApp syncs them."
    - when nothing needed fixing (step 5): "GitApp reads your default branch: it syncs the locale files that are merged there."

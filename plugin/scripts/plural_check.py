@@ -2,7 +2,10 @@
 
 Rules, each a `plural` finding: `plural-category-unknown`, `plural-other-missing`,
 `plural-category-missing` and `plural-category-extra` (against the language's
-set), and `po-plural-count` (the `msgstr[n]` count differs from `nplurals`). The
+set), `po-plural-count` (the `msgstr[n]` count differs from `nplurals`), and
+`plural-not-whole` (a JSON value whose first `plural` Transifex doesn't read as
+the whole value: text before it makes the value plain text, text after it stays
+untranslated or makes Transifex refuse the file). The
 category rules apply only to a plural Transifex stores as one (a whole ICU
 `plural` without `=N`, i18next suffix groups, Android and YAML plurals); other
 plurals, `selectordinal` and ordinal groups get the first two only. One plural
@@ -15,6 +18,7 @@ from __future__ import annotations
 from typing import Callable, List, Optional, Sequence, Set, Tuple
 
 import icu_parser
+import json_parser
 import languages
 from locale_entries import CATEGORIES, Entry, Finding, Group, suffix_groups
 
@@ -23,8 +27,17 @@ OTHER_MISSING = "plural-other-missing"
 MISSING = "plural-category-missing"
 EXTRA = "plural-category-extra"
 PO_COUNT = "po-plural-count"
+NOT_WHOLE = "plural-not-whole"
 
 _EXCERPT = 80
+_BEFORE = "Transifex reads this value as plain text: move the text before the plural into each branch"
+_AFTER = (
+    "Transifex leaves the text after this plural untranslated: move it into each branch"
+)
+_REFUSED_AFTER = (
+    "Transifex refuses the file: move the text after this plural into each branch"
+)
+_CANT_READ = "Transifex refuses the file: it can't read"
 
 
 def check(
@@ -61,7 +74,7 @@ def check(
             else:
                 found.extend(_check_named_plural(entry, file, language, cats))
         elif icu:
-            found.extend(_check_icu_entry(entry, file, language, cats, parse))
+            found.extend(_check_icu_entry(entry, file, language, cats, parse, fmt))
     return found
 
 
@@ -211,6 +224,7 @@ def _check_icu_entry(
     language: Optional[str],
     cats: Optional[Tuple[str, ...]],
     parse: Callable[[str], icu_parser.Message],
+    fmt: str,
 ) -> List[Finding]:
     # a plural's type is written in the text: with neither word there is none
     if "plural" not in entry.text and "selectordinal" not in entry.text:
@@ -219,8 +233,14 @@ def _check_icu_entry(
     if message.errors:
         return []
     whole = None
-    if len(message.nodes) == 1 and isinstance(message.nodes[0], icu_parser.Argument):
+    if fmt in json_parser.FORMATS:
+        # Transifex reads a JSON value that starts with a plural as that
+        # plural, with space before it or text after it
+        if json_parser.reads_plural(entry.text, fmt):
+            whole = next(n for n in message.nodes if isinstance(n, icu_parser.Argument))
+    elif len(message.nodes) == 1 and isinstance(message.nodes[0], icu_parser.Argument):
         whole = message.nodes[0]
+    apart = _not_whole(entry.text, message, fmt) if fmt in json_parser.FORMATS else None
     found: List[Finding] = []
     for arg in icu_parser.arguments(message):
         if arg.type not in ("plural", "selectordinal"):
@@ -229,8 +249,61 @@ def _check_icu_entry(
         explicit = any(b.explicit for b in arg.branches)
         exact = arg is whole and arg.type == "plural" and not explicit
         rules, detail = _problems(names, language, cats, exact=exact)
+        if apart is not None and arg is apart[0]:
+            rules = [NOT_WHOLE] + rules
+            # the other rules' detail first, as a long detail is cut at its end,
+            # but locale-check.md's status row 2 reads "can't read"
+            parts = [detail, apart[1]]
+            if _CANT_READ in apart[1]:
+                parts.reverse()
+            detail = "; ".join(filter(None, parts))
         if not rules:
             continue
         excerpt = entry.text[arg.start : arg.end]
         found.append(_finding(file, entry.key, entry.line, rules, detail, excerpt))
     return found
+
+
+def _not_whole(
+    text: str, message: icu_parser.Message, fmt: str
+) -> Optional[Tuple[icu_parser.Argument, str]]:
+    """A JSON value's first plural, not one in a branch, that Transifex doesn't
+    read as the whole value, with the finding's detail: one finding a value."""
+    nodes = message.nodes
+    at = next(
+        (
+            i
+            for i, node in enumerate(nodes)
+            if isinstance(node, icu_parser.Argument) and node.type == "plural"
+        ),
+        None,
+    )
+    if at is None:
+        return None
+    plural = nodes[at]
+    assert isinstance(plural, icu_parser.Argument)
+    # an escaped newline before a plural is text to Transifex; after it, it isn't
+    before = any(
+        not isinstance(n, icu_parser.Text) or n.value.strip() for n in nodes[:at]
+    )
+    after = any(
+        not isinstance(n, icu_parser.Text) or not json_parser.blank(n.value)
+        for n in nodes[at + 1 :]
+    )
+    left = json_parser.refused_plural(text, fmt)
+    if left is not None:
+        if after:
+            return plural, _REFUSED_AFTER
+        if left in [b.selector for b in plural.branches if not b.explicit]:
+            return None  # an unknown category is a finding of its own
+        detail = f"{_CANT_READ} '{left[:20]}' in this plural"
+        return plural, detail
+    # Transifex reads the value as plain text whatever its shape: an `=0`, `=1`
+    # or `=2` is in this plural, or in a later one of a value it starts
+    if json_parser.plain_plural(text[plural.start : plural.end], fmt) or (
+        not before and not json_parser.reads_plural(text, fmt)
+    ):
+        return None
+    if before:
+        return plural, _BEFORE
+    return (plural, _AFTER) if after else None

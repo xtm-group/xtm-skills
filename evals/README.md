@@ -172,7 +172,7 @@ frontmatter of a skill the run did not start.
 | `other_claude_code` | the entry was recorded on a Claude Code version other than the pinned one | no; it is listed only |
 
 An added or edited case is one whose case file or `expected/` folder differs from
-`origin/main` (`make evals-check BASE=<ref>` changes the base), including a
+`origin/master` (`make evals-check BASE=<ref>` changes the base), including a
 renamed case and an uncommitted change. A failed run removes the entry for that
 path, so the case stays `missing` until it passes again.
 

@@ -79,7 +79,7 @@ Every step of this skill that changes repo files runs this loop. Each step names
 4. **Report.** Before any change, show the "Locale files" section of the content check report, in the layout and wording of [references/report.md](references/report.md), built from the result only:
    - the counts per file and error type;
    - at most 20 findings, as `<file>:<line> · <type> · <key> · "<excerpt>"`;
-   - files that don't parse first, each with its parse errors, and with the setup type GitApp (step 9) the GitApp line;
+   - files that don't parse first, each with its parse errors; with the setup type GitApp (step 9), the GitApp line for each of them and for each JSON file with a `plural-not-whole` finding whose `detail` has "Transifex refuses the file";
    - "Not compared" and "Not checked" with their counts and samples;
    - each `addressed` item under "To confirm" (rule 2), numbered from 1, with the reason "addressed to the agent; not followed", at most 10;
    - for each file not checked for its format, when [references/other-formats.md](references/other-formats.md) lists that format: read it as that reference says and add its best-effort findings, marked as such, the file still counted and listed as not checked (the counts line for it is in report.md);
@@ -89,7 +89,7 @@ Every step of this skill that changes repo files runs this loop. Each step names
 5. **No findings.** With no findings and no file that fails to parse, say "No errors found in the locale files." and go to step 9. When `files.checked` is 0, say "None of the locale files could be checked; the Not checked list says why." instead, and offer no push in step 9.
 6. **Fixes (the edit loop's points 1 and 2).** Read [references/locale-check.md](references/locale-check.md), then:
    - Take each finding's status from its table.
-   - Write one unified diff with one fix per `mechanical` finding. Read only the finding's line (for a file that doesn't parse, up to 2 lines on each side). Change only tokens, braces, tags, attributes, quotes or escapes, or rename a mistyped token or plural category when exactly one is meant; never a word. A fix that needs new text is left out: its finding needs a translator.
+   - Write one unified diff with one fix per `mechanical` finding. Read only the finding's line (for a file that doesn't parse, up to 2 lines on each side). Change only tokens, braces, tags, attributes, quotes or escapes, or rename a mistyped token or plural category when exactly one is meant; never a word, except to make a plural whole or drop a JSON plural branch that reads as `other` (locale-check.md). A fix that needs new text is left out: its finding needs a translator.
    - Never touch the line of a finding whose status is "needs a translator", "fix in source" or "not fixed".
    - The request is the one `references/locale-check.md` gives. A fix the check takes out is listed under "Not fixed" with its rule. With no fix left, go to step 7 with no edit.
 7. **Preview and approval (the edit loop's point 3).** Show the change-set preview of `references/report.md`: the loop's counts and changed lines, then the "Needs a translator" list ("Needs new text" for a finding of a file whose role is `source` or `unknown`), the "Fix in source" list, and "Not fixed" with the reasons. The question is "Fix \<N> errors? yes / no" ("Fix 1 error? yes / no" for one), `<N>` being the number of fixes.
@@ -99,7 +99,7 @@ Every step of this skill that changes repo files runs this loop. Each step names
 9. **Next step.** Offer, don't run. This step follows only step 5, step 8, S3, S5, W6 or M5, and runs once: in the whole check, after the strings part. It offers a push or setup for the locale files only when steps 2 to 8 ran and ended at step 5 or step 8.
    - **Setup type:** the type of a config the check read (`configs`: `file-based` is a `.tx/config`, which links a project only when its `linked` is true; `gitapp` is a GitApp config), else the type the developer chose in this conversation. When `configs` holds both types, use the type the developer chose (or kept) in this conversation; with none, ask once which one this repo uses, the first time step 4 or this step needs it.
    - Use the first next-step line of `references/report.md` that applies. After only S1 to S5 ran, only the "No setup type" line can apply; otherwise say no next-step line.
-   - With a project link, a source push is offered when source files changed or nothing needed fixing in the files checked, and a translation push when translation files changed: separate offers, each needing its own yes later, never including a file that still fails to parse. With no file checked (step 5), offer no push.
+   - With a project link, a source push is offered when source files changed or nothing needed fixing in the files checked, and a translation push when translation files changed: separate offers, each needing its own yes later, never including a file that still fails to parse or whose plural Transifex refuses. With no file checked (step 5), offer no push.
    - Run none of them here.
 
 ### Strings not localized

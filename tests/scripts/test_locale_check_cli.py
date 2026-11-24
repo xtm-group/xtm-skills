@@ -744,11 +744,124 @@ def test_parse_only_lists_the_files_that_do_not_parse_and_missing_plurals(
     ]
 
 
+def test_a_plural_transifex_refuses_is_reported_and_its_file_left_out_of_a_push(
+    tmp_path: Path,
+) -> None:
+    values = {
+        "a": "{n, plural, one {# file} other {# files}} · {size}",
+        "b": "Translate {n, plural, one {# file} other {# files}}",
+    }
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": json.dumps(values) + "\n",
+            "src/locales/de.json": json.dumps({"a": "x", "b": "y"}) + "\n",
+        },
+    )
+    result = _check(repo, "--source-language", "en")
+    assert result["files"]["unparseable"] == 0
+    plurals = [f for f in result["findings"] if f["type"] == "plural"]
+    assert [(f["file"], f["key"], f["rule"]) for f in plurals] == [
+        ("src/locales/en.json", "a", "plural-not-whole"),
+        ("src/locales/en.json", "b", "plural-not-whole"),
+    ]
+    pushed = _check(repo, "--source-language", "en", "--parse-only")
+    assert [u["file"] for u in pushed["unparseable"]] == ["src/locales/en.json"]
+
+
+def test_parse_only_holds_back_the_plurals_transifex_refuses_for_their_language(
+    tmp_path: Path,
+) -> None:
+    whole = "{c, plural, one {# x} other {# y}}"
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": json.dumps(
+                {"n": whole, "t": "Delete {c, plural, one {# x} other {# y}}"}
+            )
+            + "\n",
+            # ja uses only `other`: Transifex refuses `one` in a JSON plural
+            "src/locales/ja.json": json.dumps({"n": whole, "t": "x"}) + "\n",
+            # a whole plural for a source string Transifex reads as plain text
+            "src/locales/de.json": json.dumps(
+                {"n": whole, "t": "{c, plural, one {# x} other {# y}}"}
+            )
+            + "\n",
+            # Transifex drops a YAML plural's `zero`, which German doesn't use
+            "config/locales/en.yml": "en:\n  apples:\n    one: one\n    other: many\n",
+            "config/locales/de.yml": "de:\n  apples:\n    zero: keine\n    one: ein\n    other: viele\n",
+        },
+    )
+    result = _check(repo, "--source-language", "en", "--parse-only")
+    assert result["plural_missing"] == [
+        {"file": "src/locales/de.json", "keys": 1, "sample": ["t"]},
+        {"file": "src/locales/ja.json", "keys": 1, "sample": ["n"]},
+    ]
+
+
+def test_parse_only_holds_back_an_android_plural_with_an_extra_category(
+    tmp_path: Path,
+) -> None:
+    res = "app/src/main/res"
+    plural = (
+        '<resources>\n  <plurals name="files">\n'
+        '    <item quantity="one">%d file</item>\n'
+        '    <item quantity="other">%d files</item>\n'
+        "  </plurals>\n</resources>\n"
+    )
+    repo = _tree(
+        tmp_path,
+        {f"{res}/values/strings.xml": plural, f"{res}/values-ja/strings.xml": plural},
+    )
+    result = _check(repo, "--source-language", "en", "--parse-only")
+    assert result["plural_missing"] == [
+        {"file": f"{res}/values-ja/strings.xml", "keys": 1, "sample": ["files"]}
+    ]
+
+
+def test_parse_only_holds_back_a_plural_with_text_after_it_or_space_before_it(
+    tmp_path: Path,
+) -> None:
+    # Transifex reads each as a plural: ja has an extra `one`, de lacks it
+    plural = "{n, plural, one {# x} other {# y}}"
+    other = "{n, plural, other {# y}}"
+    values = {"a": "{p}", "b": "{p} done", "c": " {p}"}
+    files = {
+        f"src/locales/{lang}.json": json.dumps(
+            {k: v.format(p=p) for k, v in values.items()}
+        )
+        for lang, p in (("en", plural), ("ja", plural), ("de", other))
+    }
+    result = _check(_tree(tmp_path, files), "--source-language", "en", "--parse-only")
+    assert result["plural_missing"] == [
+        {"file": f"src/locales/{lang}.json", "keys": 3, "sample": ["a", "b", "c"]}
+        for lang in ("de", "ja")
+    ]
+
+
+def test_parse_only_keeps_an_i18next_suffix_group_with_an_extra_category(
+    tmp_path: Path,
+) -> None:
+    # Transifex reads suffix keys as plain strings: there is no plural to refuse
+    repo = _tree(
+        tmp_path,
+        {
+            "src/locales/en.json": '{"files_one": "# file", "files_other": "# files"}\n',
+            "src/locales/ja.json": '{"files_one": "1 x", "files_other": "# x"}\n',
+        },
+    )
+    result = _check(
+        repo, "--source-language", "en", "--framework", "i18next", "--parse-only"
+    )
+    assert result["plural_missing"] == []
+
+
 def test_parse_only_never_lists_a_source_file_and_names_every_broken_file(
     tmp_path: Path,
 ) -> None:
     files: Dict[str, Any] = {
-        "src/locales/en.json": '{"n": "{c, plural, one {#} othr {#}}"}\n'
+        # English has no `few`: a plural finding a source file is never held for
+        "src/locales/en.json": '{"n": "{c, plural, one {#} few {#} other {#}}"}\n'
     }
     for i in range(40):
         files[f"g/f{i:02d}/en.json"] = '{"a": ,}\n'

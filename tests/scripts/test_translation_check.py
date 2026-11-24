@@ -21,8 +21,9 @@ from translation_check import NotCompared, Result, check
 
 
 def js(pairs: Dict[str, str]) -> List[Entry]:
+    # read as the full check does: a plural Transifex refuses is still compared
     return json_parser.parse_text(
-        json.dumps(pairs, indent=2) + "\n", json_parser.KEYVALUE
+        json.dumps(pairs, indent=2) + "\n", json_parser.KEYVALUE, strict=False
     )
 
 

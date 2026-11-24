@@ -10,7 +10,7 @@ A case is named by its file, `evals/cases/<skill>/<behaviour>.yaml`. Each select
 may repeat: values of one selector OR, the two selectors AND; with none, only
 the paths `check` would fail on run (`tools/evals/fingerprints.py`: a path that
 passed is recorded in `evals/results/<skill>/<behaviour>.json`; a case added or
-edited since `--base` (default `origin/main`) runs once, a stale gate case
+edited since `--base` (default `origin/master`) runs once, a stale gate case
 once; `--release` and `--repeat` run every case). `--stale` checks every case
 the way a gate case is checked, in a run and in `check`: it takes each path whose
 case or recorded files changed since its result, or that has none, and narrows
@@ -159,7 +159,7 @@ def _whole(minimum: int) -> Callable[[str], int]:
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="run_evals.py", description="Run the eval cases.")
     parser.add_argument("command", nargs="?", choices=("check",))
-    parser.add_argument("--base", default="origin/main")
+    parser.add_argument("--base", default="origin/master")
     parser.add_argument("--case", action="append", default=[], dest="cases")
     parser.add_argument("--skill", action="append", default=[], dest="skills")
     parser.add_argument("--release", action="store_true")

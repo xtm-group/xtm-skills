@@ -34,6 +34,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import (
     Any,
@@ -86,17 +87,17 @@ MAX_FAILURES = 20
 MAX_PER_FILE = 20
 MAX_DETAIL = 100
 DIGEST_CHARS = 16
+# the most branch choices a fix of one message is compared by
+MAX_RENDERS = 64
 
 # each format's parser; Android files are read as source files, so strings
-# marked `translatable="false"` are entries too
+# marked `translatable="false"` are entries too; a JSON plural Transifex refuses
+# is read, as a fix changes it: the check fails one the diff adds or changes
 PARSERS: Dict[str, Callable[[str], List[Entry]]] = {
-    json_parser.KEYVALUE: lambda text: json_parser.parse_text(
-        text, json_parser.KEYVALUE
-    ),
-    json_parser.STRUCTURED: lambda text: json_parser.parse_text(
-        text, json_parser.STRUCTURED
-    ),
-    json_parser.ARB: lambda text: json_parser.parse_text(text, json_parser.ARB),
+    **{
+        fmt: partial(json_parser.parse_text, fmt=fmt, strict=False)
+        for fmt in json_parser.FORMATS
+    },
     yaml_parser.RAILS: lambda text: yaml_parser.parse_text(text, yaml_parser.RAILS),
     yaml_parser.GENERIC: lambda text: yaml_parser.parse_text(text, yaml_parser.GENERIC),
     po_parser.FORMAT: po_parser.parse_text,
@@ -1443,13 +1444,112 @@ def words(
     return " ".join(text.translate({ord(c): " " for c in structure}).split())
 
 
+def _refused_plural(
+    fmt: str, old: Union[List[Entry], ParseError], new: List[Entry]
+) -> Optional[Entry]:
+    """An entry of `new` the diff adds or changes whose plural Transifex refuses:
+    one the diff leaves as it was is no failure of it. When the file didn't
+    parse before the diff, its plurals can't be compared, so none fails."""
+    if fmt not in json_parser.FORMATS or isinstance(old, ParseError):
+        return None
+    kept = {(_key(e), e.text) for e in old}
+    for entry in new:
+        if (_key(entry), entry.text) not in kept:
+            if json_parser.refused_plural(entry.text, fmt) is not None:
+                return entry
+    return None
+
+
 def _same_words(old: str, new: str, syntax: str, xliff: bool = False) -> bool:
-    icu = (
-        syntax == "icu"
-        and not placeholders.parse_icu(old, xliff).errors
-        and not placeholders.parse_icu(new, xliff).errors
+    parsed = (
+        [placeholders.parse_icu(t, xliff) for t in (old, new)]
+        if syntax == "icu"
+        else []
     )
-    return words(old, syntax, icu, xliff=xliff) == words(new, syntax, icu, xliff=xliff)
+    icu = bool(parsed) and not any(m.errors for m in parsed)
+    if icu and not _same_plurals(*parsed):
+        return False
+    if words(old, syntax, icu, xliff=xliff) == words(new, syntax, icu, xliff=xliff):
+        # a renamed branch keeps the word compare; text moved between branches
+        # must render the same, or a half-copied text passes
+        return (
+            not icu
+            or _selectors(parsed[0]) != _selectors(parsed[1])
+            or _same_renders(*parsed)
+        )
+    return icu and _same_renders(*parsed)
+
+
+def _selectors(message: icu_parser.Message) -> Set[Tuple[str, str]]:
+    return {
+        (arg.name, branch.selector)
+        for arg in icu_parser.arguments(message)
+        for branch in arg.branches
+    }
+
+
+def _same_plurals(old: icu_parser.Message, new: icu_parser.Message) -> bool:
+    """Whether each branching argument keeps its type and offset, and the fix
+    adds no `=N` branch: a plural made a `selectordinal` picks other branches,
+    an offset changes the number `#` shows, and an added `=N` makes a JSON
+    plural plain text or adds a category in ARB."""
+    # one name may be a plural and a selectordinal in the same message
+    shapes: List[Dict[str, Set[Tuple[str, int]]]] = []
+    explicit: List[Set[Tuple[str, str]]] = []
+    for message in (old, new):
+        shapes.append({})
+        explicit.append(set())
+        for arg in icu_parser.arguments(message):
+            if arg.branches:
+                shapes[-1].setdefault(arg.name, set()).add((arg.type, arg.offset))
+                explicit[-1].update(
+                    (arg.name, b.selector) for b in arg.branches if b.explicit
+                )
+    return not explicit[1] - explicit[0] and all(
+        found <= shapes[0].get(name, found) for name, found in shapes[1].items()
+    )
+
+
+def _rendered(message: icu_parser.Message, choice: Dict[str, str]) -> str:
+    """The words `message` shows when each branching argument takes the branch
+    `choice` names for it, else its `other` (an argument with neither shows none)."""
+    parts: List[str] = []
+    stack: List[Iterator[icu_parser.Node]] = [iter(message.nodes)]
+    while stack:
+        for node in stack[-1]:
+            if isinstance(node, icu_parser.Argument) and node.branches:
+                by = {b.selector: b for b in node.branches}
+                branch = by.get(choice.get(node.name, "other")) or by.get("other")
+                if branch is not None:
+                    stack.append(iter(branch.nodes))
+                    break
+            else:
+                # a value (`{name}`, `#`) parts words; a branch's text joins its
+                # neighbours, as the app shows it
+                parts.append(node.value if isinstance(node, icu_parser.Text) else " ")
+        else:
+            stack.pop()
+    return words("".join(parts), "generic", False)
+
+
+def _same_renders(old: icu_parser.Message, new: icu_parser.Message) -> bool:
+    """Whether the two messages show the same words for every choice of branch:
+    a fix may copy the text around a plural into each branch, or drop a branch
+    that reads as `other` does."""
+    selectors: Dict[str, Set[str]] = {}
+    for message in (old, new):
+        for arg in icu_parser.arguments(message):
+            if arg.branches:
+                selectors.setdefault(arg.name, {"other"}).update(
+                    b.selector for b in arg.branches
+                )
+    names = sorted(selectors)
+    choices: List[Dict[str, str]] = [{}]
+    for name in names:
+        choices = [{**c, name: s} for c in choices for s in sorted(selectors[name])]
+        if len(choices) > MAX_RENDERS:
+            return False
+    return all(_rendered(old, c) == _rendered(new, c) for c in choices)
 
 
 def _malformed(text: str, syntax: str, xliff: bool = False) -> bool:
@@ -1695,6 +1795,10 @@ def _locale_failures(
         detail = f"does not parse after the diff ({new.rule})"
         return [_failure("parses", path, new.line, detail)]
     old = [] if before is None else _parse(listed.format, before.text())
+    refused = _refused_plural(listed.format, old, new)
+    if refused is not None:
+        detail = "does not parse after the diff (Transifex refuses a plural it changes)"
+        return [_failure("parses", path, refused.line, detail)]
     found: List[Failure] = []
     if only is not None and before is not None:
         if isinstance(old, ParseError):
