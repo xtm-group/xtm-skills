@@ -137,10 +137,8 @@ DEFAULT_GLOBS = tuple(
         "lang/<lang>.json",
         # Angular
         "src/locale/messages.<lang>.xlf",
-        # Django
-        "locale/<lang>/LC_MESSAGES/*.po",
-        # Flask-Babel
-        "translations/<lang>/LC_MESSAGES/*.po",
+        # gettext: Django, Flask-Babel, pybabel (`locale/`, `translations/`, ...)
+        "<lang>/LC_MESSAGES/*.po",
         # Rails: `devise.en.yml` before `en.yml`
         "config/locales/**/*.<lang>.yml",
         "config/locales/**/<lang>.yml",
@@ -213,10 +211,10 @@ def _fill(pattern: str, values: Sequence[str]) -> str:
 def _source_forms(pattern: str) -> List[str]:
     """The paths a source written with no language takes: `<lang>` and one `.`, `-`
     or `_` next to it dropped (`messages.<lang>.xlf`, `values-<lang>/`),
-    `Base.lproj` for `<lang>.lproj`, the file above the language folder for
-    `<lang>/LC_MESSAGES/` (gettext's template), and a `.pot` for a `.po` pattern. A `<lang>`
-    that is a whole folder or file name has none, nor has a form with no
-    extension left."""
+    `Base.lproj` for `<lang>.lproj`, the file name one folder up for
+    `<lang>/LC_MESSAGES/` (`messages.pot` for `<lang>/LC_MESSAGES/messages.po`),
+    and a `.pot` for a `.po` pattern. Any other `<lang>` that is a whole folder or
+    file name has none, nor has a form with no extension left."""
     if "<lang>" not in pattern:
         return []
     head, tail = pattern.split("<lang>", 1)
@@ -227,8 +225,9 @@ def _source_forms(pattern: str) -> List[str]:
         forms.append(head[:-1] + tail)
     if tail[:1] in (".", "-", "_"):
         forms.append(head + tail[1:])
+    # gettext keeps its template one folder above the language folders
     if tail.startswith("/LC_MESSAGES/"):
-        forms.append(head + tail.rsplit("/", 1)[-1])
+        forms.append(head + tail[len("/LC_MESSAGES/") :])
     # a form whose file name lost its extension is not a source form
     forms = [f for f in forms if "." in f.rsplit("/", 1)[-1]]
     if pattern.endswith(".po"):
@@ -540,7 +539,11 @@ def _glob_groups(
                 if found is None:
                     continue
                 name = form.rsplit("/", 1)[-1]
-                joins = not _ANY_NAME.fullmatch(name) or name.endswith(".pot")
+                # a gettext template (`locale/*.pot`) joins only a group a
+                # catalog opens, so a `.pot` beside `locale/fr.po` opens none
+                joins = not _ANY_NAME.fullmatch(name) or (
+                    name.endswith(".pot") and "/LC_MESSAGES/" not in glob
+                )
                 if joins or match is None:
                     match, lang = found, None
                 else:
@@ -891,6 +894,11 @@ def _shape(
     elif source is not None:
         status, code = "detected", source["language"]
         if code is None:
+            # a catalog of the given language beats a `.pot` (Django's `en`)
+            own = take(given) if given and source["path"].endswith(".pot") else None
+            if own is not None:
+                unmatched.append({"path": source["path"], "reason": "no-language"})
+                source = own
             status, code = ("given", given) if given else ("unclear", None)
     elif given:
         # as given, then its Transifex spelling, then its language (`en-us`)

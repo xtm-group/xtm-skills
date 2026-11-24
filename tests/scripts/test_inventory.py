@@ -311,8 +311,13 @@ def _content(path: str, target: str = "") -> str:
             "App/fr.lproj/Localizable.strings",
         ),
         ("languages/*-<lang>.po", "languages/alpha.pot", "languages/alpha-fr_FR.po"),
+        (
+            "translations/<lang>/LC_MESSAGES/*.po",
+            "translations/messages.pot",
+            "translations/fr/LC_MESSAGES/messages.po",
+        ),
     ],
-    ids=["xliff", "android", "apple", "pot"],
+    ids=["xliff", "android", "apple", "pot", "gettext"],
 )
 def test_a_source_written_with_no_language_joins_its_group(
     tmp_path: Path, glob: str, source: str, translation: str
@@ -346,6 +351,7 @@ def test_a_whole_folder_lang_has_no_source_form(tmp_path: Path) -> None:
         ("src/locale/messages.<lang>.xlf", "src/locale/messages.xlf", ""),
         ("res/values-<lang>/strings.xml", "res/values/strings.xml", ""),
         ("po/app-<lang>.po", "po/app.pot", ""),
+        ("locale/<lang>/LC_MESSAGES/django.po", "locale/django.pot", ""),
         ("src/locales/<lang>.json", "src/other/de.json", None),
         ("locales/<lang>/a.json", "locales/a.json", None),
     ],
@@ -1734,18 +1740,49 @@ def test_the_default_globs_find_apps_below_the_root(tmp_path: Path) -> None:
     assert groups[theme + "alpha-<lang>.po"]["source"]["path"] == theme + "alpha.pot"
 
 
-def test_the_default_globs_find_flask_babel_and_its_template(tmp_path: Path) -> None:
+@pytest.mark.parametrize("folder", ["translations", "app/i18n"])
+def test_the_default_globs_find_gettext_catalogs_and_their_template(
+    tmp_path: Path, folder: str
+) -> None:
     _tree(
         tmp_path,
         {
-            "translations/messages.pot": PO,
-            "translations/it/LC_MESSAGES/messages.po": PO,
+            f"{folder}/messages.pot": PO,
+            f"{folder}/it/LC_MESSAGES/messages.po": PO,
         },
     )
     (group,) = inventory.collect(tmp_path)["groups"]
-    assert group["pattern"] == "translations/<lang>/LC_MESSAGES/messages.po"
-    assert group["source"]["path"] == "translations/messages.pot"
+    assert group["pattern"] == f"{folder}/<lang>/LC_MESSAGES/messages.po"
+    assert group["source"]["path"] == f"{folder}/messages.pot"
     assert [t["language"] for t in group["translations"]] == ["it"]
+
+
+def test_a_pot_beside_flat_catalogs_opens_no_group(tmp_path: Path) -> None:
+    _tree(
+        tmp_path,
+        {"locale/messages.pot": PO, "locale/fr.po": PO, "locale/de.po": PO},
+    )
+    assert _patterns(inventory.collect(tmp_path)) == ["locale/<lang>.po"]
+
+
+def test_a_given_language_catalog_beats_a_pot(tmp_path: Path) -> None:
+    folder = "locale/{}/LC_MESSAGES/django.po"
+    _tree(
+        tmp_path,
+        {
+            "locale/django.pot": PO,
+            folder.format("en"): PO,
+            folder.format("it"): PO,
+        },
+    )
+    (group,) = inventory.collect(tmp_path, source_language="en")["groups"]
+    assert group["source"]["path"] == folder.format("en")
+    assert [t["language"] for t in group["translations"]] == ["it"]
+    assert group["unmatched"] == [
+        {"path": "locale/django.pot", "reason": "no-language"}
+    ]
+    (alone,) = inventory.collect(tmp_path)["groups"]
+    assert alone["source"]["path"] == "locale/django.pot"
 
 
 def test_the_default_globs_run_with_a_config_argument(tmp_path: Path) -> None:
