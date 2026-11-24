@@ -35,7 +35,7 @@ Two things are optional, and the agent offers each when a step needs it:
 The `plugin/` folder is a Claude Code plugin, named `transifex`, which loads the skills and adds the server in one step. This repository is its marketplace, so you don't need to clone it:
 
 ```
-/plugin marketplace add xtm-group/tx-skills
+/plugin marketplace add xtm-group/transifex-localization-skills
 /plugin install transifex@tx-skills
 ```
 
@@ -46,12 +46,12 @@ It stays installed for every session. To update, run `/plugin marketplace update
 Clone the repository once:
 
 ```
-git clone https://github.com/xtm-group/tx-skills.git ~/tx-skills
+git clone https://github.com/xtm-group/transifex-localization-skills.git ~/transifex-localization-skills
 ```
 
 Then do two things in your agent, the way its documentation says. These steps have only been tested on Claude Code, so they may need adjusting for your agent:
 
-1. **Load the skills** from `~/tx-skills/plugin/skills/`. Keep the `plugin/` folder whole: the skills run the scripts in `plugin/scripts/` through a relative path, so a skill folder copied somewhere on its own stops working. If your agent wants skills in a folder of its own, link to the clone instead of copying.
+1. **Load the skills** from `~/transifex-localization-skills/plugin/skills/`. Keep the `plugin/` folder whole: the skills run the scripts in `plugin/scripts/` through a relative path, so a skill folder copied somewhere on its own stops working. If your agent wants skills in a folder of its own, link to the clone instead of copying.
 2. **Add the Transifex MCP server**: an HTTP server named `transifex` at `https://mcp.transifex.ai/mcp`.
 
 Nothing else in the clone is needed at run time. The evals, tests and dev tools are for developing the skills.
@@ -59,7 +59,7 @@ Nothing else in the clone is needed at run time. The evals, tests and dev tools 
 To get a new version, pull and start a new session:
 
 ```
-git -C ~/tx-skills pull
+git -C ~/transifex-localization-skills pull
 ```
 
 ## Sign in
@@ -117,7 +117,7 @@ The skills send no telemetry of their own. When they run as the Claude Code plug
 
 ## Feedback
 
-Ask the agent to "send feedback about the Transifex skills". The `feedback` skill drafts a GitHub issue, removes tokens, emails and paths from your repository, shows you the exact text and opens it only after your yes. Without a signed-in `gh` CLI it gives you the text to paste. Or open an issue here yourself: https://github.com/xtm-group/tx-skills/issues.
+Ask the agent to "send feedback about the Transifex skills". The `feedback` skill drafts a GitHub issue, removes tokens, emails and paths from your repository, shows you the exact text and opens it only after your yes. Without a signed-in `gh` CLI it gives you the text to paste. Or open an issue here yourself: https://github.com/xtm-group/transifex-localization-skills/issues.
 
 For questions about your Transifex account or billing, use [Transifex Help](https://help.transifex.com/).
 
