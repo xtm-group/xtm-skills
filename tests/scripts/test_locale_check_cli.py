@@ -819,6 +819,26 @@ def test_parse_only_holds_back_an_android_plural_with_an_extra_category(
     ]
 
 
+def test_parse_only_holds_back_a_plural_with_text_after_it_or_space_before_it(
+    tmp_path: Path,
+) -> None:
+    # Transifex reads each as a plural: ja has an extra `one`, de lacks it
+    plural = "{n, plural, one {# x} other {# y}}"
+    other = "{n, plural, other {# y}}"
+    values = {"a": "{p}", "b": "{p} done", "c": " {p}"}
+    files = {
+        f"src/locales/{lang}.json": json.dumps(
+            {k: v.format(p=p) for k, v in values.items()}
+        )
+        for lang, p in (("en", plural), ("ja", plural), ("de", other))
+    }
+    result = _check(_tree(tmp_path, files), "--source-language", "en", "--parse-only")
+    assert result["plural_missing"] == [
+        {"file": f"src/locales/{lang}.json", "keys": 3, "sample": ["a", "b", "c"]}
+        for lang in ("de", "ja")
+    ]
+
+
 def test_parse_only_keeps_an_i18next_suffix_group_with_an_extra_category(
     tmp_path: Path,
 ) -> None:

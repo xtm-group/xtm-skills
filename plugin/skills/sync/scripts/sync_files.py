@@ -45,7 +45,9 @@ With `--op pull_source` it fetches each source file into `tx/`; the types no
 parser here reads, and a resource Transifex lacks, are left out.
 
 With `--op push_translations` the request also holds `languages`, the
-project's target languages (as is or wrapped as `stats`), and `parse` may hold `plural_missing`. Per resource
+project's target languages (as is or wrapped as `stats`), and `parse` may hold
+`plural_missing` (the name is older than what it holds: plurals that miss a
+form, have an extra category, or whose source string is plain text). Per resource
 it takes the translation files of the languages named, else of those on disk,
 and leaves out a resource Transifex lacks, a language the project lacks, a named
 language with no local file, a language `tx push -t -l` would send two local files for (one mapped to

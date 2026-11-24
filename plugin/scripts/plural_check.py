@@ -37,6 +37,7 @@ _AFTER = (
 _REFUSED_AFTER = (
     "Transifex refuses the file: move the text after this plural into each branch"
 )
+_CANT_READ = "Transifex refuses the file: it can't read"
 
 
 def check(
@@ -232,7 +233,12 @@ def _check_icu_entry(
     if message.errors:
         return []
     whole = None
-    if len(message.nodes) == 1 and isinstance(message.nodes[0], icu_parser.Argument):
+    if fmt in json_parser.FORMATS:
+        # Transifex reads a JSON value that starts with a plural as that
+        # plural, with space before it or text after it
+        if json_parser.reads_plural(entry.text, fmt):
+            whole = next(n for n in message.nodes if isinstance(n, icu_parser.Argument))
+    elif len(message.nodes) == 1 and isinstance(message.nodes[0], icu_parser.Argument):
         whole = message.nodes[0]
     apart = _not_whole(entry.text, message, fmt) if fmt in json_parser.FORMATS else None
     found: List[Finding] = []
@@ -245,8 +251,12 @@ def _check_icu_entry(
         rules, detail = _problems(names, language, cats, exact=exact)
         if apart is not None and arg is apart[0]:
             rules = [NOT_WHOLE] + rules
-            # the other rules' detail first: a long detail is cut at its end
-            detail = "; ".join(filter(None, [detail, apart[1]]))
+            # the other rules' detail first, as a long detail is cut at its end,
+            # but locale-check.md's status row 2 reads "can't read"
+            parts = [detail, apart[1]]
+            if _CANT_READ in apart[1]:
+                parts.reverse()
+            detail = "; ".join(filter(None, parts))
         if not rules:
             continue
         excerpt = entry.text[arg.start : arg.end]
@@ -286,9 +296,7 @@ def _not_whole(
             return plural, _REFUSED_AFTER
         if left in [b.selector for b in plural.branches if not b.explicit]:
             return None  # an unknown category is a finding of its own
-        detail = (
-            f"Transifex refuses the file: it can't read '{left[:20]}' in this plural"
-        )
+        detail = f"{_CANT_READ} '{left[:20]}' in this plural"
         return plural, detail
     # Transifex reads the value as plain text whatever its shape: an `=0`, `=1`
     # or `=2` is in this plural, or in a later one of a value it starts

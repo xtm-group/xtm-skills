@@ -363,7 +363,7 @@ def test_every_refused_plural_is_counted_and_the_first_named_as_written() -> Non
     text = json.dumps({"ok": "fine", "up.one": plural, "up.two": plural}, indent=1)
     error = error_of(text)
     assert error.line == 3
-    assert "refuses 2 plurals" in error.message
+    assert "can't read 2 plurals" in error.message
     assert "first 'up.one':" in error.message
     # an inventory still reads the file
     assert len(json_parser.parse_catalog(text, "KEYVALUEJSON")[0]) == 3
@@ -444,4 +444,4 @@ def test_a_long_value_is_read_in_linear_time(value: str) -> None:
 
 def test_the_parse_error_quotes_the_text_as_written() -> None:
     error = error_of('{"a": "{n, plural, one {x} other {y}} \\u00b7 {z}"}')
-    assert "can't read '\\u00b7 {z}'" in error.message
+    assert "'\\u00b7 {z}' is no branch" in error.message
