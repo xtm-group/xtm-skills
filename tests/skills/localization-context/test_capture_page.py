@@ -105,6 +105,45 @@ def test_a_controls_hidden_text_is_an_item_boxed_on_the_control() -> None:
     )
 
 
+class _Frames:
+    """A page of several frames, each with its own blocks."""
+
+    def __init__(self, *frames: List[List[Any]]) -> None:
+        self.frames = [_Read(blocks) for blocks in frames]
+
+
+def test_a_trigger_in_a_child_frame_has_no_box() -> None:
+    page = _Frames([], [["Opens help", "trigger", [1, 2, 30, 20]]])
+
+    look = capture_page._look(page)  # type: ignore[arg-type]
+
+    assert (look.items, look.boxes) == (["Opens help"], [{"control": None}])
+
+
+def test_a_text_drawn_in_a_later_frame_comes_before_a_controls_hidden_text() -> None:
+    page = _Frames(
+        [["Close", "trigger", [1, 2, 30, 20]]],
+        [["Close", "shown", None], ["Save", "shown", None]],
+    )
+
+    look = capture_page._look(page)  # type: ignore[arg-type]
+
+    assert look.items == ["Close", "Save", "Close"]
+    assert look.boxes == [None, None, {"control": [1, 2, 30, 20]}]
+
+
+def test_hidden_texts_stop_at_the_item_limit() -> None:
+    drawn = [
+        [f"Text {n}", "shown", None] for n in range(capture_page.MAX_PAGE_ITEMS - 1)
+    ]
+    page = _Read(drawn + [["Tip one", "trigger", None], ["Tip two", "trigger", None]])
+
+    look = capture_page._look(page)  # type: ignore[arg-type]
+
+    assert len(look.items) == len(look.boxes) == capture_page.MAX_PAGE_ITEMS
+    assert look.items[-1] == "Tip one"
+
+
 @pytest.mark.parametrize(
     ("declared", "source", "mismatch"),
     [
@@ -1412,17 +1451,32 @@ def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
         ["Save", "shown"],
         ["Human in the center", "shown"],
         ["Use your work email", "shown"],
+        ["Two ids", "shown"],
+        ["Docs", "shown"],
+        ["Share", "hidden"],
+        ["Home", "shown"],
         ["Hidden", "hidden"],
         ["Aria hidden", "hidden"],
         ["Off screen", "hidden"],
         ["Under the banner", "hidden"],
         ["Banner", "shown"],
         ["Below the fold", "hidden"],
-        # hidden text of seen controls: not a label that repeats the control's
-        # text, a description the page shows, or a control under aria-hidden
+        # hidden text of seen controls: not a label that repeats what the frame
+        # draws, a description the page shows, a landmark's label (nav) or a
+        # control under aria-hidden; a repeat in one control counts once, an
+        # svg <title> or screen-reader-only copy is not drawn, a white-on-white
+        # icon button is a control, and a description is one text per block
         ["Opens the help center", "trigger"],
         ["Verified account", "trigger"],
         ["Routed to a reviewer", "trigger"],
+        ["Second tip", "trigger"],
+        ["Opens in a new tab", "trigger"],
+        ["Settings", "trigger"],
+        ["Share", "trigger"],
+        ["Delete item", "trigger"],
+        ["Close", "trigger"],
+        ["Required", "trigger"],
+        ["Too short", "trigger"],
     ]
 
 
@@ -1449,10 +1503,21 @@ def test_the_page_reader_gives_the_items_the_image_shows(
         "Save",
         "Human in the center",
         "Use your work email",
+        "Two ids",
+        "Docs",
+        "Home",
         "Banner",
         "Opens the help center",
         "Verified account",
         "Routed to a reviewer",
+        "Second tip",
+        "Opens in a new tab",
+        "Settings",
+        "Share",
+        "Delete item",
+        "Close",
+        "Required",
+        "Too short",
     ]
 
 
@@ -2114,7 +2179,7 @@ def test_each_seen_text_in_chromium_has_its_box_in_the_image(
     # a control's hidden text comes last, with the control's box
     boxes = [b for b in chromium["boxes"] if not isinstance(b, dict)]
     controls = [b["control"] for b in chromium["boxes"] if isinstance(b, dict)]
-    assert len(controls) == 3
+    assert len(controls) == 11
     for box in boxes + controls:
         x, y, width, height = box
         assert x >= 0 and y >= 0 and width >= 1 and height >= 1
@@ -2124,6 +2189,8 @@ def test_each_seen_text_in_chromium_has_its_box_in_the_image(
     # the tooltip of "Human in the center" is boxed on that text's own control
     at = chromium["items"].index
     assert controls[2] == boxes[at("Human in the center")]
+    # one box for the texts of one control, whatever their number
+    assert controls[-2] == controls[-1]
 
 
 # Pages whose text the image shows, though an overlay or the page's colours

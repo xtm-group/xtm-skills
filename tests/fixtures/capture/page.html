@@ -26,6 +26,16 @@ body { font-family: sans-serif; margin: 24px; }
 <p><button title="Opens the help center">Help</button> <span role="img" aria-label="Verified account">&#10004;</span> <button aria-label="Save">Save</button></p>
 <p><span aria-describedby="tip">Human in the center</span><span id="tip" role="tooltip" hidden>Routed to a reviewer</span></p>
 <p><input aria-describedby="hint"> <span id="hint">Use your work email</span></p>
+<div style="position:absolute;top:620px;left:300px">
+<p><span aria-describedby="nope tip2">Two ids</span><span id="tip2" hidden>Second tip</span> <button aria-description="Opens in a new tab">Docs</button></p>
+<p><button title="Settings"><svg width="16" height="16"><title>Settings</title><rect width="16" height="16"/></svg></button>
+<a href="#" title="Share"><svg width="16" height="16" aria-hidden="true"><rect width="16" height="16"/></svg><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Share</span></a>
+<button title="Delete item" aria-label="Delete item"><svg width="16" height="16"><rect width="16" height="16"/></svg></button>
+<button aria-label="Close" style="color:#fff;background:#fff;border:1px solid #000"><svg width="16" height="16"><rect width="16" height="16" fill="black"/></svg></button></p>
+<nav aria-label="Main menu"><a href="#">Home</a></nav>
+<p><input aria-describedby="rules"></p>
+<div id="rules" hidden><p>Required</p><p>Too short</p></div>
+</div>
 <p aria-hidden="true"><button title="Hidden control">Hidden</button></p>
 <p style="display:none">Display none</p>
 <p style="visibility:hidden">Visibility hidden</p>
