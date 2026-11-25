@@ -67,6 +67,14 @@ A request that names several steps ("check my new strings and push them"), one a
 
    "Can't be read" lists the `unmatched` files with reason `not-locale`; the `localization-checks` skill fixes them. "Not counted here" names the formats of the translations flagged `unparsed`, which no script here reads; Transifex counts them. "Language mapping needed" lists the translations flagged `needs-lang-map`, and the files flagged `language-duplicate` (several files, one language) are named there too. With no group: "No locale files found". Full lists only on request.
 
+   **Watch out.** Below the template, show a one-column Markdown table, so it stands out in a box: the header `⚠️ Watch out`, then one row for each line below whose case applies, word for word, in this order, one per app or format; leave the table out when none applies. They only say what will need more of the developer's work later: they ask nothing and change no question or plan.
+   - An app's library has `no` in the Wraps column of `references/detection.md`: "Hard-coded strings: the strings check can't wrap them in <library>; it lists them for you to wrap."
+   - A group's format has no field for a note (any but `STRUCTURED_JSON`, `PO`, `ARB`, `XLIFF`, `ANDROID`, `YML`, `YAML_GENERIC`, `STRINGS`, `XCSTRINGS` and `RESX`): "Notes: <format> has no field for them, so with file-based or GitApp they go to Transifex as string instructions after the source push, not into <source file>."
+   - The groups' source files hold more than 200 strings in all: "Notes: <n> strings and 200 per run, so <runs> runs to cover them all." (`<runs>`: `<n>` divided by 200, rounded up).
+   - An app's library has `partly` or `no` in the Uses found column of `references/detection.md`: "Notes: <library> code often names keys as <how, from that column>; the notes step finds no place of use for those keys and proposes no note for them."
+   - Step 3's listing shows a Docker Compose file at the root (`docker-compose.yml`, `docker-compose.yaml`, `compose.yml` or `compose.yaml`): "Screenshots: <file> suggests the app needs services such as a database; start what the dev server needs before screenshots. 10 screens per run."
+   - An app depends on a sign-in library (`next-auth`, `@auth/*`, `better-auth`, `@clerk/*`, `passport`, `devise`, `django-allauth`): "Screenshots: <app> has a sign-in; you sign in yourself in the local browser's window, with a test account."
+
 7. **Questions.** Ask, in one message, only the questions that block the plan, in the order and wording of the Questions section of `references/plan.md`, each with a numbered list of options:
    - `apps`: several apps have a localization signal;
    - `framework`: an app has locale files or i18n-looking dependencies but no matching library, or several libraries match its dependencies;

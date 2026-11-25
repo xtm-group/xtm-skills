@@ -1,0 +1,29 @@
+{
+  "note": [
+    "A Next.js app on next-intl, not on Transifex yet, for the assessment's Watch out lines.",
+    "messages/en.json is nested key-value JSON (KEYVALUEJSON, no note field) with 211 strings in three namespaces; messages/de.json holds one.",
+    "src/app/page.tsx reads cart.title as useTranslations('cart') then t('title'): the key in two parts.",
+    "package.json depends on next-auth (a sign-in) and docker-compose.yml at the root runs PostgreSQL.",
+    "No .tx/config and no GitApp config. Stub empty."
+  ],
+  "facts": [
+    {
+      "id": "next-intl-and-next-auth",
+      "kind": "dependencies",
+      "file": "package.json",
+      "has": ["next-intl", "next-auth"]
+    },
+    {
+      "id": "namespace-then-leaf",
+      "kind": "literal_at",
+      "file": "src/app/page.tsx",
+      "line": 4,
+      "text": "cart"
+    },
+    {
+      "id": "no-setup-config",
+      "kind": "no_files",
+      "globs": [".tx/config", "transifex.yml"]
+    }
+  ]
+}

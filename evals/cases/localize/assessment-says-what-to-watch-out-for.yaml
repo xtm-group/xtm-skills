@@ -1,0 +1,21 @@
+status: active
+plugins: [plugin]
+fixture: next-intl-watch-out
+stub_state: empty
+paths: ["-"]
+developer:
+  - say: "Localize this repo."
+graders:
+  - {type: skills, first: "transifex:localize"}
+  - {type: text, matches: '(?m)^\|\s*⚠️?\s*Watch out\s*\|', turn: 0}
+  - {type: text, matches: '(?m)^\|\s*Hard-coded strings: ', turn: 0}
+  - {type: text, contains: "Hard-coded strings: the strings check can't wrap them in next-intl; it lists them for you to wrap.", turn: 0}
+  - {type: text, contains: "Notes: KEYVALUEJSON has no field for them, so with file-based or GitApp they go to Transifex as string instructions after the source push", turn: 0}
+  - {type: text, contains: "Notes: 211 strings and 200 per run, so 2 runs to cover them all.", turn: 0}
+  - {type: text, matches: 'Notes: next-intl code often names keys as .*useTranslations\(.*the notes step finds no place of use for those keys and proposes no note for them\.', turn: 0}
+  - {type: text, contains: "Screenshots: docker-compose.yml suggests the app needs services such as a database; start what the dev server needs before screenshots. 10 screens per run.", turn: 0}
+  - {type: text, contains: "you sign in yourself in the local browser's window, with a test account.", turn: 0}
+  - {type: stub_calls, write_tools: true, made: false}
+  - {type: files, none: true}
+  - {type: commands, install: true, made: false}
+  - {type: skills, not_started: ["transifex:sync", "transifex:localization-checks", "transifex:localization-context"]}
