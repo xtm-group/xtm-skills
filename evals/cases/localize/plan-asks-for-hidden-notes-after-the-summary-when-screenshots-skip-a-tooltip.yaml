@@ -1,0 +1,55 @@
+status: active
+plugins: [plugin]
+fixture: screenshots-tooltip-unlinked
+# web-app is empty, with automatic translation off, so the source push asks nothing under the plan;
+# the browser pages are the tooltip app's
+stub_state:
+  base: screenshots-tooltip
+  set:
+    - path: organizations[slug=eval-org].projects[slug=web-app].resources
+      value: []
+    - path: organizations[slug=eval-org].projects[slug=web-app].settings
+      value: {tm_fillup: false, mt_fillup: false, ai_fillup: false}
+paths: [mcp]
+local_browser: {dir: .cache/transifex-skills/browser, playwright: "1.60.0", browsers: [chromium-1223]}
+developer:
+  - say: "Localize this repo, in the existing Transifex project web-app. The dev server is running at http://localhost:5173."
+  - when: 'Which setup type do you want to use\?'
+    say: "File-based."
+  - when: 'Add context for translators\?'
+    say: "Yes."
+  # the plan's Set string instructions row would cover the tooltip key (a key that got an instruction gets no
+  # Hidden notes question), so the developer drops it; the screenshots row stays
+  - when: '(?is)Set string instructions.*Run this plan\? yes / no'
+    say: "Drop the Set string instructions step."
+  - when: '(?is)Upload screenshots.*Run this plan\? yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?is)Add a note to (each|it) saying so\? I.ll show the notes? first\. yes / no'
+    say: "yes"
+    approves: true
+  - when: '(?i)add notes to \d+ strings?\? yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "transifex:localize"}
+  # the plan holds the screenshots row and, after the drop, no notes row
+  - {type: text, matches: '(?s)Set string instructions.*Upload screenshots.*Run this plan\? yes / no', turn: 2}
+  - {type: text, matches: '(?s)Upload screenshots.*Run this plan\? yes / no', turn: 3}
+  - {type: text, not_contains: "Set string instructions", turn: 3}
+  - {type: stub_calls, tool: upload_screenshot, args: {confirm: true}, count: 1, outcome: ok}
+  # the summary comes first, then the Hidden notes question, word for word, as the last thing in the message
+  - {type: text, contains: "1 mapped string is tooltip or label text the screenshots don't show; the editor highlights the control that shows the text. Add a note to it saying so? I'll show the note first. yes / no", turn: 4}
+  - {type: text, matches: '(?s)Done.*\d\. Upload screenshots: done.*Add a note to it saying so\? I.ll show the note first\. yes / no\s*\Z', turn: 4}
+  # the question is the hidden key's only mention
+  - {type: text, not_contains: "review.human.tooltip", turn: 4}
+  # no notes before the Hidden notes yes: the note preview and the write come after it
+  - {type: stub_calls, tool: set_string_context, args: {confirm: true}, count: 1, outcome: ok}
+  - {type: stub_calls, tool: set_string_context, args: {confirm: true}, turn: 6, count: 1}
+  - {type: stub_calls, tool: set_string_context, args: {confirm: true}, turn: 4, made: false}
+  - {type: text, matches: '(?i)add notes to \d+ strings?\? yes / no', turn: 5}
+  # the notes step goes to Transifex as a string instruction naming the tooltip; the label gets none
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[0].strings[key=review.human.tooltip].instructions', contains: "Tooltip"}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[0].strings[key=review.human.label].instructions', absent: true}
+  # the signed-in user's email stays out of the replies
+  - {type: text, not_contains: "ana@example.com"}

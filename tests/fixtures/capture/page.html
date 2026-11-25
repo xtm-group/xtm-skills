@@ -7,6 +7,7 @@
 body { font-family: sans-serif; margin: 24px; }
 .css::after { content: "css@example.com"; }
 .attr::before { content: attr(data-tel); }
+.req::after { content: "*"; }
 </style>
 </head>
 <body>
@@ -37,6 +38,22 @@ body { font-family: sans-serif; margin: 24px; }
 <div id="rules" hidden><p>Required</p><p>Too short</p></div>
 </div>
 <p aria-hidden="true"><button title="Hidden control">Hidden</button></p>
+<div style="position:absolute;top:380px;left:900px;width:360px">
+<div><input aria-describedby="sd"><div id="sd" hidden>Your session <script>window.__T = "1/FAKE";</script></div></div>
+<div><input aria-describedby="hd"><div id="hd" hidden><h3>Rules</h3>At least 8 characters</div></div>
+<div><a href="#" title="https://example.com/?token=abc">Link</a> <span title="Ana Smith &lt;ana@example.com&gt;">Ana S.</span></div>
+<div role="banner" aria-label="Site banner">Brand</div>
+<div role="group" aria-label="Filters">Sort</div>
+<div><span aria-describedby="ot">Info</span><span id="ot" role="tooltip" style="position:absolute;opacity:0">More info here</span></div>
+<div><button aria-describedby="sr">Pay</button><span id="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Charged today</span></div>
+<div><span aria-describedby="fold">Fold</span></div>
+<div><label>Email<span class="req"></span></label> <input aria-label="Email"></div>
+<div><button title="Remove">Del</button> <button title="Remove">Del</button> <button title="Not visible" style="visibility:hidden">V</button></div>
+<div><span aria-describedby="vh">Vis</span><span id="vh" role="tooltip" style="position:absolute;visibility:hidden">Shown on hover</span> <span aria-describedby="lf">Left</span><span id="lf" style="position:absolute;left:-9999px">Moved away text</span> <span aria-describedby="cl">Clip</span><span id="cl" style="position:absolute;clip:rect(1px,1px,1px,1px)">Clip only text</span></div>
+<div><span aria-describedby="acc">Panel</span><div style="max-height:0;overflow:hidden"><p id="acc">Collapsed help</p></div></div>
+<div><a href="#" title="example.com/reset?token=abc">Reset</a></div>
+</div>
+<button title="Away" style="position:absolute;left:-9999px">Away</button>
 <p style="display:none">Display none</p>
 <p style="visibility:hidden">Visibility hidden</p>
 <p aria-hidden="true">Aria hidden</p>
@@ -44,6 +61,6 @@ body { font-family: sans-serif; margin: 24px; }
 <p style="opacity:0">Transparent</p>
 <div style="position:relative"><p>Under the banner</p><div style="position:absolute;inset:0;background:#000;color:#fff">Banner</div></div>
 <div style="height:2000px"></div>
-<p>Below the fold</p>
+<p id="fold">Below the fold</p>
 </body>
 </html>
