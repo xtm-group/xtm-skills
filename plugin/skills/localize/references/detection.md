@@ -70,15 +70,15 @@ A member pattern loses a leading `./`.
 | `i18next`, `react-i18next`, `next-i18next`, `i18next-*` (`i18next-icu` means ICU messages) | `i18next` | yes | partly: `t('<namespace>:<key>')`, or `useTranslation('<namespace>', { keyPrefix: '<prefix>' })` then `t('<key>')` |
 | `react-intl`, `@formatjs/intl` | `react-intl` | yes | yes |
 | `vue-i18n` | `vue-i18n` | yes | yes |
-| `@angular/localize` | `angular-i18n` | yes | yes |
-| Django with `USE_I18N`, `LocaleMiddleware` or `locale/*/LC_MESSAGES/*.po` | `django-gettext` | yes | yes |
+| `@angular/localize` | `angular-i18n` | yes | partly: an `i18n` attribute or `$localize` text with no `@@<id>`, whose id Angular generates from the text |
+| Django with `USE_I18N`, `LocaleMiddleware` or `locale/*/LC_MESSAGES/*.po` | `django-gettext` | yes | partly: `{% blocktranslate %}<text>{% endblocktranslate %}`, whose msgid is the block's text, not a quoted string |
 | `@ngx-translate/core` | `ngx-translate` | no | yes |
-| `@lingui/*` | `lingui` | no | yes |
+| `@lingui/*` | `lingui` | no | partly: `<Trans><text></Trans>`, whose message is JSX text, not a quoted string |
 | `svelte-i18n` | `svelte-i18n` | no | yes |
 | `next-intl` | `next-intl` | no | partly: `useTranslations('<namespace>')` then `t('<key>')` |
 | `typesafe-i18n` | `typesafe-i18n` | no | no: `LL.<key>()`, a property, not a string |
 | `node-polyglot` | `polyglot` | no | yes |
-| `flask-babel` (it also covers `babel` and `gettext` in the same app) | `flask-babel` | no | yes |
+| `flask-babel` (it also covers `babel` and `gettext` in the same app) | `flask-babel` | no | partly: `{% trans %}<text>{% endtrans %}` in a Jinja template, whose msgid is the block's text, not a quoted string |
 | `babel`, `gettext` alone | `babel`, `gettext` | no | yes |
 | `res/values*/strings*.xml` | `android-resources` | no | yes |
 | `*.lproj/*.strings`, `*.stringsdict`, `*.xcstrings` | `apple-strings` | no | yes |
@@ -88,6 +88,10 @@ A member pattern loses a leading `./`.
 | `.pot` or `.po` under `languages/`, `load_theme_textdomain` | WordPress gettext | no | yes |
 
 When an app's dependencies match no row, or several, never assume a library: say what was found in the `framework` question (step 7 says when).
+
+## Sign-in libraries
+
+A dependency that gives the app a sign-in, for the assessment's Watch out table: `next-auth`, `@auth/*`, `better-auth`, `@clerk/*`, `@auth0/*`, `@supabase/*`, `passport` (npm); `devise`, `omniauth` (Gemfile); `django-allauth`, `flask-login` (Python).
 
 ## Locale files
 

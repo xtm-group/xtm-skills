@@ -432,7 +432,14 @@ DETECTION = (
 
 def test_the_known_frameworks_are_the_localize_skills_library_names() -> None:
     lines = DETECTION.read_text(encoding="utf-8").splitlines()
-    start = lines.index("| Dependency or file | Library | Wraps | Uses found |") + 2
+    start = (
+        next(
+            i
+            for i, line in enumerate(lines)
+            if line.startswith("| Dependency or file |")
+        )
+        + 2
+    )
     names = set()
     for line in lines[start:]:
         if not line.startswith("|"):
