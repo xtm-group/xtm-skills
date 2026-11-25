@@ -110,3 +110,31 @@ From the repository root, use `make install`, `make lint`, and `make test` to in
 ## License
 
 [Apache License 2.0](LICENSE)
+### Publishing a release
+
+Engineering owns the release. Prepare a PR that updates `plugin/.claude-plugin/plugin.json`
+and the `X-Transifex-Plugin` header in `plugin/.mcp.json` to the same final
+version greater than the latest published version, with release notes and any
+migration information. Run the full release
+evals (`make evals ARGS=--release`) and verify a clean install before merging.
+Because this marketplace uses `./plugin` on `master`, merging the version bump
+can make the build available to marketplace users immediately.
+
+After merging, an engineer with permission to run workflows starts **Publish
+GitHub release** from `master` in GitHub Actions. It checks the version and MCP
+header, runs lint, tests, typechecking and plugin validation, then creates a
+GitHub release and a `v<version>` tag on the exact checked commit. The workflow
+uses generated release notes; review and edit them to include user-visible changes,
+limitations and migration steps. It does not run model evals or publish to the
+Anthropic directory. If the tag already exists or `master` advances during verification, it stops.
+If creating the release fails after the tag is created, inspect the tag and
+complete the GitHub release manually using that existing tag.
+
+Once the Anthropic directory listing is live, the release owner or another person
+with portal access changes its tracked tag to the same `v<version>`, checks the
+scanned commit and findings, and completes any required publish or review steps.
+Record the directory as pending until published. Verify a fresh install and an
+upgrade through each live channel, including authentication, a read-only locale
+check and translation progress. Anthropic publication may be delayed; the previous
+directory version remains live until the update is published. Do not move an
+existing tag: release a new version for corrections.
