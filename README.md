@@ -1,6 +1,6 @@
 # Transifex Localization Skills
 
-Harvest context from your app so translators can see where strings appear and what constraints apply. From Claude Code, you can capture screenshots mapped to strings, add translator notes and character limits, check locale files, and sync source strings and translations with Transifex. The skills also guide you through connecting your GitHub repository in Transifex, so translation pull requests can go through your existing CI/CD checks.
+Harvest context from your app so translators can see where strings appear and what constraints apply. From Claude Code, you can capture screenshots mapped to strings, add translator notes and character limits, check locale files, and sync source strings and translations with Transifex. The skills also guide you through connecting your Git repository (GitHub, GitLab, Bitbucket or Azure Repos) in Transifex, so translation pull requests can go through your existing CI/CD checks.
 
 The first public release is [v1.0.0](https://github.com/xtm-group/transifex-localization-skills/releases/tag/v1.0.0).
 
@@ -45,7 +45,7 @@ The marketplace install bundles the skills and configures the Transifex MCP serv
 | Setup | When to use it |
 | --- | --- |
 | **File-based** | Your app stores strings in locale files and you want to push and pull them on demand. The optional [Transifex CLI](https://github.com/transifex/cli) runs these operations locally. The MCP server also supports file sync. |
-| **GitHub integration** | The skill guides you through setting up the GitHub integration in Transifex. Once connected, Transifex reads source files from your GitHub repository and opens pull requests with translations. |
+| **Git integration (GitApp)** | The skill guides you through setting up the Git integration in Transifex for GitHub, GitLab (including self-managed), Bitbucket or Azure Repos. Once connected, Transifex reads source files from your repository and opens pull requests with translations. |
 | **Native** | Your app uses the Transifex Native SDK or is eligible for a new Native setup. Push strings from code with the Native SDK CLI and deliver translations to the app over the air. Review and approve the diff before Claude marks strings in your code. |
 
 Screenshot capture uses a local Chromium installation (about 690 MB) and a POSIX shell. On Windows, use Git Bash for this step.
