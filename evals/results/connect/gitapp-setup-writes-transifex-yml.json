@@ -2,7 +2,7 @@
   "mcp": {
     "attempts": 1,
     "case_hash": "2f9a286a31b9",
-    "claude_code": "2.1.331",
+    "claude_code": "2.1.332",
     "fingerprint": {
       "evals/cases/connect/expected/gitapp-setup-writes-transifex-yml/": "ac408bcb3cf1",
       "evals/cases/connect/gitapp-setup-writes-transifex-yml.yaml": "b8eb9537d642",
@@ -11,8 +11,8 @@
       "evals/fixtures/shop-unlinked/": "8f752c99ab5c",
       "evals/stub-states/shop-unlinked.json": "cad41e5f99a2",
       "model": "c13e66682022",
-      "plugin/.claude-plugin/plugin.json": "195704cbcd90",
-      "plugin/.mcp.json": "dd9ea55d856a",
+      "plugin/.claude-plugin/plugin.json": "6750989bc7b1",
+      "plugin/.mcp.json": "f4573cdc19e4",
       "plugin/scripts/android_parser.py": "abb25b0239d9",
       "plugin/scripts/gitapp_config.py": "3a37ffeb9fac",
       "plugin/scripts/icu_parser.py": "223c07c06707",
