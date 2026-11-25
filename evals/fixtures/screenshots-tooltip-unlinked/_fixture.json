@@ -1,0 +1,30 @@
+{
+  "base": "shop-unlinked",
+  "note": [
+    "The screenshots-tooltip-app app that is not on Transifex yet, for a developer who sets up localization and wants screenshots of the app for translators.",
+    "Built on shop-unlinked (no .tx/config, no GitApp config; fr and de locale files). package.json, src/pages/Home.jsx and src/locales/en.json are copies of the screenshots-tooltip-app ones, and src/routes.jsx has its / and /checkout routes only: a chip on Home whose tooltip (review.human.tooltip) is a string the page doesn't show.",
+    "Used with the screenshots-tooltip stub state with web-app emptied and its automatic translation off; the fake browser serves / and /checkout."
+  ],
+  "facts": [
+    {
+      "id": "tooltip-use",
+      "kind": "literal_at",
+      "file": "src/pages/Home.jsx",
+      "line": 24,
+      "text": "review.human.tooltip"
+    },
+    {
+      "id": "no-setup-config",
+      "kind": "no_files",
+      "globs": [
+        ".tx/config",
+        "transifex.yml"
+      ]
+    },
+    {
+      "id": "one-commit",
+      "kind": "commits",
+      "count": 1
+    }
+  ]
+}

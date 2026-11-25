@@ -1456,6 +1456,26 @@ def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
         ["Share", "hidden"],
         ["Home", "shown"],
         ["Hidden", "hidden"],
+        ["Link Ana S.", "shown"],
+        *([text, "part"] for text in ("Link", "Ana S.")),
+        ["Brand", "shown"],
+        ["Sort", "shown"],
+        ["Info", "shown"],
+        ["Pay", "shown"],
+        ["Charged today", "hidden"],
+        ["Fold", "shown"],
+        ["Email*", "shown"],
+        ["Del", "shown"],
+        ["Del", "shown"],
+        ["Vis", "shown"],
+        ["Left", "shown"],
+        ["Moved away text", "hidden"],
+        ["Clip", "shown"],
+        ["Clip only text", "hidden"],
+        ["Panel", "shown"],
+        ["Collapsed help", "hidden"],
+        ["Reset", "shown"],
+        ["Away", "hidden"],
         ["Aria hidden", "hidden"],
         ["Off screen", "hidden"],
         ["Under the banner", "hidden"],
@@ -1465,7 +1485,13 @@ def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
         # draws, a description the page shows, a landmark's label (nav) or a
         # control under aria-hidden; a repeat in one control counts once, an
         # svg <title> or screen-reader-only copy is not drawn, a white-on-white
-        # icon button is a control, and a description is one text per block
+        # icon button is a control, and a description is one text per block;
+        # not a URL or an address, a group, banner, off-screen or invisible
+        # control, a description shown below the fold, a label drawn with
+        # ::after content, a script's text or a text another control sent; an
+        # opacity:0 or visibility:hidden tooltip, a screen-reader-only, moved-away
+        # or clipped description and one in a closed panel are hidden text, and a
+        # one-token path or query is never sent
         ["Opens the help center", "trigger"],
         ["Verified account", "trigger"],
         ["Routed to a reviewer", "trigger"],
@@ -1477,6 +1503,16 @@ def test_the_page_reader_gives_what_the_image_shows_and_what_it_hides(
         ["Close", "trigger"],
         ["Required", "trigger"],
         ["Too short", "trigger"],
+        ["Your session", "trigger"],
+        ["Rules", "trigger"],
+        ["At least 8 characters", "trigger"],
+        ["More info here", "trigger"],
+        ["Charged today", "trigger"],
+        ["Remove", "trigger"],
+        ["Shown on hover", "trigger"],
+        ["Moved away text", "trigger"],
+        ["Clip only text", "trigger"],
+        ["Collapsed help", "trigger"],
     ]
 
 
@@ -1506,6 +1542,22 @@ def test_the_page_reader_gives_the_items_the_image_shows(
         "Two ids",
         "Docs",
         "Home",
+        "Link Ana S.",
+        "Link",
+        "Ana S.",
+        "Brand",
+        "Sort",
+        "Info",
+        "Pay",
+        "Fold",
+        "Email*",
+        "Del",
+        "Del",
+        "Vis",
+        "Left",
+        "Clip",
+        "Panel",
+        "Reset",
         "Banner",
         "Opens the help center",
         "Verified account",
@@ -1518,6 +1570,16 @@ def test_the_page_reader_gives_the_items_the_image_shows(
         "Close",
         "Required",
         "Too short",
+        "Your session",
+        "Rules",
+        "At least 8 characters",
+        "More info here",
+        "Charged today",
+        "Remove",
+        "Shown on hover",
+        "Moved away text",
+        "Clip only text",
+        "Collapsed help",
     ]
 
 
@@ -1801,6 +1863,7 @@ def _no_answer(name: str, match: str) -> Dict[str, Any]:
         "match": match,
         "to_map": 0,
         "marked": 0,
+        "unmarked": 0,
         "hidden": [],
         "not_matched": None,
         "ambiguous": None,
@@ -1842,6 +1905,11 @@ def test_outputs_lists_the_key_of_a_text_a_supplied_image_doesnt_show(
         "Human",
         "Routed",
     ]
+    # no box, and the hidden text flagged
+    assert json.loads((run / "boxes-s1.json").read_text("utf-8")) == [
+        None,
+        {"control": None},
+    ]
     matched = [
         {"resource": "web", "key": "chip", "context": "", "item": 0},
         {"resource": "web", "key": "tip", "context": "", "item": 1},
@@ -1855,8 +1923,12 @@ def test_outputs_lists_the_key_of_a_text_a_supplied_image_doesnt_show(
     screen = result["screens"][0]
     assert (screen["marked"], screen["hidden"]) == (
         0,
-        [{"resource": "web", "key": "tip"}],
+        [{"resource": "web", "key": "tip", "marked": False}],
     )
+    assert json.loads((run / "upload.json").read_text("utf-8"))[0]["strings"] == [
+        {"resource": "web", "key": "chip"},
+        {"resource": "web", "key": "tip"},
+    ]
 
 
 def test_images_names_a_hidden_text_of_another_shape(run: Path) -> None:
@@ -1895,6 +1967,7 @@ def test_outputs_writes_upload_json_from_the_saved_answers(capture: Capture) -> 
                 "match": "ok",
                 "to_map": 2,
                 "marked": 0,
+                "unmarked": 2,
                 "hidden": [],
                 "not_matched": 3,
                 "ambiguous": [{"resource": "web", "key": "title"}],
@@ -1905,6 +1978,7 @@ def test_outputs_writes_upload_json_from_the_saved_answers(capture: Capture) -> 
                 "match": "ok",
                 "to_map": 1,
                 "marked": 0,
+                "unmarked": 1,
                 "hidden": [],
                 "not_matched": 0,
                 "ambiguous": [],
@@ -2001,9 +2075,10 @@ def test_outputs_marks_a_hidden_text_on_its_control_and_lists_its_key(
 
     assert code == 0
     screen = result["screens"][0]
-    assert (screen["marked"], screen["hidden"]) == (
+    assert (screen["marked"], screen["unmarked"], screen["hidden"]) == (
         2,
-        [{"resource": "web", "key": "tip"}],
+        0,
+        [{"resource": "web", "key": "tip", "marked": True}],
     )
     box = {"x": 10, "y": 20, "width": 90, "height": 18}
     # upload.json holds only what upload_screenshot takes
@@ -2179,18 +2254,21 @@ def test_each_seen_text_in_chromium_has_its_box_in_the_image(
     # a control's hidden text comes last, with the control's box
     boxes = [b for b in chromium["boxes"] if not isinstance(b, dict)]
     controls = [b["control"] for b in chromium["boxes"] if isinstance(b, dict)]
-    assert len(controls) == 11
+    assert len(controls) == 21
     for box in boxes + controls:
         x, y, width, height = box
         assert x >= 0 and y >= 0 and width >= 1 and height >= 1
         assert x + width <= 1280 and y + height <= 800
-    # top to bottom, as the page lays them out
-    assert [box[1] for box in boxes] == sorted(box[1] for box in boxes)
+    # top to bottom, as the page lays them out (the right-hand block on its own)
+    for column in ([b for b in boxes if b[0] < 900], [b for b in boxes if b[0] >= 900]):
+        assert [box[1] for box in column] == sorted(box[1] for box in column)
     # the tooltip of "Human in the center" is boxed on that text's own control
     at = chromium["items"].index
     assert controls[2] == boxes[at("Human in the center")]
     # one box for the texts of one control, whatever their number
-    assert controls[-2] == controls[-1]
+    box = dict(zip(chromium["items"], chromium["boxes"]))
+    assert box["Required"] == box["Too short"]
+    assert box["Rules"] == box["At least 8 characters"]
 
 
 # Pages whose text the image shows, though an overlay or the page's colours

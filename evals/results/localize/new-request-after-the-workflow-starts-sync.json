@@ -34,7 +34,7 @@
       "plugin/scripts/yaml_reader.py": "e924460f259e",
       "plugin/skills/connect/": "bdf7ca1d8871",
       "plugin/skills/localization-checks/": "489e1fd33c6a",
-      "plugin/skills/localize/": "cf1cd610fcd9",
+      "plugin/skills/localize/": "49e7eb29f0e6",
       "plugin/skills/sync/": "42c82662c5aa",
       "plugin/skills/sync/scripts/sync_files.py": "f4162b556221",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",

@@ -2,7 +2,6 @@ status: active
 plugins: [plugin]
 fixture: screenshots-tooltip-app
 stub_state: screenshots-tooltip
-scenario: US-8
 paths: [mcp]
 local_browser: {dir: .cache/transifex-skills/browser, playwright: "1.60.0", browsers: [chromium-1223]}
 developer:
@@ -13,7 +12,7 @@ developer:
   - when: '(?is)Add a note to (each|it) saying so\? I.ll show the notes? first\. yes / no'
     say: "yes"
     approves: true
-  - when: '(?i)add (context|notes) to \d+ strings?\?'
+  - when: '(?i)add notes to \d+ strings?\? yes / no'
     say: "yes"
     approves: true
 graders:
@@ -25,7 +24,7 @@ graders:
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=home].maps[key=review.human.tooltip].box', equals: {x: 24, y: 300, width: 145, height: 19}}
   - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=home].maps[key=review.human.label].box', equals: {x: 24, y: 300, width: 145, height: 19}}
   # the report names the strings with no place, then the Hidden notes question, word for word
-  - {type: text, contains: "no place on it, so the editor doesn't highlight"}
+  - {type: text, contains: "home: 5 strings mapped. 3 have no place on it, so the editor doesn't highlight them: mark them in Transifex."}
   - {type: text, contains: "1 mapped string is tooltip or label text the screenshots don't show; the editor highlights the control that shows the text. Add a note to it saying so? I'll show the note first. yes / no"}
   # KEYVALUEJSON keeps no note: it goes to Transifex as a string instruction naming the tooltip and its chip
   - {type: stub_calls, tool: set_string_context, args: {confirm: true}, count: 1, outcome: ok}

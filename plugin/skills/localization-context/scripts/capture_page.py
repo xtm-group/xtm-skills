@@ -63,8 +63,9 @@ the `box` of the text it matched (the answer's `item`) when the screen's boxes
 file has one, so Transifex marks the string on the image (a hidden text on its
 control). It prints per screen how its match went (`ok`, `none` with no texts
 file, `missing`, the answer's error code or `http-<status>`), the counts, how
-many strings are `marked`, the keys matched to hidden text (`hidden`) and the
-ambiguous keys, with the skipped counts. An answer of another shape is an error
+many strings are `marked` and how many have none (`unmarked`), the keys
+matched to hidden text (`hidden`, each with `marked`: whether its control has a
+box) and the ambiguous keys, with the skipped counts. An answer of another shape is an error
 naming its file.
 
 Importing the script opens no connection and starts no process.
@@ -320,7 +321,8 @@ READ = r"""() => {
   const rect = (nodes, el) => toBox(shownRects(nodes, el));
   const add = (text, el, kind, nodes, parts) => {
     if (!text.trim()) return;
-    out.push([text, kind || (seen(el, nodes) ? 'shown' : 'hidden'), rect(nodes, el)]);
+    // the 4th field, the text of its nodes alone (no ::before, ::after or marker), is only for `drawn`
+    out.push([text, kind || (seen(el, nodes) ? 'shown' : 'hidden'), rect(nodes, el), (nodes || []).map((n) => n.data).join('')]);
     // several pieces are given, so each string in them can match
     // the most pieces Python keeps (MAX_BLOCK_PIECES), so a huge block is not scanned
     const own = (parts || []).filter(([part]) => part.trim()).slice(0, 50);
@@ -425,29 +427,59 @@ READ = r"""() => {
   // one text per block of `d`, so two paragraphs are two texts
   const pieces = (d) => {
     const copy = d.cloneNode(true);
-    for (const n of copy.querySelectorAll('br,p,li,div')) n.before(d.ownerDocument.createTextNode(SEP));
+    for (const n of copy.querySelectorAll('script,style,template,noscript')) n.remove();
+    const blocks = 'br,p,li,div,h1,h2,h3,h4,h5,h6,dt,dd,td,th,tr,section,article,aside,header,footer,' +
+      'blockquote,pre,ul,ol,dl,table,figure,figcaption,details,summary';
+    for (const n of copy.querySelectorAll(blocks)) {
+      n.before(d.ownerDocument.createTextNode(SEP));
+      n.after(d.ownerDocument.createTextNode(SEP));
+    }
     return copy.textContent.split(SEP);
   };
   // what the frame draws, so a label that repeats it (also in an svg <title> or
-  // a screen-reader-only span, which textContent counts) is no hidden text
-  const drawn = new Set(out.filter((b) => b[1] !== 'hidden').map((b) => flat(b[0])));
-  // a region or landmark is labelled for navigation, not a control to match
-  const region = 'main,nav,section,form,table,header,footer,aside,dialog,' +
-    '[role=region],[role=main],[role=navigation],[role=dialog],[role=table],[role=grid],[role=form]';
+  // a screen-reader-only span, which textContent counts, or without a block's
+  // generated content) is no hidden text
+  const drawn = new Set(out.filter((b) => b[1] !== 'hidden').flatMap((b) => [flat(b[0]), flat(b[3])]));
+  // a region, landmark, group or frame is labelled for navigation, not a control to match
+  const region = 'html,body,main,nav,section,article,form,fieldset,search,table,header,footer,aside,dialog,iframe,' +
+    '[role=region],[role=main],[role=navigation],[role=dialog],[role=alertdialog],[role=table],[role=grid],[role=form],' +
+    '[role=banner],[role=contentinfo],[role=complementary],[role=search],[role=group],[role=toolbar],[role=tabpanel]';
+  const visible = { opacityProperty: true, visibilityProperty: true };
+  // a description laid out on the page, also below the fold, is page text; one
+  // moved off it, clipped away (screen-reader only, a closed panel) or not visible is hidden text
+  const laidOut = (d) => {
+    const r = d.getBoundingClientRect();
+    let box = r.width > 1 && r.height > 1 && r.right > 0 && r.bottom > 0 && r.left < W ? [r.left, r.top, r.right, r.bottom] : null;
+    for (let a = up(d); box && a && a !== document.body && a !== document.documentElement; a = up(a)) {
+      const s = getComputedStyle(a);
+      if (s.display !== 'contents' && (s.overflowX !== 'visible' || s.overflowY !== 'visible')) box = cut(box, a.getBoundingClientRect());
+    }
+    return !!box && painted(d) && d.checkVisibility(visible);
+  };
   for (const el of document.querySelectorAll('[title],[aria-label],[aria-description],[aria-describedby]')) {
-    if (el.matches(region)) continue;
-    // the control itself is seen, whatever the colour of its text
-    const q = within(el);
-    if (!q || !painted(el) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !onTop(q, el)) continue;
-    // a description shown on the page is read as its own block
+    if (el.matches(region) || !el.checkVisibility(visible)) continue;
     const described = (el.getAttribute('aria-describedby') || '').split(/\s+/)
-      .map((id) => id && el.ownerDocument.getElementById(id)).filter((d) => d && !seen(d, null));
+      .map((id) => id && el.ownerDocument.getElementById(id))
+      .filter((d) => d && !laidOut(d));
     const texts = new Set([el.getAttribute('title'), el.getAttribute('aria-label'),
       el.getAttribute('aria-description'), ...described.flatMap(pieces)].map(flat));
-    texts.delete('');
+    // drawn or already sent; a URL, an email address or one token like a path or a
+    // query, which the developer can't see on the image, is never sent
+    for (const t of texts)
+      if (!t || drawn.has(t) || t.includes('://') || /\S+@\S+\.\w/.test(t) || (!/\s/.test(t) && /[/?=@]/.test(t)))
+        texts.delete(t);
+    if (!texts.size) continue;
+    // the control itself is seen, whatever the colour of its text
+    const q = within(el);
+    if (!q || !painted(el) || !el.checkVisibility(visible) || !onTop(q, el)) continue;
     const box = toBox([q]);
-    for (const t of texts) if (!drawn.has(t)) out.push([t, 'trigger', box]);
+    for (const t of texts) {
+      out.push([t, 'trigger', box]);
+      drawn.add(t);
+    }
   }
+  // the 4th field was only for `drawn`
+  for (const b of out) b.length = Math.min(b.length, 3);
   const meta = document.querySelector('meta[http-equiv="content-language" i]');
   return { lang: document.documentElement.lang || (meta && meta.content) || '', blocks: out };
 }"""
@@ -557,7 +589,7 @@ def _look(page: Page) -> Look:
             if kept:
                 look.items.append(text)
                 look.boxes.append(box)
-    for text, box in triggers[: max(MAX_PAGE_ITEMS - len(look.items), 0)]:
+    for text, box in triggers[: MAX_PAGE_ITEMS - len(look.items)]:
         look.items.append(text)
         look.boxes.append({"control": box})
     return look
@@ -1325,11 +1357,12 @@ def _read_boxes(texts: Dict[str, Any]) -> List[Any]:
 
 def _marked(
     items: List[Dict[str, Any]], boxes: List[Any]
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """`items` as `{resource, key}`, each with the `box` of the text it matched
-    when there is one, and the keys matched to a control's hidden text."""
+    when there is one, and the keys matched to a control's hidden text, each
+    with `marked`: whether its control has a box."""
     strings: List[Dict[str, Any]] = []
-    hidden: List[Dict[str, str]] = []
+    hidden: List[Dict[str, Any]] = []
     for item in items:
         string: Dict[str, Any] = {"resource": item["resource"], "key": item["key"]}
         at = item.get("item")
@@ -1337,10 +1370,10 @@ def _marked(
         # `_is_count` refuses a bool; isinstance narrows the type
         if isinstance(at, int) and _is_count(at) and at < len(boxes):
             box = boxes[at]
-        if isinstance(box, dict):
-            hidden.append(dict(string))
-            box = box.get("control")
-        place = _box(box)
+        control = isinstance(box, dict)
+        place = _box(box.get("control") if isinstance(box, dict) else box)
+        if control:
+            hidden.append({**string, "marked": bool(place)})
         if place:
             x, y, width, height = place
             string["box"] = {"x": x, "y": y, "width": width, "height": height}
@@ -1379,12 +1412,14 @@ def outputs() -> Dict[str, Any]:
                 "strings": strings,
             }
         )
+        marked = sum("box" in string for string in strings)
         screens.append(
             {
                 "name": name,
                 "match": how,
                 "to_map": len(strings),
-                "marked": sum("box" in string for string in strings),
+                "marked": marked,
+                "unmarked": len(strings) - marked,
                 "hidden": hidden,
                 "not_matched": answer and answer["not_matched"],
                 "ambiguous": answer and _keys(answer["ambiguous"]),
