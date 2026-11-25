@@ -28,6 +28,8 @@ jobs:
       - name: Validate release version
         id: version
         run: python tools/check_release_version.py --github-output "$GITHUB_OUTPUT"
+      - name: Validate release notes
+        run: python tools/prepare_release.py notes '${{ steps.version.outputs.version }}' > /dev/null
       - name: Install dependencies
         run: uv sync --locked
       - name: Install Claude Code (pinned)
@@ -49,6 +51,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          persist-credentials: false
       - name: Create tagged GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,5 +68,6 @@ jobs:
             echo "master advanced since verification; run the workflow again." >&2
             exit 1
           fi
+          python tools/prepare_release.py notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$COMMIT"
-          gh release create "$tag" --verify-tag --title "$tag" --generate-notes
+          gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md"

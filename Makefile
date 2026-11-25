@@ -4,7 +4,10 @@
 evals evals-rerun-failed: export CLAUDE_CODE_OAUTH_TOKEN := $(CLAUDE_CODE_OAUTH_TOKEN)
 evals evals-rerun-failed: export ANTHROPIC_API_KEY := $(ANTHROPIC_API_KEY)
 
-.PHONY: install lint format test coverage evals evals-rerun-failed evals-check evals-setup
+.PHONY: install lint format test coverage evals evals-rerun-failed evals-check evals-setup release-prepare
+
+release-prepare:
+	@uv run python tools/prepare_release.py prepare "$(VERSION)"
 
 install:
 	uv sync --locked
