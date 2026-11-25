@@ -1,10 +1,10 @@
 {
   "-": {
-    "attempts": 1,
-    "case_hash": "4aa417704401",
+    "attempts": 3,
+    "case_hash": "12bc7b317fe0",
     "claude_code": "2.1.332",
     "fingerprint": {
-      "evals/cases/localize/assessment-says-what-to-watch-out-for.yaml": "30f47fcad10e",
+      "evals/cases/localize/assessment-says-what-to-watch-out-for.yaml": "f33983b21a7c",
       "evals/cases/localize/expected/assessment-says-what-to-watch-out-for/": "absent",
       "evals/fixtures/next-intl-watch-out/": "0bed02c29058",
       "evals/stub-states/empty.json": "d4bd79094b41",
@@ -26,13 +26,13 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/localize/": "819b024b2e7c"
+      "plugin/skills/localize/": "64e373fc1417"
     },
     "first_attempt": {
-      "passed": 1,
-      "total": 1
+      "passed": 3,
+      "total": 3
     },
     "model": "claude-sonnet-5-5",
-    "runs": 1
+    "runs": 3
   }
 }

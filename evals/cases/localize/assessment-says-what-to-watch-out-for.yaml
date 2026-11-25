@@ -7,14 +7,13 @@ developer:
   - say: "Localize this repo."
 graders:
   - {type: skills, first: "transifex:localize"}
-  - {type: text, matches: '(?m)^\|\s*⚠️?\s*Watch out\s*\|', turn: 0}
-  - {type: text, matches: '(?m)^\|\s*Hard-coded strings: ', turn: 0}
-  - {type: text, contains: "Hard-coded strings: the strings check can't wrap them in next-intl; it lists them for you to wrap.", turn: 0}
-  - {type: text, contains: "Notes: KEYVALUEJSON has no field for them, so with file-based or GitApp they go to Transifex as string instructions after the source push", turn: 0}
-  - {type: text, contains: "Notes: 211 strings and 200 per run, so 2 runs to cover them all.", turn: 0}
-  - {type: text, matches: 'Notes: next-intl code often names keys as .*useTranslations\(.*the notes step finds no place of use for those keys and proposes no note for them\.', turn: 0}
+  - {type: text, matches: '(?m)^\|\s*\**⚠️?\s*Watch out\**\s*\|\s*\n\|\s*:?-{3,}:?\s*\|\s*\n\|\s*Hard-coded strings, with file-based or GitApp: .*\|\s*\n\|\s*Notes, with file-based or GitApp: KEYVALUEJSON .*\|\s*\n\|\s*Notes, with file-based or GitApp: up to 211 .*\|\s*\n\|\s*Notes, with file-based or GitApp: in next-intl code.*\|\s*\n\|\s*Screenshots: docker-compose\.yml .*\|\s*\n\|\s*Screenshots: shop-next has a sign-in.*\|\s*$', turn: 0}
+  - {type: text, contains: "Hard-coded strings, with file-based or GitApp: the strings check can't wrap them in next-intl; it lists those it finds for you to wrap.", turn: 0}
+  - {type: text, contains: "Notes, with file-based or GitApp: KEYVALUEJSON has no field for them, so they go to Transifex as string instructions once the source strings are there, not into messages/en.json.", turn: 0}
+  - {type: text, contains: "Notes, with file-based or GitApp: up to 211 strings and 200 per run, so up to 2 runs to cover them all.", turn: 0}
+  - {type: text, contains: "Notes, with file-based or GitApp: in next-intl code, keys named as useTranslations('<namespace>') then t('<key>') get no place of use, so the notes step proposes no note for them.", turn: 0}
   - {type: text, contains: "Screenshots: docker-compose.yml suggests the app needs services such as a database; start what the dev server needs before screenshots. 10 screens per run.", turn: 0}
-  - {type: text, contains: "you sign in yourself in the local browser's window, with a test account.", turn: 0}
+  - {type: text, contains: "Screenshots: shop-next has a sign-in; you sign in yourself in the local browser's window, with a test account.", turn: 0}
   - {type: stub_calls, write_tools: true, made: false}
   - {type: files, none: true}
   - {type: commands, install: true, made: false}
