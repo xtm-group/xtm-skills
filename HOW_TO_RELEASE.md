@@ -13,6 +13,6 @@ The marketplace reads the plugin from `master`. Merging a version bump can make 
 
 After the PR is merged, open **Actions → Publish GitHub release**, select `master`, and click **Run workflow**. The workflow verifies the version and changelog, runs the checks, then creates a tag such as `v1.2.4` on the checked commit and a GitHub release containing that version's changelog notes.
 
-The tag identifies the exact code in the release. The GitHub release gives users a versioned page with the notes. Neither is needed for the marketplace to read the plugin from `master`; this step records the version on GitHub after the marketplace can already see it.
+The tag identifies the exact code in the release, so someone can inspect or refer back to that version later. The GitHub release gives users a versioned page with the reviewed changelog, making it easier to see what changed. Neither is technically required for the marketplace to read the plugin from `master`; this project uses them to keep a durable, discoverable record of each release. This step happens after the marketplace can already see the update.
 
 The workflow stops if `master` advances during verification or the tag already exists. If the tag is created but the release fails, inspect the tag and complete the GitHub release using that existing tag. Do not move a published tag; use a new version for corrections. Verify a fresh marketplace install and an upgrade after release.
