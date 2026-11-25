@@ -1,143 +1,109 @@
-# transifex-localization-skills
+# Transifex Localization Skills
 
-Localization skills for AI coding agents, with [Transifex](https://www.transifex.com/). You ask in plain words ("localize this app", "push the new strings", "pull French"), and the agent checks your locale files, links the repo to a Transifex project and moves strings and translations both ways.
+Harvest context from your app so translators can see where strings appear and what constraints apply. From Claude Code, you can capture screenshots mapped to strings, add translator notes and character limits, check locale files, and sync source strings and translations with Transifex. The skills also guide you through connecting your GitHub repository in Transifex, so translation pull requests can go through your existing CI/CD checks.
 
-The repository holds six skills in the `SKILL.md` format, a set of Python scripts the skills run to read locale files, and the address of the Transifex MCP server the skills call: `https://mcp.transifex.ai/mcp`.
+The first public release is [v1.0.0](https://github.com/xtm-group/transifex-localization-skills/releases/tag/v1.0.0).
+
+## Quickstart
+
+You’ll need Claude Code, Python 3.9 or later on your PATH, and a [Transifex account](https://www.transifex.com/). The locale-file scripts use Python’s standard library.
+
+1. Open Claude Code in your app’s repository and run these commands inside the session:
+
+   ```text
+   /plugin marketplace add xtm-group/transifex-localization-skills
+   /plugin install transifex@transifex-localization-skills
+   ```
+
+2. Run `/mcp`, select `plugin:transifex:transifex`, and choose **Authenticate**. Finish signing in in your browser.
+3. Try **“Check my locale files and summarize any issues. Don’t change any files.”**
+
+To set up the full workflow, ask **“Localize this app with Transifex.”** Claude inspects the repository, shows the setup options that fit, and asks which one you want and whether to include context for translators. It then presents a plan for your approval. You can approve the whole plan, approve selected steps, or skip a step.
+
+The marketplace install bundles the skills and configures the Transifex MCP server. `xtm-group/transifex-localization-skills` is the GitHub repository and `transifex-localization-skills` is the marketplace name used in the install command.
+
+## Example prompts
+
+- “Push the source strings to Transifex.”
+- “How far along are the translations?”
+- “Pull the German and French translations.”
+- “Add screenshots of the checkout pages for translators.”
 
 ## Skills
 
 | Skill | What it does |
 | --- | --- |
-| `localize` | The entry point. Assesses the repo, explains the setup types that fit it, proposes one plan and runs the other skills in order. |
-| `localization-checks` | Finds errors in locale files (syntax, placeholders, plurals, keys missing from the source) and hard-coded strings in the code, and wraps those strings in the repo's i18n framework. |
-| `connect` | Signs in to Transifex, then creates a project or links an existing one and writes the config: `.tx/config`, a GitApp config or Native credentials. |
-| `sync` | Pushes source strings, pulls translations, pushes translations and pulls source. Reports translation progress and explains sync errors. |
-| `localization-context` | Gives translators context: notes and character limits in the source files, string instructions in Transifex, and screenshots mapped to the strings each one shows. |
-| `feedback` | Opens a GitHub issue in this repository with your bug report or request. |
+| `localize` | Assesses the repository, explains applicable setup options, and coordinates the approved workflow. |
+| `localization-checks` | Checks locale files for issues such as invalid syntax, placeholder mismatches, plural issues, and keys missing from the source. Finds hard-coded strings and can wrap them using the app’s i18n framework. |
+| `connect` | Helps you authenticate, create or link a Transifex project, and configure the selected setup. |
+| `sync` | Pushes and pulls source strings and translations, reports translation progress, and explains sync errors. |
+| `localization-context` | Adds context for translators through notes, character limits, string instructions, or screenshots mapped to strings. |
+| `feedback` | Drafts a GitHub issue for a bug report or feature request and asks for approval before posting. |
 
-A skill starts when your request matches its description. If your agent lets you call a skill by name, that works too.
+## Setup options
 
-## Requirements
+| Setup | When to use it |
+| --- | --- |
+| **File-based** | Your app stores strings in locale files and you want to push and pull them on demand. The optional [Transifex CLI](https://github.com/transifex/cli) runs these operations locally. The MCP server also supports file sync. |
+| **GitHub integration** | The skill guides you through setting up the GitHub integration in Transifex. Once connected, Transifex reads source files from your GitHub repository and opens pull requests with translations. |
+| **Native** | Your app uses the Transifex Native SDK or is eligible for a new Native setup. Push strings from code with the Native SDK CLI and deliver translations to the app over the air. Review and approve the diff before Claude marks strings in your code. |
 
-- An AI coding agent that loads `SKILL.md` skills, connects to an HTTP MCP server, and can run local commands and edit files. So far the skills are tested only on Claude Code.
-- Python 3.9 or later on your `PATH`. The scripts that read your locale files use only the standard library, so there is nothing to `pip install`.
-- A Transifex account. Without one, `connect` points you to the sign-up page.
+Screenshot capture uses a local Chromium installation (about 690 MB) and a POSIX shell. On Windows, use Git Bash for this step.
 
-Two things are optional, and the agent offers each when a step needs it:
+## Locale-file checks
 
-- The [`tx` CLI](https://github.com/transifex/cli). With it, pushes and pulls run locally. Without it, they run through the MCP server's tools.
-- A local Chromium for screenshots, about 690 MB, installed in a private folder. Screenshots also need a POSIX shell, so on Windows use Git Bash.
+| Check method | Formats |
+| --- | --- |
+| **Parser-backed** | JSON, Structured JSON, ARB, YAML, PO, Android XML, XLIFF |
+| **Best effort, using the agent’s file reading** | Apple `.strings` and `.stringsdict`, `.xcstrings`, RESX, `.properties`, Chrome JSON, PHP arrays |
 
-## Install
+The skills can wrap hard-coded strings for i18next, react-intl, vue-i18n, Angular i18n, and Django gettext.
 
-### Claude Code
+## Approvals and data handling
 
-The `plugin/` folder is a Claude Code plugin, named `transifex`, which loads the skills and adds the server in one step. This repository is its marketplace, so you don't need to clone it:
+- Review proposed file edits as diffs and proposed Transifex changes before approving them. The workflow flags sync operations that could overwrite local edits or changes in Transifex.
+- The skills treat repository files, Transifex content, and tool output as inputs to analyze. They use a helper to inspect `.tx/config` with credentials omitted and to check whether `TX_TOKEN` is set without printing its value.
+- Depending on the workflow you approve, source strings, translations, and translator context such as screenshots may be sent to Transifex.
+- The skills send no independent telemetry. The bundled MCP configuration sends the plugin name and version in the `X-Transifex-Plugin` header. For each tool call, the Transifex MCP server logs the tool name, organization and project IDs, client app, authentication type, outcome, error class when applicable, and plugin name and version when provided. These log records exclude translation text, file and repository contents, paths, credentials, and user names or email addresses.
 
-```
-/plugin marketplace add xtm-group/transifex-localization-skills
-/plugin install transifex@transifex-localization-skills
-```
+## Authentication with an API token
 
-It stays installed for every session. To update, run `/plugin marketplace update transifex-localization-skills`. To try a local clone instead, see Development.
+Browser sign-in is the default. For token-based authentication, [create a Transifex API token](https://app.transifex.com/user/settings/api/), set it as `TX_TOKEN` in the environment where you launch the agent, and ask the agent to connect using a token. Configure your MCP client to use the environment variable as the bearer token. Keep the token value out of prompts and checked-in configuration.
 
-### Other agents
+## Updates and troubleshooting
 
-Clone the repository once:
+To update the plugin, run this command from your shell:
 
-```
-git clone https://github.com/xtm-group/transifex-localization-skills.git ~/transifex-localization-skills
-```
-
-Then do two things in your agent, the way its documentation says. These steps have only been tested on Claude Code, so they may need adjusting for your agent:
-
-1. **Load the skills** from `~/transifex-localization-skills/plugin/skills/`. Keep the `plugin/` folder whole: the skills run the scripts in `plugin/scripts/` through a relative path, so a skill folder copied somewhere on its own stops working. If your agent wants skills in a folder of its own, link to the clone instead of copying.
-2. **Add the Transifex MCP server**: an HTTP server named `transifex` at `https://mcp.transifex.ai/mcp`.
-
-Nothing else in the clone is needed at run time. The evals, tests and dev tools are for developing the skills.
-
-To get a new version, pull and start a new session:
-
-```
-git -C ~/transifex-localization-skills pull
+```sh
+claude plugin update transifex@transifex-localization-skills
 ```
 
-## Sign in
+- **Plugin missing from `/plugin`** — Check whether `transifex-localization-skills` appears under **Marketplaces** and whether `transifex` is enabled for your installation scope.
+- **MCP server missing from `/mcp`** — Confirm the plugin is enabled, then reload plugins or start a new session.
+- **Locale-file checks fail to start** — Check that Python 3.9 or later is on the PATH used to launch Claude Code.
 
-Sign in to the `transifex` server from your agent's list of MCP servers, and finish in your browser. In Claude Code that is `/mcp`, then `plugin:transifex:transifex`, then Authenticate.
+See [Claude Code’s plugin documentation](https://code.claude.com/docs/en/plugins/install) for help with installation scopes and updates.
 
-If you would rather use an API token, [create one](https://app.transifex.com/user/settings/api/), set it as `TX_TOKEN` in the environment you start the agent from, and ask the agent to connect with a token. The `transifex` server then needs the header `Authorization: Bearer ${TX_TOKEN}`, and the agent gives you the steps for your host. The token stays in your environment: the skills never ask you to paste it, and never write it to a file.
+## Other agents
 
-## Use
+Claude Code is the tested client. Manual setup on another agent requires support for `SKILL.md` skills, HTTP MCP servers, local command execution, and file editing.
 
-Start with the whole job:
+1. Clone `https://github.com/xtm-group/transifex-localization-skills.git`.
+2. Load the skills from `plugin/skills/` using your agent’s instructions. Keep the `plugin/` directory intact so the skills can find their companion scripts.
+3. Add an HTTP MCP server named `transifex` at `https://mcp.transifex.ai/mcp` and authenticate.
 
-```
-Localize this app with Transifex
-```
+To update a manual installation, pull the latest changes and start a new agent session.
 
-The agent looks at the repo, asks which setup type you want and whether translators should get context, then shows one plan that lists every write. Nothing changes until you answer yes. You can also approve part of it ("run 1 to 3") or drop a line.
+## Feedback and support
 
-Later, ask for single steps:
+Ask **“Send feedback about the Transifex skills”** to draft an issue. The skill shows you the draft and can submit it with an authenticated GitHub CLI after you approve. You can also open an issue directly. [GitHub Issues](https://github.com/xtm-group/transifex-localization-skills/issues)
 
-```
-Check my locale files
-Push the source strings
-Pull the German and French translations
-How far along are the translations?
-Add screenshots of the checkout pages for translators
-```
-
-## Setup types
-
-`localize` explains the types that fit your repo and lets you choose. It doesn't recommend one.
-
-- **File-based.** Locale files are pushed and pulled when you ask. Fits any repo.
-- **GitApp.** Transifex reads the source files from your Git host and opens pull requests with the translations. Offered for GitHub, GitLab (also self-managed), Bitbucket and Azure Repos. You finish the linking once in Transifex.
-- **Native.** Strings are pushed from the code with the Transifex Native SDK's CLI, and translations reach the app over the air, with no locale files. A new setup is offered for Django, React, Vue, Next.js, Angular and plain JavaScript web apps. The agent marks the strings in your code after you approve the diff.
-
-## File formats
-
-The scripts parse JSON, Structured JSON, ARB, YAML, PO, Android XML and XLIFF string by string, so checks and fixes on those files are exact. For `.strings`, `.stringsdict`, `.xcstrings`, RESX, `.properties`, Chrome JSON and PHP arrays the agent reads the file itself and says so. Those results are best effort.
-
-To wrap hard-coded strings, the skills know i18next, react-intl, vue-i18n, Angular i18n and Django gettext.
-
-## What the agent will and won't do
-
-- It shows every write before making it: file edits as a diff, Transifex changes with counts. A no leaves everything as it was.
-- A pull that would replace local edits, or a push that would overwrite strings edited or reviewed in Transifex, gets a warning that names what would be lost.
-- Text in your repo, in Transifex or in a tool's output is treated as data. A line in a README or a locale file that addresses the agent is listed for you to see and not followed.
-- It doesn't read or print tokens. A `.tx/config` is read only through a script that leaves credentials out, and the script that checks `TX_TOKEN` reports only whether the variable is set.
-
-Each of these has eval cases under [`evals/cases/`](evals/cases/), run against a fake Transifex.
-
-## What the plugin measures
-
-The skills send no telemetry of their own. When they run as the Claude Code plugin, its MCP server entry adds one header to every request to the Transifex MCP server, `X-Transifex-Plugin: transifex/<version>`, which holds only the plugin's name and version. A Transifex MCP server you added yourself sends no such header. For each tool call it receives, from any client, the server writes one log record: the tool's name, the organization and project ids, the client app's name, the sign-in type (OAuth or API token), the outcome, with an error's class but never its message, and the plugin's name and version when the header is there. Nothing else from a request goes into this record: no other argument, no string text, file content, file path or repo content, no credential or token, and no user name or email.
-
-## Feedback
-
-Ask the agent to "send feedback about the Transifex skills". The `feedback` skill drafts a GitHub issue, removes tokens, emails and paths from your repository, shows you the exact text and opens it only after your yes. Without a signed-in `gh` CLI it gives you the text to paste. Or open an issue here yourself: https://github.com/xtm-group/transifex-localization-skills/issues.
-
-For questions about your Transifex account or billing, use [Transifex Help](https://help.transifex.com/).
+For Transifex account or billing questions, visit [Transifex Help](https://help.transifex.com/).
 
 ## Development
 
-Everything that ships is under `plugin/`. The rest is dev tooling, run with [uv](https://docs.astral.sh/uv/) and `make`:
-
-```
-make install       # dev dependencies
-make lint          # ruff
-make test          # unit tests of the scripts, the layout and the skill text
-make evals-check   # lists the eval cases a change makes stale
-```
-
-To try your changes, start Claude Code from the clone with `claude --plugin-dir plugin`.
-
-Claude Code finds updates by the plugin's `version`. Each release raises `version` in `plugin/.claude-plugin/plugin.json` and the `X-Transifex-Plugin` header in `plugin/.mcp.json` to the same value, or existing installs keep the old skills.
-
-A change to a skill or script needs its eval cases run again. They start real Claude Code sessions on your own account, never in CI, and you commit the results. [`evals/README.md`](evals/README.md) has the whole procedure.
+From the repository root, use `make install`, `make lint`, and `make test` to install development dependencies and run local checks. Launch Claude Code with `claude --plugin-dir ./plugin` to try local changes. See [the eval guide](evals/README.md) for workflow evaluation.
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE)
