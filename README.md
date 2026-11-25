@@ -68,15 +68,18 @@ The skills can wrap hard-coded strings for i18next, react-intl, vue-i18n, Angula
 
 ## Authentication with an API token
 
-Browser sign-in is the default. For token-based authentication, [create a Transifex API token](https://app.transifex.com/user/settings/api/), set it as `TX_TOKEN` in the environment where you launch the agent, and ask the agent to connect using a token. Configure your MCP client to use the environment variable as the bearer token. Keep the token value out of prompts and checked-in configuration.
+Browser sign-in is the default. For token-based authentication, [create a Transifex API token](https://app.transifex.com/user/settings/api/), set it as `TX_TOKEN` in the environment where you launch the agent, and ask the agent to connect using a token. Configure your MCP client to send the header `Authorization: Bearer ${TX_TOKEN}`. Keep the token value out of prompts and checked-in configuration.
 
 ## Updates and troubleshooting
 
-To update the plugin, run this command from your shell:
+To update the plugin, refresh the marketplace and then update the plugin. Run these commands from your shell:
 
 ```sh
+claude plugin marketplace update transifex-localization-skills
 claude plugin update transifex@transifex-localization-skills
 ```
+
+Restart your session to apply the update.
 
 - **Plugin missing from `/plugin`** — Check whether `transifex-localization-skills` appears under **Marketplaces** and whether `transifex` is enabled for your installation scope.
 - **MCP server missing from `/mcp`** — Confirm the plugin is enabled, then reload plugins or start a new session.
