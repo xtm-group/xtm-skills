@@ -1,6 +1,6 @@
 {
   "name": "transifex",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Localization skills for AI coding agents: assess a repository, check strings, connect a Transifex project, push and pull translations.",
   "author": {
     "name": "Transifex"
