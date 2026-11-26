@@ -87,6 +87,16 @@ An existing note or limit is changed only for a key and kind the developer asked
 
 - **Search** the app's code with the host's file-search tool (rule 9), case-sensitive, for each key, showing line numbers and at most 3 lines either way. Skip `node_modules`, `vendor`, `dist`, `build`, `.next`, `.venv`, `venv` and test folders. Search for the key without its escapes.
 - **A key matches** as a whole string literal (`'<key>'`, `"<key>"` or `` `<key>` `` with no `${`), which covers `t('…')`, `$t('…')`, `id="…"`, `{ id: '…' }`, `_("…")` and `{% trans "…" %}`. Android adds `R.string.<name>`, `R.plurals.<name>`, `R.array.<name>` and `@string/<name>`, also in `res/layout*/`, `res/menu*/`, `res/navigation*/` XML and `AndroidManifest.xml`; XLIFF from Angular adds `@@<id>`; with PO the msgid is the key.
+- **Not found** (the key isn't a whole string literal, so the search finds no use):
+  - `i18next`: `t('<namespace>:<key>')`, or `useTranslation('<namespace>', { keyPrefix: '<prefix>' })` then `t('<key>')`
+  - `next-intl`: `useTranslations('<namespace>')` then `t('<key>')`
+  - `angular-i18n`: an `i18n` attribute or `$localize` text with no `@@<id>` (Angular generates the id from the text)
+  - `django-gettext`: `{% blocktranslate %}<text>{% endblocktranslate %}` (the msgid is the block's text)
+  - `flask-babel`: `{% trans %}<text>{% endtrans %}` in a Jinja template (the msgid is the block's text)
+  - `lingui`: `<Trans><text></Trans>` (the message is JSX text)
+  - `rails-i18n`: `t('.<key>')` in a view (the key is built from the view's path)
+  - `typesafe-i18n`: `LL.<key>()` (a property, not a string)
+  - `flutter-intl`: `AppLocalizations.of(context)!.<key>` (a getter, not a string)
 - **Per key:** the first match in sorted path order, then line; the count of the others; the matching line only, cut to 160 characters in the preview. With Native, the place of use is the marked call.
 - **No match:** `no use found in code`, or `the key is built at run time` when a template literal or a concatenation holds the key's first segment followed by `${` or `+`. Never guess a key.
 - **Hidden text.** When the lines around a use put the key in a `title`, `aria-label` or `aria-description` attribute, or in a tooltip or popover (`<Tooltip`, `tooltip=`, `data-tooltip`, `content=` on a `<Tooltip` or `<Popover`), the page doesn't show the string itself: note its kind (tooltip, hover or popover text, screen-reader label) and the control that shows it, from the same lines (the element the attribute is on, or the tooltip's child).
