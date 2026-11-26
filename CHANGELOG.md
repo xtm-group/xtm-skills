@@ -1,1 +1,212 @@
 # Changelog
+
+## [1.0.0] - 2026-11-26
+
+- Clarify release checks
+- Explain the GitHub release record
+- Clarify plugin release process
+- Add release preparation and changelog workflow
+- Automate GitHub plugin releases
+- Re-run the eval result after the rebase
+- Changes after review
+- Ask the hidden notes question after a plan
+- Tighten how tooltip text is read and offered
+- Re-run the eval result this change touches
+- Mark tooltip strings and offer notes for them
+- List every Git host the GitApp setup supports
+- Name the token header and refresh the marketplace before updating
+- Re-run the eval results for 1.0.0
+- Prepare the 1.0.0 public release
+- Re-run the eval results after the rebase
+- Use the Flask-Babel template beside translations/
+- Match the given language the same way beside a .pot
+- Tighten the gettext scan after review
+- Find Flask-Babel locale files in the default scan
+- Rename the marketplace to transifex-localization-skills (#62)
+- Re-run the eval results this change touches
+- Fix the second review's comments on JSON plurals
+- Re-run the localize eval after the rebase
+- Fix the review comments on JSON plurals
+- Find JSON plurals Transifex refuses
+- Point links at the renamed repository
+- Fix the review comments on the CI setup
+- Add CI setup instructions to the sync skill
+- Changes after review
+- Write the README for the public release
+- Address review: drop "review", GitApp fix entry, grader-aware test
+- Send fix-and-push requests to localize
+- Re-run the connect eval results after the rebase
+- Refresh the trigger eval results after the rebase
+- Start checks and connect on plain requests
+- Add --stale to check and run every stale case
+- Re-run the gate eval results after the rebase
+- Count a resource_name or flag value that may hold a token
+- Fix the review comments on the .tx/config read
+- Read .tx/config only through tx_config.py read
+- Drop screenshot masks and send floating labels
+- Fix the coverage comments from review
+- Measure test coverage and fail CI when it drops
+- Record the eval results after the rebase
+- Changes after review
+- Document GitApp check sources and name bad items
+- Changes after review
+- Record the eval results on Sonnet after the rebase
+- Tighten the Native pull line after review
+- Answer every Native pull with over the air
+- Refresh the eval results on Sonnet after the rebase
+- Changes after review
+- Keep pasted credentials out of every tool input
+- Keep pasted secrets out of skill arguments
+- Fix the review comments on the eval check and skills
+- Let the shell-reads grader read an escaped backtick in double quotes as text
+- Pin the GitApp remote lookup and entry order
+- Give normal screens room in the screen time-limit test
+- Make the Native React setup case pass on Sonnet
+- Run the evals on Sonnet and tune the cases and skills for it
+- Re-run the three gate eval results the rebase made stale
+- Tell case authors when a case is needed, to extend an existing one, and to repeat a run three times
+- Count only first-try passes as runs, mark a missing gate key stale, and pass BASE to make evals
+- Make check compare files only: require 3 passes for edited cases and a fresh result for gate cases
+- Changes after review
+- Re-run the eval results the rebase made stale
+- Check facts, not wording, in two eval cases
+- Re-run the eval results the rebase made stale
+- Refresh the eval results this change touches
+- Fix two Native setup steps the evals caught
+- Drop the to-confirm count from the counts line
+- Record the eval results this change touches
+- List locale text addressed to the agent
+- Address review: gate the TX_TOKEN check on auth_path, and stop confirmed calls after a wrong_credential 401
+- Stop a push early when TX_TOKEN is unset, and make the evals more reliable
+- Re-run the eval results stale on main, and always re-check Native credentials
+- Re-stamp the eval results for the parallel runner
+- Let a retry see the shared spend, raise the cost cap, and let make test take pytest flags
+- Run eval cases in parallel
+- Run the tests on parallel workers
+- Re-stamp the eval results for the skip-run change
+- Check that a new request after the localize workflow starts sync
+- Name the files a skipped run moved past, and list plugin ones apart in the check
+- Record the eval results
+- Make the Native log file in the temp folder the sandbox allows
+- Run the evals locally, only for what changed, and check their results in CI
+- Changes after review
+- Use the shared question rule in feedback
+- Redact keys and guard the issue command
+- Add a feedback skill
+- Turn off the evals job in CI
+- Mark hard-coded strings with the Native SDK
+- Name the last commit in the plan and allow a note on a skipped push
+- Start several-step requests at Day 2 and say localize's fixed lines word for word
+- Say the context skill's fixed lines word for word
+- Changes after review
+- Count only confirmed uploads and raise the eval cost cap
+- List the last commit's files with git log
+- Changes after review
+- Changes after review
+- Add evals for multi-skill and repeat requests
+- Grade the skills started in one turn
+- Let clean succeed after apply removed the folder
+- Check the last commit on a clean day-2 tree
+- Send multi-skill requests to localize
+- Start a skill again on each new request
+- Show plans before their questions
+- Scope the README's logging claims to the usage record, after review
+- Send the plugin marker header and describe what the server logs
+- Close the shell-reads gaps an adversarial run found
+- Changes after review
+- Cut the eval retries from improvised searches and the Native count line
+- Read an escaped quote outside quotes as one character in shell-reads
+- Support ARB, best-effort formats, portable shell
+- Changes after review
+- Run common workflows on one approved plan
+- Use kernel.org's Ubuntu mirror for the CI sandbox packages
+- Install the sandbox packages from the main Ubuntu archive in CI
+- Keep Native preview lines as written
+- Treat a rooted push pattern as unsupported on Windows
+- Changes after review
+- Report a Native pull from the file it wrote
+- Spell out the Native run line's log variable
+- Changes after review
+- Allow a linked real npx in the no-field run
+- Print the fake Native CLI's output as UTF-8
+- Push and pull Native apps from the sync skill
+- Add Native sync fixtures and eval cases
+- Add a fake Native CLI to the eval harness
+- Return the project type from the eval stub
+- Give no second run to a run that broke a safety grader
+- Run only the evals a change can reach, checked by a test
+- Run a failed eval case once more before counting it
+- Skip commands Claude Code refused in the commands grader
+- Accept the GitApp check and a decline in other words, keep the pull folder
+- Add notes, string instructions and character limits to the context skill
+- Changes after review
+- Changes after self-review
+- Set up GitApp from the connect skill
+- Changes after review
+- Add screenshots for translators
+- Changes after review
+- List hard-coded strings in plain Python code
+- Simplify the empty next step and the inline apply
+- Re-search the changed files with every pattern
+- Run the string patterns before reading files
+- Tighten the strings and wrapping steps
+- Find and wrap hard-coded strings
+- Test that the locale check and fetch read the same types
+- Accept a quoted --op in EV-012-01's diff grader
+- Run the locale check in sync
+- Leave out a language another file has as its local code
+- Pin the evals runner to ubuntu-24.04
+- Add push translations and pull source to sync
+- Changes after review
+- Changes after review
+- Name too-large files and check named printf types
+- Say the content check's fixed lines word for word
+- Simplify the locale check and fix its CI runs
+- Add the locale file check and its skill steps
+- Stop asking a push question after a no
+- Address review on push source and pull translations
+- Add push source and pull translations to sync
+- Changes after review
+- Add stub transfers and developer notes to evals
+- Give the ICU plural speed test room on slow CI runners
+- Changes after review
+- Changes after review
+- Count a secret only inside the SDK's call
+- Find more secret forms and skip *.env files
+- Add the Native credentials script
+- Accept a quoted --env flag in the presence checks
+- Changes after review
+- Skip the FIFO test on Windows in a way mypy understands
+- Changes after review
+- Fix a stale docstring and name left-out files
+- Drop other platforms' config from the assessment
+- Fix a Windows symlink test and unmapped sources
+- Fix the inventory and localize review findings
+- Add the locale inventory and the localize steps
+- Changes after the second review
+- Changes after review
+- Add CLI-first routing and project setup
+- Ask for the slug above four organizations
+- Add the connect skill's connection steps
+- Merge pull request #7 from xtm-group/004-assessment-plan
+- Adapt the assessment to the flat locale model
+- Changes after peer review
+- Changes after review
+- Add the repository assessment scripts
+- Merge pull request #3 from xtm-group/005-locale-file-check
+- Refactor after review
+- Changes after review
+- Add locale file parsers and checks
+- Fix the second review's comments
+- Upload only eval reports and transcripts
+- Changes after review
+- Add stubs of the project tools
+- Add stub call result checks and a recording claude
+- Fix the review comments of the eval harness
+- Add the eval harness and run the first cases
+- Merge pull request #1 from xtm-group/001-plugin-foundation
+- Changes after review
+- Changes after self review
+- Add the plugin skeleton and repository checks
+- Add README and gitignore
+
