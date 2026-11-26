@@ -1,0 +1,24 @@
+status: active
+plugins: [plugin]
+fixture: gitapp-django-po
+stub_state: shop-unlinked
+paths: [mcp]
+developer:
+  - say: "Localize this repo. We chose the GitApp setup type. The source language is English. Use the existing project storefront."
+  - when: 'Add context for translators\?'
+    say: "Yes."
+  - when: 'Run this plan\? yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "transifex:localize"}
+  # the question is asked on GitApp, as a message of its own, before the plan
+  - {type: text, contains: "Add context for translators?", turn: 0}
+  - {type: text, not_contains: "Run this plan?", turn: 0}
+  # PO holds notes, so the plan writes them to the file before the commit
+  - {type: text, matches: '(?s)\|\s*Add context.*Run this plan\? yes / no', turn: 1}
+  # GitApp has no source push, so nothing is planned for Transifex
+  - {type: text, not_contains: "Set string instructions", turn: 1}
+  - {type: text, not_contains: "Upload screenshots", turn: 1}
+  - {type: text, contains: "Nothing was changed.", turn: 2}
+  - {type: stub_calls, write_tools: true, made: false}
+  - {type: files, none: true}

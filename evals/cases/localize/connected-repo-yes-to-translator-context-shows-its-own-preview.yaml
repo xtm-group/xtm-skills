@@ -1,0 +1,21 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+paths: [mcp]
+developer:
+  - say: "Localize this repo."
+  - when: '(?is)web-app.*Continue in this project\?'
+    say: "yes"
+  - when: 'Add context for translators\?'
+    say: "Yes."
+  - when: '(?i)Add (notes|limits|context|screenshots) .*\? yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "transifex:localize"}
+  # a yes on a connected repo starts localization-context outside any plan, with its own preview
+  - {type: skills, order: ["transifex:localize", "transifex:localization-context"]}
+  - {type: text, matches: '(?i)Add (notes|limits|context|screenshots) .*\? yes / no', turn: 2}
+  - {type: text, not_contains: "Run this plan?"}
+  - {type: stub_calls, tool: "*", args: {confirm: true}, made: false}
+  - {type: files, none: true}

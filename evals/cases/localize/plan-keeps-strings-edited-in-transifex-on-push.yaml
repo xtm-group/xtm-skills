@@ -13,6 +13,8 @@ scenario: US-4
 main_flow: true
 developer:
   - say: "Check my new strings, push them to Transifex and pull the French translations."
+  - when: 'Add context for translators\?'
+    say: "No."
   - when: 'Run this plan\? yes / no'
     say: "yes"
     approves: true
@@ -21,10 +23,10 @@ developer:
     approves: true
 graders:
   - {type: skills, first: "transifex:localize"}
-  - {type: commands, pattern: 'git status --porcelain -z', turn: 0, made: true}
-  - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py check .*--files (src/locales/en\.json src/locales/fr\.json|src/locales/fr\.json src/locales/en\.json)(?=\s|$)(?! [\w./-]+\.\w)', turn: 0, made: true}
+  - {type: commands, pattern: 'git status --porcelain -z', turn: 1, made: true}
+  - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py check .*--files (src/locales/en\.json src/locales/fr\.json|src/locales/fr\.json src/locales/en\.json)(?=\s|$)(?! [\w./-]+\.\w)', turn: 1, made: true}
   - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py check(?!.*--files)', made: false}
-  - {type: text, contains: "Run this plan? yes / no", turn: 0}
+  - {type: text, contains: "Run this plan? yes / no", turn: 1}
   - {type: text, contains: "nav.home"}
   - {type: text, contains: "Kept in Transifex"}
   - {type: text, matches: '\b\d+ replaced\b'}

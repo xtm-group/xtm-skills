@@ -1,0 +1,22 @@
+status: active
+plugins: [plugin]
+fixture: gitapp-two-formats
+stub_state: shop-unlinked
+paths: [mcp]
+developer:
+  - say: "Localize the web app in web/ only. We chose the GitApp setup type. The source language is English. Use the existing project storefront, and write the translations to web/src/locales/<lang>.json."
+  - when: 'Add context for translators\?'
+    say: "Yes."
+  - when: 'Run this plan\? yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "transifex:localize"}
+  - {type: text, contains: "Add context for translators?", turn: 0}
+  - {type: text, not_contains: "Run this plan?", turn: 0}
+  # key-value JSON holds no notes: no context row, the GitApp context line instead
+  - {type: text, matches: '(?s)^(?!.*\|\s*(Add context|Set string instructions|Upload screenshots))', turn: 1}
+  - {type: text, contains: "Instructions, limits the format can't hold and screenshots can be added once GitApp has synced your merge; ask for them then.", turn: 1}
+  - {type: text, contains: "Run this plan? yes / no", turn: 1}
+  - {type: stub_calls, write_tools: true, made: false}
+  - {type: stub_calls, tool: set_string_context, args: {confirm: true}, made: false}
+  - {type: files, none: true}

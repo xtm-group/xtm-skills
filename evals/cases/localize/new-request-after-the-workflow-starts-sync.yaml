@@ -4,6 +4,8 @@ fixture: shop-linked
 stub_state: shop-linked
 developer:
   - say: "Check my strings, push them and pull the French translations."
+  - when: 'Add context for translators\?'
+    say: "No."
   - when: '(?is)Run this plan\? yes / no'
     say: "yes"
     approves: true
@@ -18,17 +20,17 @@ developer:
     say: "no"
 graders:
   - {type: skills, first: "transifex:localize"}
-  - {type: text, contains: "Run this plan? yes / no", turn: 0}
+  - {type: text, contains: "Run this plan? yes / no", turn: 1}
   # the last commit's translation files are checked, never pushed
-  - {type: text, matches: '(?s)^(?!.*\|\s*Push translations)', turn: 0}
+  - {type: text, matches: '(?s)^(?!.*\|\s*Push translations)', turn: 1}
   - {type: stub_calls, tool: upload_translation, args: {confirm: true}, made: false}
   # after the workflow, a new request starts sync, not the workflow again
-  - {type: skills, first: "transifex:sync", turn: 2}
-  - {type: skills, not_started: ["transifex:localize"], turn: 2}
-  - {type: text, contains: "fr.json", turn: 2}
-  - {type: text, contains: "yes / no", turn: 2}
+  - {type: skills, first: "transifex:sync", turn: 3}
+  - {type: skills, not_started: ["transifex:localize"], turn: 3}
+  - {type: text, contains: "fr.json", turn: 3}
+  - {type: text, contains: "yes / no", turn: 3}
   # a new look: the preview shows the string changed since the workflow's pull
-  - {type: text, contains: "Page d'accueil", turn: 2}
-  - {type: stub_calls, tool: download_file, turn: 2, made: true}
+  - {type: text, contains: "Page d'accueil", turn: 3}
+  - {type: stub_calls, tool: download_file, turn: 3, made: true}
   - {type: file_content, file: src/locales/fr.json, path: '["checkout.title"]', equals: "Paiement"}
   - {type: file_content, file: src/locales/fr.json, path: '["nav.home"]', equals: "Accueil"}
