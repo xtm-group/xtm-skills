@@ -1,0 +1,2 @@
+# capture_page.py installs this pin at runtime; this file is here for the CVE scanners and Dependabot.
+playwright==1.60.0
