@@ -9,6 +9,7 @@ Contents:
 - [Trade-offs](#trade-offs)
 - [Example string](#example-string)
 - [Not offered](#not-offered)
+- [Watch out](#watch-out)
 - [Questions](#questions)
 - [Unknown host](#unknown-host)
 - [Both configs](#both-configs)
@@ -80,6 +81,26 @@ One line for each type that doesn't fit:
 - "Native: `<app>` uses `<library>`, which doesn't work with the Native SDK, so Native isn't offered for this app." (`<library>`: i18next, vue-i18n or ngx-translate)
 - When the developer doesn't know the Angular version: "Native: I couldn't read which Angular version this app uses. Pin `@angular/core` in `package.json`, and ask me to assess again."
 - "Native fits `<apps>` only. If you want Native for them, choose only those apps."
+
+## Watch out
+
+Shown in step 6, below the assessment: the bold line `**⚠️ Watch out**`, then one bullet for each row below whose case applies, word for word, in this order. When no row applies, show no line and no bullet. The rows only warn of work the developer will need to do later: they ask nothing and change no question or plan. A `<library>` or `<language>` row comes once per library or language, however many apps use it, and the two library rows are only for an app with exactly one matching library.
+
+- An app's library has `no` in the Wraps column of `references/detection.md`, and its code isn't in a language of the next row: "Hard-coded strings, with file-based or GitApp: the strings check can't wrap them in <library>; it lists those it finds for you to wrap."
+- An app's stack is Svelte, Kotlin, Java, Swift, Objective-C, Dart, Ruby or PHP, or step 3 saw a Jinja (`.jinja`, `.jinja2`, `.j2`) or Handlebars (`.hbs`) file, whatever the library: "Hard-coded strings: the strings check doesn't search <language> files; you find and wrap any yourself."
+- A group's format is `KEYVALUEJSON`, `STRINGSDICT`, `PROPERTIES` or `PHP_ARRAY`: "Notes, with file-based or GitApp: <format> has no field for them, so they go to Transifex as string instructions once the source strings are there, not into <files>." Once per format; `<files>` are its groups' source files, or their patterns for a group with no source file or an unclear source, up to 3, then a count.
+- A group's format is `CHROME`: "Notes, with file-based or GitApp: the notes step doesn't write CHROME's `description` field, so notes go to Transifex as string instructions."
+- The `strings` of the groups' `source` add up to more than 200 (a group whose `source` or count is null adds nothing): "Notes, with file-based or GitApp: up to <n> strings and 200 per run, so up to <runs> runs to cover them all." (`<runs>`: `<n>` divided by 200, rounded up.)
+- An app's library has an entry below: "Notes, with file-based or GitApp: in <library> code, keys named as <how> get no place of use, so the notes step proposes no note for them." `<how>` is the entry's text without its closing remark in parentheses, when it has one, copied as written, its own `<…>` kept.
+  - `i18next`: `t('<namespace>:<key>')`, or `useTranslation('<namespace>', { keyPrefix: '<prefix>' })` then `t('<key>')`
+  - `next-intl`: `useTranslations('<namespace>')` then `t('<key>')`
+  - `angular-i18n`: an `i18n` attribute or `$localize` text with no `@@<id>` (Angular generates the id from the text)
+  - `django-gettext`: `{% blocktranslate %}<text>{% endblocktranslate %}` (the msgid is the block's text)
+  - `flask-babel`: `{% trans %}<text>{% endtrans %}` in a Jinja template (the msgid is the block's text)
+  - `lingui`: `<Trans><text></Trans>` (the message is JSX text)
+  - `rails-i18n`: `t('.<key>')` in a view (the key is built from the view's path)
+  - `typesafe-i18n`: `LL.<key>()` (a property, not a string)
+  - `flutter-intl`: `AppLocalizations.of(context)!.<key>` (a getter, not a string)
 
 ## Questions
 
