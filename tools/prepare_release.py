@@ -31,10 +31,13 @@ def prepare(root: Path, version: str) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
     current = manifest["version"]
-    if not VERSION.fullmatch(current) or tuple(map(int, version.split("."))) <= tuple(
+    if not VERSION.fullmatch(current) or tuple(map(int, version.split("."))) < tuple(
         map(int, current.split("."))
     ):
-        raise ValueError(f"VERSION must be greater than the current version {current}")
+        # equal is allowed so the first release can use the version already set
+        raise ValueError(
+            f"VERSION must not be lower than the current version {current}"
+        )
     headers = mcp["mcpServers"]["transifex"]["headers"]
     if headers["X-Transifex-Plugin"] != f"{manifest['name']}/{current}":
         raise ValueError("Current manifest version and MCP header do not match")

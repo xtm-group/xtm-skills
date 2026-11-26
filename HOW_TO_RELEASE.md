@@ -5,7 +5,7 @@ The marketplace reads the plugin from `master`. Merging a version bump can make 
 ## Prepare the release
 
 1. Merge the changes intended for the release and create a release branch from the latest `master`.
-2. Run `make release-prepare VERSION=1.2.4`, replacing the example with a final version higher than the current version and the latest published release. This updates the plugin manifest and MCP header and adds a draft to `CHANGELOG.md` from commit subjects since the most recent reachable version tag. If no tag is reachable, it uses the available history. It makes no commit, tag, push or release.
+2. Run `make release-prepare VERSION=1.2.4`, replacing the example with a final version higher than the current version and the latest published release (or the current version itself, if it has never been released and has no changelog section yet). This updates the plugin manifest and MCP header and adds a draft to `CHANGELOG.md` from commit subjects since the most recent reachable version tag. If no tag is reachable, it uses the available history. It makes no commit, tag, push or release.
 3. Edit the new changelog section for users: explain changes, limitations and migration steps, remove internal or misleading entries, and verify completeness. The draft is not a substitute for review.
 4. Run the normal checks and verify a clean install. Open and review a PR containing the version and changelog updates. Merge only when ready for marketplace users. A release does not require running model evals; the separate PR CI job checks committed eval results without starting a model.
 
