@@ -40,3 +40,37 @@ def test_every_action_is_pinned_to_a_commit() -> None:
     assert uses
     for ref in uses:
         assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref), ref
+
+
+# The manifest names Dependabot reads, by ecosystem; a fixture with any of them must be grouped.
+FIXTURE_ECOSYSTEMS = {
+    "package.json": "npm",
+    "requirements.txt": "pip",
+    "pyproject.toml": "pip",
+    "Gemfile": "bundler",
+    "composer.json": "composer",
+    "go.mod": "gomod",
+    "pom.xml": "maven",
+    "Cargo.toml": "cargo",
+    "pubspec.yaml": "pub",
+}
+
+
+def test_dependabot_groups_the_security_fixes_of_every_eval_fixture() -> None:
+    root = WORKFLOWS.parent.parent
+    dependabot = root / ".github" / "dependabot.yml"
+    grouped = {
+        u["package-ecosystem"]
+        for u in yaml.safe_load(dependabot.read_text(encoding="utf-8"))["updates"]
+        if u.get("directories") == ["/evals/fixtures/*"]
+        and u.get("open-pull-requests-limit") == 0
+        and any(
+            g.get("applies-to") == "security-updates"
+            for g in u.get("groups", {}).values()
+        )
+    }
+    for manifest in (root / "evals" / "fixtures").glob("*/*"):
+        ecosystem = FIXTURE_ECOSYSTEMS.get(manifest.name)
+        assert ecosystem is None or ecosystem in grouped, (
+            f"Dependabot has no grouped security entry for {manifest}"
+        )

@@ -19,3 +19,24 @@ updates:
     groups:
       github-actions-dependencies:
         patterns: ["*"]
+  # The eval fixtures are sample apps the evals read, never installed. Version updates are off
+  # (limit 0) so an eval's input changes only for a security fix, and the fixture security
+  # fixes come as one PR per ecosystem, so one run of the affected eval cases tests them all.
+  - package-ecosystem: "npm"
+    directories: ["/evals/fixtures/*"]
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      fixture-security-npm:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: "pip"
+    directories: ["/evals/fixtures/*"]
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      fixture-security-pip:
+        applies-to: security-updates
+        patterns: ["*"]
