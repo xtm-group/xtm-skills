@@ -19,7 +19,7 @@
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/tx_config.py": "2c0920d750e0",
-      "plugin/skills/localization-context/": "eb9f790b1907",
+      "plugin/skills/localization-context/": "dbeeed3af38a",
       "plugin/skills/localization-context/scripts/capture_page.py": "9256fbf2f7cf",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
