@@ -1,11 +1,11 @@
 {
   "mcp": {
     "attempts": 1,
-    "case_hash": "5137b5e71749",
+    "case_hash": "a46702c0bd12",
     "claude_code": "2.1.332",
     "fingerprint": {
       "evals/cases/localize/expected/linked-repo-asks-to-continue-in-its-project/": "absent",
-      "evals/cases/localize/linked-repo-asks-to-continue-in-its-project.yaml": "549e4019d3dc",
+      "evals/cases/localize/linked-repo-asks-to-continue-in-its-project.yaml": "6c2d1a00d8d7",
       "evals/fixtures/shop-linked/": "67ac80da514c",
       "evals/stub-states/shop-linked.json": "08c2a1aa189c",
       "plugin/.claude-plugin/plugin.json": "6750989bc7b1",
@@ -26,8 +26,8 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "bdf7ca1d8871",
-      "plugin/skills/localize/": "2a66f0f70fe9",
+      "plugin/skills/connect/": "b49bacf10ce8",
+      "plugin/skills/localize/": "921cbc0aca6a",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",

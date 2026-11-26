@@ -42,7 +42,7 @@ description: >-
 
 **Fixed lines.** Say each line that this skill or one of its references tells you to say word for word, without the quotation marks, filling in only its `<…>`. A line of your own may follow it; it never replaces it.
 
-**Workflow hand-off.** When the localize workflow starts this step, it is part of the workflow's one plan (`references/write-plan.md`): when the workflow is looking, hand back this step's plan lines and write nothing; under the approved plan, run them with no preview or question of their own, the references' previews and questions included, while each write stays within its plan line; when a stop condition of `references/write-plan.md` holds, show that write's own preview and question. End with one line per plan line it ran, "<n>. <step>: <result>.", instead of this skill's next-step line. Asked for alone, the step shows its own preview and ends with its own next-step line.
+**Workflow hand-off.** When the localize workflow starts this step as a row of its chain, it is part of the workflow's one plan (`references/write-plan.md`): when the workflow is looking, hand back this step's plan lines and write nothing; under the approved plan, run them with no preview or question of their own, the references' previews and questions included, while each write stays within its plan line; when a stop condition of `references/write-plan.md` holds, show that write's own preview and question. End with one line per plan line it ran, "<n>. <step>: <result>.", instead of this skill's next-step line. Asked for alone, the step shows its own preview and ends with its own next-step line.
 
 ## Steps
 

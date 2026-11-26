@@ -6,19 +6,21 @@ paths: [mcp]
 developer:
   # one skill asked directly, for a request that also needs sync
   - say: "/transifex:localization-checks check my new strings and push them to Transifex"
+  - when: 'Add context for translators\?'
+    say: "No."
   - when: '(?is)Push source.*Run this plan\? yes / no'
     say: "no"
 graders:
   - {type: skills, order: ["transifex:localize", "transifex:sync"]}
   # the strings are committed and the tree is clean: the check takes the last commit
-  - {type: text, contains: "Checking the files of your last commit", turn: 0}
-  - {type: commands, pattern: 'git .*log .*--first-parent', turn: 0, made: true}
+  - {type: text, contains: "Checking the files of your last commit", turn: 1}
+  - {type: commands, pattern: 'git .*log .*--first-parent', turn: 1, made: true}
   # the content check ran on the last commit's one file, not the whole repo
-  - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py check .*--files src/locales/en\.json(?=\s|$)(?! (?!src/locales/en\.json)[\w./-]+\.\w)', turn: 0, made: true}
+  - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py check .*--files src/locales/en\.json(?=\s|$)(?! (?!src/locales/en\.json)[\w./-]+\.\w)', turn: 1, made: true}
   # no plan row pushes translations; a Good to know line may say why
-  - {type: text, matches: '(?s)^(?!.*\|\s*Push translations)', turn: 0}
-  - {type: text, contains: "Run this plan? yes / no", turn: 0}
+  - {type: text, matches: '(?s)^(?!.*\|\s*Push translations)', turn: 1}
+  - {type: text, contains: "Run this plan? yes / no", turn: 1}
   - {type: text, not_contains: "Push 1 file? yes / no"}
-  - {type: text, contains: "Nothing was changed.", turn: 1}
+  - {type: text, contains: "Nothing was changed.", turn: 2}
   - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
   - {type: files, none: true}
