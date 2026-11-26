@@ -1,0 +1,7 @@
+{
+  "note": [
+    "An Angular 19 app with ngx-translate 16 (standalone components, provideTranslateService) and JSON locale files in public/i18n, not yet linked to Transifex.",
+    "Hard-coded strings: src/app/app.component.html:2 footer text \"Synced every five minutes\" (AppComponent doesn't import TranslatePipe yet); src/app/task-list.component.html:2 placeholder \"New task\"; src/app/task-list.component.ts:16 confirm('Delete every finished task?') in a class that holds a TranslateService; src/app/export.service.ts:7 alert('There is nothing to export yet.') in a class with no TranslateService (not wrapped).",
+    "public/i18n/en.json has three keys (no key convention); public/i18n/es.json translates them. No .tx/config."
+  ]
+}
