@@ -72,7 +72,7 @@ A member pattern loses a leading `./`.
 | `vue-i18n` | `vue-i18n` | yes |
 | `@angular/localize` | `angular-i18n` | yes |
 | Django with `USE_I18N`, `LocaleMiddleware` or `locale/*/LC_MESSAGES/*.po` | `django-gettext` | yes |
-| `@ngx-translate/core` | `ngx-translate` | no |
+| `@ngx-translate/core` | `ngx-translate` | yes |
 | `@lingui/*` | `lingui` | no |
 | `svelte-i18n` | `svelte-i18n` | no |
 | `next-intl` | `next-intl` | no |

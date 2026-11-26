@@ -90,7 +90,7 @@ One message for the whole string, kept with the finding as ordered parts: litera
 Per app with a finding or item to confirm:
 
 1. **Setup type:** Native when the developer chose it in this conversation, else the type of a config this conversation's inventory or locale check read (`file-based`, `gitapp`), else the type the developer chose here, else none. With both types and no choice, ask once which this repo uses.
-2. **Framework:** the developer's answer, else the localize step's framework for the app, else the i18n library in the app's manifest. The wrapping list is i18next (with react-i18next), react-intl, vue-i18n, Angular i18n and Django gettext. Another i18n library is not in the list. No i18n library, or a Transifex Native SDK alone, is no framework. Anything else is undecided.
+2. **Framework:** the developer's answer, else the localize step's framework for the app, else the i18n library in the app's manifest. The wrapping list is i18next (with react-i18next), react-intl, vue-i18n, Angular i18n, ngx-translate and Django gettext. Another i18n library is not in the list. No i18n library, or a Transifex Native SDK alone, is no framework. Anything else is undecided.
 3. **Route:**
 
 | Setup type | Framework | Route |
@@ -105,8 +105,8 @@ Per app with a finding or item to confirm:
 ## Route lines
 
 - `choose-setup-type`: "No setup type is chosen yet, so I changed no code."
-- `needs-framework`: "These strings can't be wrapped yet: <app> has no i18n framework. Add one first; then they can be wrapped if it is i18next, react-intl, vue-i18n, Angular i18n or Django gettext. I changed no code."
-- `not-in-wrapping-list`: "<framework> is not one of the frameworks this version can wrap strings with (i18next, react-intl, vue-i18n, Angular i18n, Django gettext). The strings stay as listed. I changed no code."
+- `needs-framework`: "These strings can't be wrapped yet: <app> has no i18n framework. Add one first; then they can be wrapped if it is i18next, react-intl, vue-i18n, Angular i18n, ngx-translate or Django gettext. I changed no code."
+- `not-in-wrapping-list`: "<framework> is not one of the frameworks this version can wrap strings with (i18next, react-intl, vue-i18n, Angular i18n, ngx-translate, Django gettext). The strings stay as listed. I changed no code."
 
 `wrapping` and `native-marking` have no route line: the wrapping or the Native marking steps follow.
 

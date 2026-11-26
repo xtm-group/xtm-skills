@@ -57,7 +57,7 @@ Screenshot capture uses a local Chromium installation (about 690 MB) and a POSIX
 | **Parser-backed** | JSON, Structured JSON, ARB, YAML, PO, Android XML, XLIFF |
 | **Best effort, using the agent’s file reading** | Apple `.strings` and `.stringsdict`, `.xcstrings`, RESX, `.properties`, Chrome JSON, PHP arrays |
 
-The skills can wrap hard-coded strings for i18next, react-intl, vue-i18n, Angular i18n, and Django gettext.
+The skills can wrap hard-coded strings for i18next, react-intl, vue-i18n, Angular i18n, ngx-translate, and Django gettext.
 
 ## Approvals and data handling
 
