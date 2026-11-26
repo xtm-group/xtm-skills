@@ -2269,3 +2269,8 @@ def test_each_block_has_its_own_piece_limit() -> None:
     look = capture_page._look(_Read(first + second))  # type: ignore[arg-type]
 
     assert len(look.items) == 62
+
+
+def test_playwright_pin_matches_the_requirements_file_the_scanners_read() -> None:
+    pins = (SCRIPTS.parents[3] / ".github/playwright/requirements.txt").read_text()
+    assert f"playwright=={capture_page.PLAYWRIGHT}" in pins.splitlines()
