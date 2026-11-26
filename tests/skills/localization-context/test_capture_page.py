@@ -2532,6 +2532,9 @@ def test_each_block_has_its_own_piece_limit() -> None:
     assert len(look.items) == 62
 
 
-def test_playwright_pin_matches_the_requirements_file_the_scanners_read() -> None:
-    pins = (SCRIPTS.parents[3] / ".github/playwright/requirements.txt").read_text()
+def test_playwright_pin_matches_the_requirements_file_and_the_docs() -> None:
+    root = SCRIPTS.parents[3]
+    pins = (root / ".github/playwright/requirements.txt").read_text(encoding="utf-8")
+    docs = (SCRIPTS.parent / "references/screenshots.md").read_text(encoding="utf-8")
     assert f"playwright=={capture_page.PLAYWRIGHT}" in pins.splitlines()
+    assert f"Playwright {capture_page.PLAYWRIGHT}" in docs

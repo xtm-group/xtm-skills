@@ -11,3 +11,7 @@ In scope is the plugin in `plugin/`: the skills and the scripts that run on user
 ## Supported versions
 
 Only the latest version on `master` is supported.
+
+## Vulnerability scanning
+
+CI scans the dev dependencies in `uv.lock` and the Playwright version the screenshot reader installs. It does not scan Playwright's own dependencies, which are resolved when it installs, or the Chromium build it downloads. Both change only when the Playwright version is bumped.
