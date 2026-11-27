@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report it privately through GitHub's [private vulnerability reporting](https://github.com/xtm-group/transifex-localization-skills/security/advisories/new). Please do not open a public issue.
+Report it privately through GitHub's [private vulnerability reporting](https://github.com/xtm-group/xtm-skills/security/advisories/new). Please do not open a public issue.
 
 ## Scope
 

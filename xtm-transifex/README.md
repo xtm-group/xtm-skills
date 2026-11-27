@@ -2,7 +2,7 @@
 
 Harvest context from your app so translators can see where strings appear and what constraints apply. From Claude Code, you can capture screenshots mapped to strings, add translator notes and character limits, check locale files, and sync source strings and translations with Transifex. The skills also guide you through connecting your Git repository (GitHub, GitLab, Bitbucket or Azure Repos) in Transifex, so translation pull requests can go through your existing CI/CD checks.
 
-The first public release is [v1.0.0](https://github.com/xtm-group/transifex-localization-skills/releases/tag/v1.0.0).
+The first public release is [v1.0.0](https://github.com/xtm-group/xtm-skills/releases/tag/v1.0.0).
 
 ## Quickstart
 
@@ -11,7 +11,7 @@ You’ll need Claude Code, Python 3.9 or later on your PATH, and a [Transifex ac
 1. Open Claude Code in your app’s repository and run these commands inside the session:
 
    ```text
-   /plugin marketplace add xtm-group/transifex-localization-skills
+   /plugin marketplace add xtm-group/xtm-skills
    /plugin install xtm-transifex@xtm-skills
    ```
 
@@ -20,7 +20,7 @@ You’ll need Claude Code, Python 3.9 or later on your PATH, and a [Transifex ac
 
 To set up the full workflow, ask **“Localize this app with Transifex.”** Claude inspects the repository, shows the setup options that fit, and asks which one you want and whether to include context for translators. It then presents a plan for your approval. You can approve the whole plan, approve selected steps, or skip a step.
 
-The marketplace install bundles the skills and configures the Transifex MCP server. `xtm-group/transifex-localization-skills` is the GitHub repository and `xtm-skills` is the marketplace name used in the install command.
+The marketplace install bundles the skills and configures the Transifex MCP server. `xtm-group/xtm-skills` is the GitHub repository and `xtm-skills` is the marketplace name used in the install command.
 
 ## Example prompts
 
@@ -91,7 +91,7 @@ See [Claude Code’s plugin documentation](https://code.claude.com/docs/en/plugi
 
 Claude Code is the tested client. Manual setup on another agent requires support for `SKILL.md` skills, HTTP MCP servers, local command execution, and file editing.
 
-1. Clone `https://github.com/xtm-group/transifex-localization-skills.git`.
+1. Clone `https://github.com/xtm-group/xtm-skills.git`.
 2. Load the skills from `plugin/skills/` using your agent’s instructions. Keep the `plugin/` directory intact so the skills can find their companion scripts.
 3. Add an HTTP MCP server named `transifex` at `https://mcp.transifex.ai/mcp` and authenticate.
 
@@ -99,7 +99,7 @@ To update a manual installation, pull the latest changes and start a new agent s
 
 ## Feedback and support
 
-Ask **“Send feedback about the Transifex skills”** to draft an issue. The skill shows you the draft and can submit it with an authenticated GitHub CLI after you approve. You can also open an issue directly. [GitHub Issues](https://github.com/xtm-group/transifex-localization-skills/issues)
+Ask **“Send feedback about the Transifex skills”** to draft an issue. The skill shows you the draft and can submit it with an authenticated GitHub CLI after you approve. You can also open an issue directly. [GitHub Issues](https://github.com/xtm-group/xtm-skills/issues)
 
 For Transifex account or billing questions, visit [Transifex Help](https://help.transifex.com/).
 
