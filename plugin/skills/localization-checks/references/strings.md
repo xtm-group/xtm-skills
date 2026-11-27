@@ -90,7 +90,7 @@ One message for the whole string, kept with the finding as ordered parts: litera
 Per app with a finding or item to confirm:
 
 1. **Setup type:** Native when the developer chose it in this conversation, else the type of a config this conversation's inventory or locale check read (`file-based`, `gitapp`), else the type the developer chose here, else none. With both types and no choice, ask once which this repo uses.
-2. **Framework:** the developer's answer, else the localize step's framework for the app, else the i18n library in the app's manifest. The wrapping list is i18next (with react-i18next), react-intl, vue-i18n, Angular i18n, ngx-translate and Django gettext. Another i18n library is not in the list. No i18n library, or a Transifex Native SDK alone, is no framework. Anything else is undecided.
+2. **Framework:** the developer's answer, else the localize step's framework for the app, else the i18n library in the app's manifest. The wrapping list is i18next (with react-i18next), react-intl, vue-i18n, Angular i18n, ngx-translate and Django gettext. Another i18n library is not in the list. No i18n library, or a Transifex Native SDK alone, is no framework. Anything else is undecided, also libraries of two frameworks of the list in one manifest (ng-bootstrap apps list `@angular/localize` beside `@ngx-translate/core`); `i18next` with `react-i18next` is one.
 3. **Route:**
 
 | Setup type | Framework | Route |

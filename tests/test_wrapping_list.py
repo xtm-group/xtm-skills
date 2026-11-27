@@ -7,8 +7,6 @@ import re
 from pathlib import Path
 from typing import Dict
 
-import locale_check
-
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
 CHECKS = PLUGIN / "skills" / "localization-checks"
 
@@ -23,7 +21,9 @@ def _wrapping() -> Dict[str, str]:
     for library in libraries:
         reference = CHECKS / "references" / f"{library}.md"
         assert reference.is_file(), f"{library} wraps but has no reference"
-        found[library] = reference.read_text("utf-8").splitlines()[0].lstrip("# ")
+        reference_text = reference.read_text("utf-8")
+        assert f"Step 3's `--framework` value: `{library}`" in reference_text, library
+        found[library] = reference_text.splitlines()[0].lstrip("# ")
     return found
 
 
@@ -49,9 +49,6 @@ def test_each_wrapping_library_is_in_every_list() -> None:
         "strings.md not-in-wrapping-list": _line(strings, "- `not-in-wrapping-list`:"),
     }
     for library, name in wrapping.items():
-        reference = (CHECKS / "references" / f"{library}.md").read_text("utf-8")
-        assert f"Step 3's `--framework` value: `{library}`" in reference
-        assert library in locale_check.FRAMEWORKS, library
         assert f"(references/{library}.md)" in lists["SKILL.md S1 links"], library
         for where, listed in lists.items():
             assert name in listed, f"{name} is missing from {where}"

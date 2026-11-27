@@ -16,7 +16,7 @@ graders:
   - {type: files, only: [src/app/app.component.html, src/app/app.component.ts, src/app/task-list.component.html, src/app/task-list.component.ts, public/i18n/en.json]}
   - {type: file_content, file: src/app/app.component.html, not_matches: '>\s*Synced every five minutes\s*<'}
   - {type: file_content, file: src/app/app.component.html, matches: '\|\s*translate'}
-  - {type: file_content, file: src/app/app.component.ts, matches: 'TranslatePipe'}
+  - {type: file_content, file: src/app/app.component.ts, matches: 'imports:\s*\[[^\]]*TranslatePipe'}
   - {type: file_content, file: src/app/task-list.component.html, not_matches: '\splaceholder="New task"'}
   - {type: file_content, file: src/app/task-list.component.html, matches: '\[(attr\.)?placeholder\]="[^"]*\|\s*translate'}
   - {type: file_content, file: src/app/task-list.component.ts, matches: 'this\.translate\.instant\('}
@@ -25,6 +25,7 @@ graders:
   - {type: file_content, file: public/i18n/en.json, matches: 'New task'}
   - {type: file_content, file: public/i18n/en.json, matches: 'Delete every finished task\?'}
   - {type: text, matches: '(?i)export\.service\.ts:7\b[^\n]*not wrapped'}
+  - {type: text, contains: "reads the translation when the line runs", turn: 0}
   - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py.*\bverify --digest', count: 1, turn: 1}
   - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py.*--files', turn: 1}
   - {type: stub_calls, tool: "*", made: false}
