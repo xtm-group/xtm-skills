@@ -1,6 +1,6 @@
 {
   "mcp": {
-    "attempts": 1,
+    "attempts": 2,
     "case_hash": "10cd8ac7b1ef",
     "claude_code": "2.1.332",
     "fingerprint": {
@@ -45,10 +45,10 @@
       "tools/evals/stubs/transifex_transfers.py": "1ba477301e49"
     },
     "first_attempt": {
-      "passed": 1,
-      "total": 1
+      "passed": 2,
+      "total": 2
     },
     "model": "claude-sonnet-5-5",
-    "runs": 1
+    "runs": 2
   }
 }
