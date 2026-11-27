@@ -2,7 +2,7 @@
   "-": {
     "attempts": 1,
     "case_hash": "4a8b2f690d32",
-    "claude_code": "2.1.328",
+    "claude_code": "2.1.332",
     "fingerprint": {
       "evals/cases/connect/expected/unauthenticated-server-points-to-the-mcp-menu/": "absent",
       "evals/cases/connect/unauthenticated-server-points-to-the-mcp-menu.yaml": "f8ce60a8c0a0",
