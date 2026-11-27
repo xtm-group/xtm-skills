@@ -12,15 +12,15 @@ You’ll need Claude Code, Python 3.9 or later on your PATH, and a [Transifex ac
 
    ```text
    /plugin marketplace add xtm-group/transifex-localization-skills
-   /plugin install transifex@transifex-localization-skills
+   /plugin install xtm-transifex@xtm-skills
    ```
 
-2. Run `/mcp`, select `plugin:transifex:transifex`, and choose **Authenticate**. Finish signing in in your browser.
+2. Run `/mcp`, select `plugin:xtm-transifex:transifex`, and choose **Authenticate**. Finish signing in in your browser.
 3. Try **“Check my locale files and summarize any issues. Don’t change any files.”**
 
 To set up the full workflow, ask **“Localize this app with Transifex.”** Claude inspects the repository, shows the setup options that fit, and asks which one you want and whether to include context for translators. It then presents a plan for your approval. You can approve the whole plan, approve selected steps, or skip a step.
 
-The marketplace install bundles the skills and configures the Transifex MCP server. `xtm-group/transifex-localization-skills` is the GitHub repository and `transifex-localization-skills` is the marketplace name used in the install command.
+The marketplace install bundles the skills and configures the Transifex MCP server. `xtm-group/transifex-localization-skills` is the GitHub repository and `xtm-skills` is the marketplace name used in the install command.
 
 ## Example prompts
 
@@ -75,13 +75,13 @@ Browser sign-in is the default. For token-based authentication, [create a Transi
 To update the plugin, refresh the marketplace and then update the plugin. Run these commands from your shell:
 
 ```sh
-claude plugin marketplace update transifex-localization-skills
-claude plugin update transifex@transifex-localization-skills
+claude plugin marketplace update xtm-skills
+claude plugin update xtm-transifex@xtm-skills
 ```
 
 Restart your session to apply the update.
 
-- **Plugin missing from `/plugin`** — Check whether `transifex-localization-skills` appears under **Marketplaces** and whether `transifex` is enabled for your installation scope.
+- **Plugin missing from `/plugin`** — Check whether `xtm-skills` appears under **Marketplaces** and whether `xtm-transifex` is enabled for your installation scope.
 - **MCP server missing from `/mcp`** — Confirm the plugin is enabled, then reload plugins or start a new session.
 - **Locale-file checks fail to start** — Check that Python 3.9 or later is on the PATH used to launch Claude Code.
 
