@@ -27,7 +27,7 @@
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
       "plugin/skills/connect/": "b49bacf10ce8",
-      "plugin/skills/localization-checks/": "1b0082e84122",
+      "plugin/skills/localization-checks/": "75074bd8e43f",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
