@@ -1,6 +1,6 @@
 {
   "-": {
-    "attempts": 1,
+    "attempts": 4,
     "case_hash": "d446b1b0706b",
     "claude_code": "2.1.332",
     "fingerprint": {
@@ -11,13 +11,13 @@
       "evals/stub-states/notes-unlocalized.json": "d4bd79094b41",
       "plugin/.claude-plugin/plugin.json": "6750989bc7b1",
       "plugin/.mcp.json": "f4573cdc19e4",
-      "plugin/skills/localization-checks/": "01599caffa2b"
+      "plugin/skills/localization-checks/": "edbcc64c24fd"
     },
     "first_attempt": {
-      "passed": 1,
-      "total": 1
+      "passed": 2,
+      "total": 3
     },
     "model": "claude-sonnet-5-5",
-    "runs": 1
+    "runs": 2
   }
 }
