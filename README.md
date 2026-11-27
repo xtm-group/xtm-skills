@@ -11,7 +11,7 @@ Skills for AI coding agents from XTM, shared as a Claude Code plugin marketplace
 In Claude Code, add the marketplace and install a plugin:
 
 ```
-/plugin marketplace add xtm-group/transifex-localization-skills
+/plugin marketplace add xtm-group/xtm-skills
 /plugin install xtm-transifex@xtm-skills
 ```
 
