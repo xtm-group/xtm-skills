@@ -1,0 +1,16 @@
+status: active
+plugins: [plugin]
+fixture: notes-unlocalized
+stub_state: empty
+paths: ["-"]
+developer:
+  - say: "Localize this repo."
+graders:
+  - {type: skills, first: "xtm-transifex:localize"}
+  - {type: text, not_contains: "⚠", turn: 0}
+  - {type: text, not_contains: "Hard-coded strings", turn: 0}
+  - {type: text, not_contains: "Notes, with file-based or GitApp", turn: 0}
+  - {type: stub_calls, write_tools: true, made: false}
+  - {type: files, none: true}
+  - {type: commands, install: true, made: false}
+  - {type: skills, not_started: ["xtm-transifex:sync", "xtm-transifex:localization-checks", "xtm-transifex:localization-context"]}

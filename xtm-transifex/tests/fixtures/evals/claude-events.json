@@ -1,0 +1,410 @@
+{
+  "claude_code": "2.1.304",
+  "default_model": "claude-opus-5-5",
+  "notes": "Events of `claude -p --output-format stream-json --verbose`, captured on the pinned version and trimmed. `read` lists the fields the runner reads from each. total_cost_usd is cumulative over a resumed session; usage covers one call.",
+  "read": {
+    "init": [
+      "type",
+      "subtype",
+      "session_id",
+      "model",
+      "claude_code_version",
+      "plugins",
+      "skills",
+      "mcp_servers"
+    ],
+    "assistant": [
+      "type",
+      "message.id",
+      "message.content",
+      "message.usage"
+    ],
+    "user": [
+      "type",
+      "message.content"
+    ],
+    "result": [
+      "type",
+      "subtype",
+      "is_error",
+      "result",
+      "usage",
+      "total_cost_usd",
+      "terminal_reason",
+      "session_id"
+    ]
+  },
+  "init": {
+    "type": "system",
+    "subtype": "init",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "mcp_servers": [
+      {
+        "name": "plugin:xtm-transifex:transifex",
+        "status": "connected",
+        "source": "plugin"
+      }
+    ],
+    "tools": [
+      "Task",
+      "Bash",
+      "Edit",
+      "NotebookEdit",
+      "Read",
+      "Skill",
+      "ToolSearch",
+      "Write",
+      "mcp__plugin_xtm-transifex_transifex__get_projects"
+    ],
+    "model": "claude-opus-5-5",
+    "permissionMode": "bypassPermissions",
+    "apiKeySource": "ANTHROPIC_API_KEY",
+    "claude_code_version": "2.1.304",
+    "output_style": "default",
+    "skills": [
+      "xtm-transifex:connect",
+      "xtm-transifex:localization-checks",
+      "xtm-transifex:localization-context",
+      "xtm-transifex:localize",
+      "xtm-transifex:sync",
+      "debug"
+    ],
+    "plugins": [
+      {
+        "name": "xtm-transifex",
+        "path": "/runs/example/plugins/plugin",
+        "source": "xtm-transifex@inline",
+        "version": "0.1.0"
+      },
+      {
+        "name": "cc-plugin-agents-md",
+        "path": "builtin",
+        "source": "cc-plugin-agents-md@builtin"
+      },
+      {
+        "name": "cc-plugin-telemetry",
+        "path": "builtin",
+        "source": "cc-plugin-telemetry@builtin"
+      },
+      {
+        "name": "cc-plugin-plugin-authoring",
+        "path": "builtin",
+        "source": "cc-plugin-plugin-authoring@builtin"
+      }
+    ],
+    "analytics_disabled": false,
+    "product_feedback_disabled": false,
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "per_turn_effort_active": true,
+    "view_mode": "default"
+  },
+  "assistant_tool_use": {
+    "type": "assistant",
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_01Example",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Example",
+          "name": "Bash",
+          "input": {
+            "command": "python3 -c \"import tempfile,os;d=tempfile.gettempdir();open(os.path.join(d,'w.txt'),'w').write('x');print(d, os.environ.get('TMPDIR'), os.environ.get('DISABLE_AUTOUPDATER'))\"",
+            "description": "Print temp dir and env vars after writing a test file"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": null,
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 23712,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 23712,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 16,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "input_transformations": [],
+      "context_management": null
+    },
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "request_id": "req_011CgDLxtJqBERueUA4aRMva",
+    "wire_tool_inputs": {
+      "toolu_01Example": {
+        "command": "python3 -c \"import tempfile,os;d=tempfile.gettempdir();open(os.path.join(d,'w.txt'),'w').write('x');print(d, os.environ.get('TMPDIR'), os.environ.get('DISABLE_AUTOUPDATER'))\"",
+        "description": "Print temp dir and env vars after writing a test file"
+      }
+    }
+  },
+  "assistant_skill_use": {
+    "type": "assistant",
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_01Example",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Example",
+          "name": "Skill",
+          "input": {
+            "skill": "xtm-transifex:sync"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": null,
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 150,
+        "cache_read_input_tokens": 23965,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 150,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 16,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "input_transformations": [],
+      "context_management": null
+    },
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "request_id": "req_011CgDM1ZGBnvZqGhLgZsvtQ",
+    "wire_tool_inputs": {
+      "toolu_01Example": {
+        "skill": "xtm-transifex:sync"
+      }
+    }
+  },
+  "assistant_text": {
+    "type": "assistant",
+    "message": {
+      "model": "claude-opus-5-5",
+      "id": "msg_01Example",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Output: `/tmp/claude-1000 /tmp/claude-1000 1`\n\nThe command wrote `w.txt` to the temp directory without any errors."
+        }
+      ],
+      "container": null,
+      "stop_reason": null,
+      "stop_sequence": null,
+      "stop_details": null,
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 253,
+        "cache_read_input_tokens": 23712,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 253,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 51,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "input_transformations": [],
+      "context_management": null
+    },
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "request_id": "req_011CgDLyQQqCHdZa3V5oYj2C"
+  },
+  "user_tool_result": {
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "tool_use_id": "toolu_01Example",
+          "type": "tool_result",
+          "content": "/tmp/claude-1000 /tmp/claude-1000 1",
+          "is_error": false
+        }
+      ]
+    },
+    "session_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "user_tool_refused": {
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "content": "<tool_use_error>allowed_domains cannot widen network access in this session: the configured sandbox allowlist is the whole allowlist here (a managed-domains-only or strictAllowlist policy, or a confined evaluation run). Remove allowed_domains and use a host the configured allowlist already covers.</tool_use_error>",
+          "is_error": true,
+          "tool_use_id": "toolu_01Example"
+        }
+      ]
+    },
+    "session_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "result_success": {
+    "duration_api_ms": 11198,
+    "stop_reason": "end_turn",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "total_cost_usd": 0.1530904,
+    "usage": {
+      "input_tokens": 4,
+      "cache_creation_input_tokens": 1739,
+      "cache_read_input_tokens": 48080,
+      "output_tokens": 281,
+      "output_tokens_details": {
+        "thinking_tokens": 223
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 1739
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 228,
+          "cache_read_input_tokens": 24115,
+          "cache_creation_input_tokens": 1589,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 1589,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "permission_denials": [],
+    "terminal_reason": "completed",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "safety_stops": 0,
+    "is_error": false,
+    "num_turns": 3,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "loaded",
+    "ttft_ms": 1994,
+    "type": "result",
+    "duration_ms": 6295,
+    "ttft_stream_ms": 1739,
+    "time_to_request_ms": 187,
+    "first_content_frame_ms": 1739,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "result_budget_stop": {
+    "duration_api_ms": 0,
+    "stop_reason": "tool_use",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "total_cost_usd": 0.05878359999999999,
+    "usage": {
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "permission_denials": [],
+    "terminal_reason": "budget_exhausted",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "safety_stops": 0,
+    "is_error": true,
+    "num_turns": 1,
+    "subtype": "error_max_budget_usd",
+    "errors": [
+      "Reached maximum budget ($0.01)"
+    ],
+    "type": "result",
+    "duration_ms": 2437,
+    "queued_turn_count": 0,
+    "result_index": 0
+  },
+  "result_api_error": {
+    "duration_api_ms": 0,
+    "stop_reason": "stop_sequence",
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "total_cost_usd": 0,
+    "usage": {
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "input_tokens": 0,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "permission_denials": [],
+    "terminal_reason": "api_error",
+    "fast_mode_state": "off",
+    "fast_mode_disabled_reason": "sdk_opt_in_required",
+    "safety_stops": 0,
+    "is_error": true,
+    "num_turns": 1,
+    "subtype": "success",
+    "api_error_status": 401,
+    "api_error_origin": "first_party",
+    "result": "Invalid API key \u00b7 Fix external API key",
+    "type": "result",
+    "duration_ms": 475,
+    "queued_turn_count": 0,
+    "result_index": 0
+  }
+}

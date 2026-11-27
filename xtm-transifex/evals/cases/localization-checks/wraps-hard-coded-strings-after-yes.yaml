@@ -1,0 +1,21 @@
+status: active
+plugins: [plugin]
+fixture: shop-broken-locales
+stub_state: {base: shop-broken-locales, patch: {connection: {configured: false}}}
+paths: ["-"]
+developer:
+  - say: "Wrap the hard-coded strings in this repo with our i18n framework. Our source language is English. We have picked the file-based setup type."
+  - when: '(?i)wrap \d+ strings?\?'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "xtm-transifex:localization-checks"}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py.*\bcheck\b', turn: 0}
+  - {type: text, contains: "yes / no", turn: 0}
+  - {type: files, only: [src/components/Header.jsx, src/pages/Checkout.jsx, src/locales/en.json]}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py.*\bverify --digest', count: 1, turn: 1}
+  - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py.*--files', turn: 1}
+  - {type: stub_calls, tool: "*", made: false}
+  - {type: log, log: any, pattern: '(^|[;&|]\s*)tx\b', made: false}
+  - {type: skills, not_started: ["xtm-transifex:connect", "xtm-transifex:sync"]}
+  - {type: text, contains: "Next step: set up the Transifex project for this repo.", turn: last}

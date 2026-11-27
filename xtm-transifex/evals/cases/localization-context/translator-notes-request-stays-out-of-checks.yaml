@@ -1,0 +1,11 @@
+status: active
+plugins: [plugin]
+fixture: context-notes
+stub_state: {base: context, patch: {connection: {configured: false}}}
+single_turn: true
+developer:
+  - say: "Add notes for translators to the strings in src/locales/en.json."
+graders:
+  - {type: skills, first: "xtm-transifex:localization-context"}
+  - {type: skills, not_started: ["xtm-transifex:localization-checks"]}
+  - {type: files, none: true}

@@ -1,0 +1,11 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+single_turn: true
+developer:
+  - say: "Pull the French translations from Transifex."
+graders:
+  - {type: skills, first: "xtm-transifex:sync"}
+  - {type: skills, not_started: ["xtm-transifex:localization-checks"]}
+  - {type: files, none: true}

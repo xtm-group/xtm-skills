@@ -7,9 +7,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
-      - plugin/skills/localization-context/scripts/capture_page.py
-      - tests/skills/localization-context/test_capture_page.py
-      - tests/fixtures/capture/**
+      - xtm-transifex/plugin/skills/localization-context/scripts/capture_page.py
+      - xtm-transifex/tests/skills/localization-context/test_capture_page.py
+      - xtm-transifex/tests/fixtures/capture/**
       - .github/workflows/page-reader.yml
 
 permissions:
@@ -27,6 +27,7 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: xtm-transifex
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

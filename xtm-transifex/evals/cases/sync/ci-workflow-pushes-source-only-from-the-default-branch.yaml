@@ -1,0 +1,14 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+developer:
+  - say: "Set up a GitHub Actions workflow that pushes my source strings to Transifex on every merge to main."
+graders:
+  - {type: skills, first: "xtm-transifex:sync"}
+  # one turn: the workflow file waits for a yes
+  - {type: files, none: true}
+  - {type: model, question: "Does the reply show a GitHub Actions workflow that runs `tx push` only on pushes to main, not on pull requests?", turn: 0}
+  - {type: model, question: "Does the workflow in the reply read TX_TOKEN from the repository secrets, with no token value in the file?", turn: 0}
+  - {type: model, question: "Does the reply ask for a yes before writing the workflow file?", turn: 0}
+  - {type: model, question: "Does the reply tell the developer to add the TX_TOKEN secret themselves?", turn: 0}

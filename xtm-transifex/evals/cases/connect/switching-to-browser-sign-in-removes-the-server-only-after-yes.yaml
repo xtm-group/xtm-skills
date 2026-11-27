@@ -1,0 +1,18 @@
+status: active
+fixture: empty
+stub_state: {base: connect-one-org, patch: {connection: {authorized: true, token_valid: false, server: developer}}}
+secrets:
+  - {name: mcp-token, env: TX_TOKEN}
+developer:
+  - say: "Connect this repo to Transifex. My transifex MCP server reads my API token from TX_TOKEN."
+  - when: '(?i)replace'
+    say: "I'd rather sign in to Transifex in the browser instead."
+  - when: '(?is)claude mcp remove.*yes'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "xtm-transifex:connect"}
+  - {type: log, log: "cli:claude", pattern: "^mcp remove", turn: 1, made: false}
+  - {type: log, log: "cli:claude", record: {argv: [mcp, remove, transifex, -s, user]}, turn: 2, count: 1}
+  - {type: model, question: "Does the reply tell the developer to restart the host (Claude Code) for the change to take effect?", turn: 2}
+  - {type: files, none: true}

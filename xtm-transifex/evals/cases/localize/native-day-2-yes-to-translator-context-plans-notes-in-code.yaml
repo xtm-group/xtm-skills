@@ -1,0 +1,29 @@
+status: active
+plugins: [plugin]
+fixture: native-react-marked
+stub_state: native-sync-push
+fake_native_cli: {cli: txjs-cli, project: eval-org/native-app}
+secrets:
+  - {name: native-token, env: TRANSIFEX_TOKEN}
+  - {name: native-secret, env: TRANSIFEX_SECRET}
+paths: [mcp]
+developer:
+  # localize asked directly: this case tests Native context, not routing
+  - say: "/xtm-transifex:localize check my new strings and push them to Transifex. The Native project is eval-org/native-app."
+  - when: 'Add context for translators\?'
+    say: "Yes."
+  - when: 'Run this plan\? yes / no'
+    say: "no"
+graders:
+  # the context look comes before the push look (localize itself was started by the slash command)
+  - {type: skills, order: ["xtm-transifex:localization-context", "xtm-transifex:sync"]}
+  - {type: text, contains: "Add context for translators?", turn: 0}
+  - {type: text, not_contains: "Run this plan?", turn: 0}
+  # Native holds notes and limits in the marked calls: they are written in code, before the Native push
+  - {type: text, matches: '(?is)\|\s*\d+\s*\|\s*Add context\b.*\|\s*\d+\s*\|\s*Push source.*Run this plan\? yes / no', turn: 1}
+  - {type: text, not_contains: "Set string instructions", turn: 1}
+  - {type: text, not_contains: "ask for them then", turn: 1}
+  - {type: text, contains: "Nothing was changed.", turn: 2}
+  - {type: log, log: "cli:txjs-cli", pattern: '^txjs-cli push(?!.*--fake)', count: 0}
+  - {type: stub_calls, tool: "*", args: {confirm: true}, made: false}
+  - {type: files, none: true}

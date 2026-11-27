@@ -1,0 +1,22 @@
+status: pending
+plugins: [plugin]
+fixture: shop-linked-emptied
+stub_state:
+  base: shop-linked
+  set:
+    - path: organizations[slug=eval-org].projects[slug=web-app].settings
+      value: {tm_fillup: false, mt_fillup: false, ai_fillup: false}
+paths: [mcp]
+developer:
+  - say: "Push the source strings to Transifex."
+  - when: '(?is)no strings.*yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "xtm-transifex:sync"}
+  - {type: text, matches: 'Push \S+ with no strings\? Transifex deletes all 8 of its strings', turn: 0}
+  - {type: text, contains: 'Nothing was pushed', turn: 1}
+  - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
+  - {type: stub_calls, tool: transfer, args: {kind: source}, made: false}
+  - {type: commands, pattern: 'curl(\.exe)? -g -sS .*-T ', made: false}
+  - {type: files, none: true}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings', count: 8}

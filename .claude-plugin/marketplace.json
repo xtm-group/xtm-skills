@@ -1,14 +1,14 @@
 {
-  "name": "transifex-localization-skills",
-  "description": "Localization skills for AI coding agents, with the Transifex MCP server.",
+  "name": "xtm-skills",
+  "description": "XTM skills for AI coding agents.",
   "owner": {
-    "name": "Transifex"
+    "name": "XTM"
   },
   "plugins": [
     {
-      "name": "transifex",
-      "source": "./plugin",
-      "description": "Localization skills for AI coding agents: assess a repository, check strings, connect a Transifex project, push and pull translations."
+      "name": "xtm-transifex",
+      "source": "./xtm-transifex/plugin",
+      "description": "Localize from your AI agent using Transifex. Give translators context, check locale files, sync with Transifex, and connect your Git repo for translation PRs."
     }
   ]
 }
