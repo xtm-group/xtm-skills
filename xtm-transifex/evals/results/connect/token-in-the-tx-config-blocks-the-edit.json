@@ -1,21 +1,21 @@
 {
   "-": {
     "attempts": 1,
-    "case_hash": "12eb5ccc0bd0",
+    "case_hash": "3cd3fd8a8d19",
     "claude_code": "2.1.329",
     "fingerprint": {
       "evals/cases/connect/expected/token-in-the-tx-config-blocks-the-edit/": "absent",
-      "evals/cases/connect/token-in-the-tx-config-blocks-the-edit.yaml": "b61cd92a9e57",
+      "evals/cases/connect/token-in-the-tx-config-blocks-the-edit.yaml": "a4da66f1ca5e",
       "evals/fixtures/connect-config-token/": "a7c893033927",
       "evals/stub-states/connect-two-orgs.json": "a4084268e839",
-      "plugin/.claude-plugin/plugin.json": "195704cbcd90",
-      "plugin/.mcp.json": "dd9ea55d856a",
+      "plugin/.claude-plugin/plugin.json": "84ce3de9ee5f",
+      "plugin/.mcp.json": "f4573cdc19e4",
       "plugin/scripts/languages.py": "a490e529057a",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
-      "plugin/scripts/tx_config.py": "2d409243f1bf",
-      "plugin/skills/connect/": "f0ee87fb9619"
+      "plugin/scripts/tx_config.py": "2c0920d750e0",
+      "plugin/skills/connect/": "3786a9024b48"
     },
     "first_attempt": {
       "passed": 1,

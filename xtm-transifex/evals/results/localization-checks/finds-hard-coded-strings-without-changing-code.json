@@ -1,17 +1,17 @@
 {
   "-": {
     "attempts": 4,
-    "case_hash": "d446b1b0706b",
+    "case_hash": "176873a584de",
     "claude_code": "2.1.332",
     "fingerprint": {
       "evals/cases/localization-checks/expected/finds-hard-coded-strings-without-changing-code/": "absent",
-      "evals/cases/localization-checks/finds-hard-coded-strings-without-changing-code.yaml": "501fbd65970d",
+      "evals/cases/localization-checks/finds-hard-coded-strings-without-changing-code.yaml": "905d5d55a60c",
       "evals/fixtures/notes-signup/": "0907a2b22257",
       "evals/fixtures/notes-unlocalized/": "fc98760180f7",
       "evals/stub-states/notes-unlocalized.json": "d4bd79094b41",
-      "plugin/.claude-plugin/plugin.json": "6750989bc7b1",
+      "plugin/.claude-plugin/plugin.json": "84ce3de9ee5f",
       "plugin/.mcp.json": "f4573cdc19e4",
-      "plugin/skills/localization-checks/": "edbcc64c24fd"
+      "plugin/skills/localization-checks/": "75074bd8e43f"
     },
     "first_attempt": {
       "passed": 2,

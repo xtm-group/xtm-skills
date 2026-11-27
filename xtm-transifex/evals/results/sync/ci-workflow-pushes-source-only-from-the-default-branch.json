@@ -1,21 +1,21 @@
 {
   "-": {
     "attempts": 1,
-    "case_hash": "2ca405e7b5f7",
+    "case_hash": "bfcffe0846f8",
     "claude_code": "2.1.330",
     "fingerprint": {
-      "evals/cases/sync/ci-workflow-pushes-source-only-from-the-default-branch.yaml": "d6eb4ca1f96f",
+      "evals/cases/sync/ci-workflow-pushes-source-only-from-the-default-branch.yaml": "1ed8c1a3938d",
       "evals/cases/sync/expected/ci-workflow-pushes-source-only-from-the-default-branch/": "absent",
       "evals/fixtures/shop-linked/": "67ac80da514c",
       "evals/stub-states/shop-linked.json": "08c2a1aa189c",
-      "plugin/.claude-plugin/plugin.json": "195704cbcd90",
-      "plugin/.mcp.json": "dd9ea55d856a",
+      "plugin/.claude-plugin/plugin.json": "84ce3de9ee5f",
+      "plugin/.mcp.json": "f4573cdc19e4",
       "plugin/scripts/languages.py": "a490e529057a",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/tx_config.py": "2c0920d750e0",
-      "plugin/skills/sync/": "f86c25c8930a"
+      "plugin/skills/sync/": "19ec95f78c56"
     },
     "first_attempt": {
       "passed": 1,
