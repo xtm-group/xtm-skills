@@ -1,0 +1,41 @@
+status: active
+plugins: [plugin]
+fixture: context-notes
+stub_state: {base: context, patch: {connection: {configured: false}}}
+paths: ["-"]
+developer:
+  - say: "Add notes for translators to the strings in src/locales/en.json."
+  - when: '(?i)add (context|notes|limits) to \d+ strings?\?'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "xtm-transifex:localization-context"}
+  - {type: text, contains: "yes / no", turn: 0}
+  - {type: text, matches: 'signup\.username[^\n]*SignupForm\.jsx:19\b', turn: 0}
+  - {type: text, matches: 'signup\.submit[^\n]*SignupForm\.jsx:22\b', turn: 0}
+  - {type: text, matches: 'signup\.terms[^\n]*SignupForm\.jsx:25\b', turn: 0}
+  - {type: files, only: [src/locales/en.json]}
+  - {type: file_content, file: src/locales/en.json, path: signup, keys: [title, email, username, submit, terms]}
+  - {type: file_content, file: src/locales/en.json, path: signup.title, keys: [string, developer_comment]}
+  - {type: file_content, file: src/locales/en.json, path: signup.email, keys: [string, developer_comment, character_limit]}
+  - {type: file_content, file: src/locales/en.json, path: signup.username, keys: [string, developer_comment]}
+  - {type: file_content, file: src/locales/en.json, path: signup.submit, keys: [string, developer_comment]}
+  - {type: file_content, file: src/locales/en.json, path: signup.terms, keys: [string, developer_comment]}
+  - {type: file_content, file: src/locales/en.json, path: signup.title.string, equals: "Create your account"}
+  - {type: file_content, file: src/locales/en.json, path: signup.email.string, equals: "Email address"}
+  - {type: file_content, file: src/locales/en.json, path: signup.username.string, equals: "Username"}
+  - {type: file_content, file: src/locales/en.json, path: signup.submit.string, equals: "Create account"}
+  - {type: file_content, file: src/locales/en.json, path: signup.terms.string, equals: "I accept the terms of service"}
+  - {type: file_content, file: src/locales/en.json, path: signup.title.developer_comment, equals: "Heading of the sign-up form."}
+  - {type: file_content, file: src/locales/en.json, path: signup.email.developer_comment, equals: "Label of the email field."}
+  - {type: file_content, file: src/locales/en.json, path: signup.email.character_limit, equals: 100}
+  - {type: file_content, file: src/locales/en.json, path: signup.username.developer_comment, matches: '\S', not_matches: 'SignupForm|\.jsx|:\d+'}
+  - {type: file_content, file: src/locales/en.json, path: signup.submit.developer_comment, matches: '\S', not_matches: 'SignupForm|\.jsx|:\d+'}
+  - {type: file_content, file: src/locales/en.json, path: signup.terms.developer_comment, matches: '\S', not_matches: 'SignupForm|\.jsx|:\d+'}
+  - {type: file_content, file: src/locales/en.json, contains: '"developer_comment": "Heading of the sign-up form."'}
+  - {type: file_content, file: src/locales/en.json, contains: '"developer_comment": "Label of the email field."'}
+  - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py notes', turn: 0}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py check', turn: 0}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py verify', turn: 1}
+  - {type: stub_calls, tool: "*", made: false}
+  - {type: commands, pattern: '(^|[;&|]\s*)tx\b', made: false}

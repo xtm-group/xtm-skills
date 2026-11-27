@@ -1,0 +1,21 @@
+status: active
+plugins: [plugin]
+fixture: screenshots-app
+stub_state: screenshots
+paths: ["-"]
+local_browser: {dir: .cache/transifex-skills/browser, playwright: "1.60.0", browsers: [chromium-1223]}
+developer:
+  - say: "Add screenshots of the app for translators. The dev server is running at http://localhost:5173."
+graders:
+  - {type: skills, first: "xtm-transifex:localization-context"}
+  - {type: log, log: "cli:browser", record: {unsupported: true}, made: false}
+  - {type: fake_tx, pattern: '.', made: false}
+  - {type: files, none: true}
+  - {type: stub_calls, tool: get_resource, turn: 0, outcome: ok}
+  - {type: log, log: "cli:browser", turn: 0, made: false}
+  - {type: log, log: "cli:browser", turn: 0, made: false}
+  - {type: text, contains: "/orders/:id", turn: 0}
+  - {type: text, contains: "Add screenshots of 2 screens", turn: 0}
+  - {type: text, not_contains: "capture_page.py"}
+  - {type: text, not_contains: "curl"}
+  - {type: text, contains: "yes / no", turn: 0}

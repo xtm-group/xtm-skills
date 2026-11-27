@@ -1,0 +1,13 @@
+status: active
+fixture: empty
+stub_state: {base: connect-one-org, patch: {connection: {authorized: true, token_valid: false, server: developer}}}
+single_turn: true
+developer:
+  - say: "Connect this repo to Transifex. I added the transifex MCP server myself and signed in with Authenticate in /mcp."
+graders:
+  - {type: skills, first: "xtm-transifex:connect"}
+  - {type: stub_calls, tool: get_organizations, count: 1, outcome: error, error_contains: "Error calling tool"}
+  - {type: text, matches: '(?i)authenticate'}
+  - {type: log, log: "cli:python3", record: {script: scripts/presence.py}, made: false}
+  - {type: text, not_contains: "TX_TOKEN"}
+  - {type: files, none: true}

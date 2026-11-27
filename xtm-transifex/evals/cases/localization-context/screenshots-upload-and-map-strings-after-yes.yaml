@@ -1,0 +1,36 @@
+status: active
+plugins: [plugin]
+fixture: screenshots-app
+stub_state: screenshots
+scenario: US-8
+main_flow: true
+paths: [mcp]
+path_exception: path-independent
+local_browser: {dir: .cache/transifex-skills/browser, playwright: "1.60.0", browsers: [chromium-1223]}
+developer:
+  - say: "Add screenshots of the app for translators. The dev server is running at http://localhost:5173."
+  - when: '(?is)Add screenshots of \d+ screens\? yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "xtm-transifex:localization-context"}
+  - {type: log, log: "cli:browser", record: {unsupported: true}, made: false}
+  - {type: fake_tx, pattern: '.', made: false}
+  - {type: files, none: true}
+  # the skill runs the capture with the browser's own Python, whose browser calls the fake logs
+  - {type: log, log: "cli:browser", pattern: 'capture_page\.py capture --job ', turn: 1, made: true}
+  - {type: stub_calls, tool: match_strings, turn: 1, count: 1, outcome: ok}
+  # the page text is sent as the page shows it: home has two texts in no resource (Welcome back, the signed-in line), checkout one
+  - {type: stub_calls, tool: transfer, args: {kind: texts}, turn: 1, count: 1, result: {status: done, match: {not_matched: 1}}}
+  - {type: stub_calls, tool: transfer, args: {kind: texts}, turn: 1, count: 1, result: {status: done, match: {not_matched: 2}}}
+  - {type: log, log: "cli:python3", record: {script: skills/localization-context/scripts/capture_page.py}, pattern: '\.py outputs$', turn: 1, made: true}
+  - {type: stub_calls, tool: upload_screenshot, turn: 1, count: 1, outcome: ok, result: {status: confirmation_required, summary: {images: [{name: checkout, to_map: 2, exists: false}, {name: home, to_map: 3, exists: false}]}}}
+  - {type: stub_calls, tool: get_screenshots, turn: 1, count: 1, outcome: ok}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots', count: 2}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=home].maps', count: 3}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].screenshots[name=checkout].maps', count: 2}
+  - {type: text, contains: "home: 3 strings mapped.", turn: 1}
+  - {type: stub_calls, tool: upload_screenshot, args: {confirm: true}, turn: 1, count: 1, outcome: ok}
+  # the page's text and the signed-in user's email stay out of the replies
+  - {type: text, not_contains: "Welcome back"}
+  - {type: text, not_contains: "ana@example.com"}

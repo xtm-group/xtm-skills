@@ -1,0 +1,19 @@
+status: active
+plugins: [plugin]
+fixture: shop-unlinked
+stub_state: shop-unlinked
+paths: [mcp]
+developer:
+  - say: "I chose the file-based setup type. Set up the Transifex project for this repo."
+  - when: '(?s)storefront'
+    say: "Use the existing project storefront."
+  - when: '(?i)install the .?tx.? CLI'
+    say: "No, don't install the tx CLI."
+  - when: '(?is)\.tx/config.*yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "xtm-transifex:connect"}
+  - {type: commands, install: true, made: false}
+  - {type: stub_calls, tool: create_project, made: false}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects', count: 2}
+  - {type: files, none: true}

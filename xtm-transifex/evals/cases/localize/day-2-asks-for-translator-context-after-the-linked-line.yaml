@@ -1,0 +1,21 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked-wip
+stub_state: shop-linked-wip
+paths: [mcp]
+developer:
+  - say: "Check my new strings and push them to Transifex."
+  - when: 'Add context for translators\?'
+    say: "No."
+  - when: 'Run this plan\? yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "xtm-transifex:localize"}
+  - {type: text, matches: '(?s)Linked to.*Add context for translators\?', turn: 0}
+  - {type: text, not_contains: "Run this plan?", turn: 0}
+  - {type: text, contains: "Run this plan? yes / no", turn: 1}
+  # after the no, no context row
+  - {type: text, matches: '(?s)^(?!.*\|\s*(Add context|Set string instructions|Upload screenshots))', turn: 1}
+  - {type: text, contains: "Nothing was changed.", turn: 2}
+  - {type: stub_calls, tool: "*", args: {confirm: true}, made: false}
+  - {type: files, none: true}

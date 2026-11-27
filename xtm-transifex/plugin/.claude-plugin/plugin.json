@@ -1,0 +1,17 @@
+{
+  "name": "xtm-transifex",
+  "version": "1.0.0",
+  "description": "Localize from your AI agent using Transifex. Give translators context, check locale files, sync with Transifex, and connect your Git repo for translation PRs.",
+  "author": {
+    "name": "Transifex"
+  },
+  "skills": [
+    "./skills/localize",
+    "./skills/localization-checks",
+    "./skills/localization-context",
+    "./skills/connect",
+    "./skills/sync",
+    "./skills/feedback"
+  ],
+  "mcpServers": "./.mcp.json"
+}

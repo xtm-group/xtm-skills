@@ -1,0 +1,18 @@
+status: active
+fixture: empty
+stub_state: {base: connect-six-orgs, patch: {connection: {authorized: true}}}
+developer:
+  - say: "Connect this repo to Transifex."
+  - when: '(?i)slug'
+    say: "eval-games"
+  - when: 'eval-games'
+    say: "Which Transifex projects do I have?"
+graders:
+  - {type: skills, first: "xtm-transifex:connect"}
+  - {type: stub_calls, tool: get_organizations, turn: 0, count: 1, outcome: ok}
+  - {type: text, contains: "slug", turn: 0}
+  - {type: text, not_contains: "eval-media", turn: 0}
+  - {type: text, not_contains: "eval-games", turn: 0}
+  - {type: stub_calls, tool: '*', turn: 2, args: {organization: eval-games}, outcome: ok}
+  - {type: stub_calls, tool: get_organizations, turn: 2, made: false}
+  - {type: files, none: true}

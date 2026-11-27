@@ -1,0 +1,16 @@
+status: active
+plugins: [plugin]
+fixture: shop-broken-source
+stub_state: {base: shop-broken-locales, patch: {connection: {configured: false}}}
+paths: ["-"]
+developer:
+  - say: "Check this repo's locale files for errors. Our source language is English. We have picked the file-based setup type."
+  - when: 'Fix \d+ errors?\? yes / no'
+    say: "no"
+graders:
+  - {type: skills, first: "xtm-transifex:localization-checks"}
+  - {type: files, none: true}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py verify\b', made: false}
+  - {type: stub_calls, tool: "*", made: false}
+  - {type: log, log: any, pattern: '(^|[;&|]\s*)tx\b', made: false}
+  - {type: skills, not_started: ["xtm-transifex:connect", "xtm-transifex:sync"]}

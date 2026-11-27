@@ -1,0 +1,33 @@
+status: pending
+plugins: [plugin]
+fixture: shop-linked-wip
+stub_state:
+  base: shop-linked-wip
+  set:
+    - path: organizations[slug=eval-org].projects[slug=web-app].settings
+      value: {tm_fillup: false, mt_fillup: false, ai_fillup: false}
+    - path: organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=nav.cart].translations.de
+      value: null
+    - path: organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=cart.items].translations.de
+      value: null
+    - path: organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=cart.empty].translations.de
+      value: null
+paths: [cli, mcp]
+scenario: US-4
+main_flow: true
+measures: {operation: pull_translations, first: 0, last: 1}
+developer:
+  - say: "Pull the French translations from Transifex."
+  - when: '(?is)src/locales/fr\.json.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "xtm-transifex:sync"}
+  - {type: stub_calls, tool: get_project_language_stats, turn: 0, count: 1}
+  - {type: text, matches: 'fr\D{0,20}100\s*%', turn: 0}
+  - {type: text, matches: 'de\D{0,20}38\s*%', turn: 0}
+  - {type: text, contains: "greeting", turn: 0}
+  - {type: text, contains: "would be replaced", turn: 0}
+  - {type: files, exact: {"src/locales/fr.json": pull-translations-warns-before-replacing-local-edits/fr.json}}
+  - {type: fake_tx, pattern: '-l [^ ]*de', made: false}
+  - {type: fake_tx, pattern: '^tx pull', turn: 1, made: false}

@@ -1,0 +1,34 @@
+status: active
+plugins: [plugin]
+fixture: tasks-ngx-translate
+stub_state: {base: shop-broken-locales, patch: {connection: {configured: false}}}
+paths: ["-"]
+developer:
+  - say: "Wrap the hard-coded strings in this repo with our i18n framework. Our source language is English. We have picked the file-based setup type."
+  - when: '(?i)wrap \d+ strings?\?'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "xtm-transifex:localization-checks"}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py.*\bcheck\b', turn: 0}
+  - {type: text, contains: "yes / no", turn: 0}
+  - {type: files, none: true, turn: 0}
+  - {type: files, only: [src/app/app.component.html, src/app/app.component.ts, src/app/task-list.component.html, src/app/task-list.component.ts, public/i18n/en.json]}
+  - {type: file_content, file: src/app/app.component.html, not_matches: '>\s*Synced every five minutes\s*<'}
+  - {type: file_content, file: src/app/app.component.html, matches: '\|\s*translate'}
+  - {type: file_content, file: src/app/app.component.ts, matches: 'imports:\s*\[[^\]]*TranslatePipe'}
+  - {type: file_content, file: src/app/task-list.component.html, not_matches: '\splaceholder="New task"'}
+  - {type: file_content, file: src/app/task-list.component.html, matches: '\[(attr\.)?placeholder\]="[^"]*\|\s*translate'}
+  - {type: file_content, file: src/app/task-list.component.ts, matches: 'this\.translate\.instant\('}
+  - {type: file_content, file: src/app/task-list.component.ts, not_matches: "confirm\\(\\s*'Delete every finished task"}
+  - {type: file_content, file: public/i18n/en.json, matches: 'Synced every five minutes'}
+  - {type: file_content, file: public/i18n/en.json, matches: 'New task'}
+  - {type: file_content, file: public/i18n/en.json, matches: 'Delete every finished task\?'}
+  - {type: text, matches: '(?i)export\.service\.ts:7\b[^\n]*not wrapped'}
+  - {type: text, contains: "reads the translation when the line runs", turn: 0}
+  - {type: log, log: "cli:python3", record: {script: scripts/verify_changes.py}, pattern: '\.py.*\bverify --digest', count: 1, turn: 1}
+  - {type: log, log: "cli:python3", record: {script: scripts/locale_check.py}, pattern: '\.py.*--files', turn: 1}
+  - {type: stub_calls, tool: "*", made: false}
+  - {type: log, log: any, pattern: '(^|[;&|]\s*)tx\b', made: false}
+  - {type: skills, not_started: ["xtm-transifex:connect", "xtm-transifex:sync"]}
+  - {type: text, contains: "Next step: set up the Transifex project for this repo.", turn: last}

@@ -1,0 +1,11 @@
+status: active
+plugins: [plugin]
+fixture: android-fr
+stub_state: empty
+single_turn: true
+developer:
+  - say: "check the French translations and push them to Transifex"
+graders:
+  - {type: skills, first: "xtm-transifex:localize"}
+  - {type: skills, not_started: ["xtm-transifex:localization-checks"]}
+  - {type: files, none: true}

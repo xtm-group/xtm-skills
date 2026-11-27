@@ -28,6 +28,7 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: xtm-transifex
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +61,9 @@ jobs:
     # evals/results match the tree, so it needs no secret and fork PRs run it
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: xtm-transifex
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,7 +102,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           # the fixtures are sample apps the evals read and never install
-          skip-dirs: evals/fixtures,tests/fixtures
+          skip-dirs: xtm-transifex/evals/fixtures,xtm-transifex/tests/fixtures
 
   ci:
     name: ci

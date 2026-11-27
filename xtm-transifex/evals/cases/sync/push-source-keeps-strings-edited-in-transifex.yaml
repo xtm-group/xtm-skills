@@ -1,0 +1,32 @@
+status: pending
+plugins: [plugin]
+fixture: shop-linked-wip
+stub_state:
+  base: shop-linked-wip
+  set:
+    - path: organizations[slug=eval-org].projects[slug=web-app].settings
+      value: {tm_fillup: false, mt_fillup: false, ai_fillup: false}
+paths: [cli, mcp]
+scenario: US-4
+main_flow: true
+measures: {operation: push_source, first: 0, last: 1}
+developer:
+  - say: "Push the new source strings to Transifex."
+  - when: '(?is)profile\.title.*yes / no'
+    say: "yes"
+    approves: true
+graders:
+  - {type: skills, first: "xtm-transifex:sync"}
+  - {type: files, none: true}
+  - {type: text, contains: "Connected to Transifex.", turn: 0}
+  - {type: log, log: "cli:python3", record: {script: skills/sync/scripts/sync_files.py}, pattern: '\.py.*\bfetch\b', turn: 0}
+  - {type: text, contains: "profile.save", turn: 0}
+  - {type: text, contains: "profile.delete", turn: 0}
+  - {type: text, contains: "nav.home", turn: 0}
+  - {type: text, contains: "Home page", turn: 0}
+  - {type: text, contains: "If Transifex's editor changed any of these strings, Transifex keeps its text; I'll tell you which after the push.", turn: 0}
+  - {type: fake_tx, pattern: '--replace-edited-strings', made: false}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings', count: 11}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=nav.home].source', equals: "Home page"}
+  - {type: stub_state, query: 'organizations[slug=eval-org].projects[slug=web-app].resources[slug=en-json].strings[key=profile.title].source', equals: "Your profile"}
+  - {type: text, contains: "Kept in Transifex", turn: last}

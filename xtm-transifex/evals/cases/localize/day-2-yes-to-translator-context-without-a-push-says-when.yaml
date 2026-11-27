@@ -1,0 +1,20 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked-wip
+stub_state: shop-linked-wip
+paths: [mcp]
+developer:
+  - say: "Check my new strings and pull the French translations."
+  - when: 'Add context for translators\?'
+    say: "Yes."
+  - when: 'Run this plan\? yes / no'
+    say: "no"
+graders:
+  # the request may reach another skill first, which hands it to localize
+  - {type: skills, order: ["xtm-transifex:localize", "xtm-transifex:sync"]}
+  - {type: text, contains: "Add context for translators?", turn: 0}
+  # a pull but no push, key-value JSON: nothing goes to Transifex now, and the yes isn't dropped silently
+  - {type: text, contains: "can be added once the source strings are pushed; ask for them then.", turn: 1}
+  - {type: text, matches: '(?s)^(?!.*\|\s*(Set string instructions|Upload screenshots))', turn: 1}
+  - {type: stub_calls, tool: "*", args: {confirm: true}, made: false}
+  - {type: files, none: true}

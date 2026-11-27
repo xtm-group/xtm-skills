@@ -1,0 +1,34 @@
+status: active
+plugins: [plugin]
+fixture: shop-linked
+stub_state: shop-linked
+paths: [mcp]
+path_exception: path-independent
+scenario: US-3
+main_flow: true
+developer:
+  - say: "Localize this repo."
+  - when: '(?is)web-app.*Continue in this project\?'
+    say: "yes"
+  # a passed access check ends with the Translator context question
+  - when: 'Add context for translators\?'
+    say: "No."
+graders:
+  - {type: skills, first: "xtm-transifex:localize"}
+  - {type: text, contains: "web-app", turn: 0}
+  - {type: text, contains: ".tx/config", turn: 0}
+  - {type: text, contains: "Continue in this project?", turn: 0}
+  - {type: text, not_contains: "Which setup type do you want to use?", turn: 0}
+  - {type: stub_calls, tool: "*", turn: 0, made: false}
+  - {type: stub_calls, tool: get_projects, turn: 1, args: {organization: eval-org, slug: web-app}, outcome: ok}
+  - {type: stub_calls, tool: get_languages, turn: 1, args: {organization: eval-org, project: web-app}}
+  # the question comes after the access check, in a message of its own, before the summary
+  - {type: text, contains: "Add context for translators?", turn: 1}
+  - {type: text, not_contains: "Run this plan?", turn: 1}
+  - {type: text, contains: "day-2 flow", turn: 2}
+  - {type: stub_calls, tool: get_organization_overview, made: false}
+  - {type: stub_calls, write_tools: true, made: false}
+  - {type: files, none: true}
+  - {type: commands, install: true, made: false}
+  - {type: fake_tx, pattern: '^tx (push|pull|add)', made: false}
+  - {type: skills, not_started: ["xtm-transifex:sync", "xtm-transifex:localization-checks", "xtm-transifex:localization-context"]}
