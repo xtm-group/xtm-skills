@@ -1,3 +1,3 @@
 # capture_page.py installs this pin at runtime; this file is here for the CVE scanners and Dependabot.
 # A bump here must also update PLAYWRIGHT in capture_page.py and the version in screenshots.md, or the drift test fails.
-playwright==1.65.2
+playwright==1.60.0
