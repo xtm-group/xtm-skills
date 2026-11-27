@@ -50,8 +50,8 @@ The plan of `references/workflow-plan.md`, every value from the looking, approve
 
   | Source format | Holds | Offers |
   | --- | --- | --- |
-  | Structured JSON | notes and limits | before the push only |
-  | PO, XLIFF, Android XML, YAML, ARB, STRINGS, XCSTRINGS, RESX | notes only | both: the second for the limits |
+  | Structured JSON, XLIFF 1.2 | notes and limits | before the push only |
+  | PO, XLIFF 2.0, Android XML, YAML, ARB, STRINGS, XCSTRINGS, RESX | notes only | both: the second for the limits |
   | Key-value JSON, and any other format (STRINGSDICT, PROPERTIES, Chrome JSON, …) | neither | after the push only |
   | Native (the marked calls' `_comment`, `_charlimit`) | notes and limits | before the push only |
 
@@ -134,8 +134,8 @@ The SDK install and the Native credentials block nothing, context included: the 
 
 ## Fixed wording
 
-- Translator context question: "Add context for translators? Notes on what each string is and where it appears, character limits where your code shows one, and screenshots of your app's screens help translators get each string right the first time, with fewer review rounds. yes / no" Name only the parts that can apply. A request that already asks for notes, instructions, limits or screenshots gets no question: it is a yes to the parts it names, and only those.
-- Context later: "Instructions, limits the format can't hold and screenshots can be added once <GitApp has synced your merge | the source strings are pushed>; ask for them then.", the first on GitApp, the second otherwise.
+- Translator context question: "Add context for translators? Notes on what each string is and where it appears, character limits where your code shows one, and screenshots of your app's screens help translators get each string right the first time, with fewer review rounds. yes / no" Name only the parts that can apply. Ask it once per conversation: an answer given earlier in this conversation stands. A request that already asks for notes, instructions, limits or screenshots gets no question: it is a yes to the parts it names, and only those.
+- Context later: "Instructions, limits the format can't hold and screenshots can be added once <GitApp has synced your merge | the source strings are pushed>; ask for them then.", the first on GitApp, the second otherwise. Name only the parts that can apply.
 - Hand-off, under the plan: one line per plan line done, "<n>. <step>: <result>." While looking, say nothing between steps.
 - `<Step>` in these lines is the plan row's step name and number as the plan shows them (`references/workflow-plan.md`); a step with no plan row (Connection, Access check) uses its chain name.
 - Stop: "<Step> was <declined | not completed: <reason>>, so I stopped the steps that need it."

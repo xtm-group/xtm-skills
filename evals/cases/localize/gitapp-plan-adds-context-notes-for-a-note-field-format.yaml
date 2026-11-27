@@ -4,7 +4,7 @@ fixture: gitapp-django-po
 stub_state: shop-unlinked
 paths: [mcp]
 developer:
-  - say: "Localize this repo. We chose the GitApp setup type. The source language is English. Use the existing project storefront."
+  - say: "Localize this repo. We chose the GitApp setup type. The source language is English. Use the existing project storefront, and write the translations to locale/<lang>/LC_MESSAGES/django.po."
   - when: 'Add context for translators\?'
     say: "Yes."
   - when: 'Run this plan\? yes / no'

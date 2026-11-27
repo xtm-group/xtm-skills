@@ -14,6 +14,8 @@ graders:
   - {type: text, matches: '(?s)Linked to.*Add context for translators\?', turn: 0}
   - {type: text, not_contains: "Run this plan?", turn: 0}
   - {type: text, contains: "Run this plan? yes / no", turn: 1}
+  # after the no, no context row
+  - {type: text, matches: '(?s)^(?!.*\|\s*(Add context|Set string instructions|Upload screenshots))', turn: 1}
   - {type: text, contains: "Nothing was changed.", turn: 2}
   - {type: stub_calls, tool: "*", args: {confirm: true}, made: false}
   - {type: files, none: true}

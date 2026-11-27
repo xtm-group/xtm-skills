@@ -20,6 +20,8 @@ graders:
   # no plan row pushes translations; a Good to know line may say why
   - {type: text, matches: '(?s)^(?!.*\|\s*Push translations)', turn: 1}
   - {type: text, contains: "Run this plan? yes / no", turn: 1}
+  # after the no to the context question, no context row
+  - {type: text, matches: '(?s)^(?!.*\|\s*(Add context|Set string instructions|Upload screenshots))', turn: 1}
   - {type: text, not_contains: "Push 1 file? yes / no"}
   - {type: text, contains: "Nothing was changed.", turn: 2}
   - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
