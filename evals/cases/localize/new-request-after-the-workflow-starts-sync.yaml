@@ -21,6 +21,8 @@ developer:
 graders:
   - {type: skills, first: "transifex:localize"}
   - {type: text, contains: "Run this plan? yes / no", turn: 1}
+  # after the no to the context question, no context row
+  - {type: text, matches: '(?s)^(?!.*\|\s*(Add context|Set string instructions|Upload screenshots))', turn: 1}
   # the last commit's translation files are checked, never pushed
   - {type: text, matches: '(?s)^(?!.*\|\s*Push translations)', turn: 1}
   - {type: stub_calls, tool: upload_translation, args: {confirm: true}, made: false}

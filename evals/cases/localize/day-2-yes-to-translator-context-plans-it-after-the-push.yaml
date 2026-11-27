@@ -14,8 +14,8 @@ graders:
   - {type: skills, order: ["transifex:localize", "transifex:localization-context"]}
   - {type: text, matches: '(?s)Linked to.*Add context for translators\?', turn: 0}
   - {type: text, not_contains: "Run this plan?", turn: 0}
-  # key-value JSON holds no notes: context goes to Transifex after the push, or the plan says why none is proposed
-  - {type: text, matches: '(?is)Push source.*(\|\s*(Set string instructions|Upload screenshots)|no use|no (translator )?notes)', turn: 1}
+  # key-value JSON holds no notes: context goes to Transifex after the push, or a Good to know line says why the new profile.* strings get none
+  - {type: text, matches: '(?is)Push source.*(\|\s*Set string instructions|\*\*Good to know\*\*.*\n-[^\n]*\b(notes?|context)\b[^\n]*(\bcode\b|\bsrc\b|\bused\b|profile\.))', turn: 1}
   - {type: text, contains: "Run this plan? yes / no", turn: 1}
   # the push is in the plan, so context is not put off for later
   - {type: text, not_contains: "ask for them then", turn: 1}

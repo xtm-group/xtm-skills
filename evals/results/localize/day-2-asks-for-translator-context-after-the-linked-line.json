@@ -1,10 +1,10 @@
 {
   "mcp": {
     "attempts": 1,
-    "case_hash": "73f64c718e0f",
+    "case_hash": "030068026968",
     "claude_code": "2.1.332",
     "fingerprint": {
-      "evals/cases/localize/day-2-asks-for-translator-context-after-the-linked-line.yaml": "d38946fc457e",
+      "evals/cases/localize/day-2-asks-for-translator-context-after-the-linked-line.yaml": "097371604960",
       "evals/cases/localize/expected/day-2-asks-for-translator-context-after-the-linked-line/": "absent",
       "evals/fixtures/shop-linked-wip/": "285d9a791e4c",
       "evals/fixtures/shop-linked/": "67ac80da514c",
@@ -33,7 +33,7 @@
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
       "plugin/skills/localization-checks/": "1b0082e84122",
-      "plugin/skills/localize/": "14a03cef30e7",
+      "plugin/skills/localize/": "6608d6c83244",
       "plugin/skills/sync/": "19ec95f78c56",
       "plugin/skills/sync/scripts/sync_files.py": "f4162b556221",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",

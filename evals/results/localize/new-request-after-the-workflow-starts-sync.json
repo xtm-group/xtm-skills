@@ -1,11 +1,11 @@
 {
   "-": {
     "attempts": 1,
-    "case_hash": "224bc0bf8544",
+    "case_hash": "93929363584f",
     "claude_code": "2.1.332",
     "fingerprint": {
       "evals/cases/localize/expected/new-request-after-the-workflow-starts-sync/": "absent",
-      "evals/cases/localize/new-request-after-the-workflow-starts-sync.yaml": "9a0b556127d6",
+      "evals/cases/localize/new-request-after-the-workflow-starts-sync.yaml": "b7c0e38f408c",
       "evals/fixtures/shop-linked/": "67ac80da514c",
       "evals/stub-states/shop-linked.json": "08c2a1aa189c",
       "model": "c13e66682022",
@@ -22,7 +22,6 @@
       "plugin/scripts/placeholders.py": "d98948d19dd3",
       "plugin/scripts/plural_check.py": "da8753d0155b",
       "plugin/scripts/po_parser.py": "6e5dbcecca4a",
-      "plugin/scripts/presence.py": "af732d72db21",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
       "plugin/scripts/translation_check.py": "ae02755dd1c2",
@@ -33,9 +32,8 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "b49bacf10ce8",
       "plugin/skills/localization-checks/": "1b0082e84122",
-      "plugin/skills/localize/": "14a03cef30e7",
+      "plugin/skills/localize/": "6608d6c83244",
       "plugin/skills/sync/": "19ec95f78c56",
       "plugin/skills/sync/scripts/sync_files.py": "f4162b556221",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",

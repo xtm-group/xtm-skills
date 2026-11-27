@@ -13,8 +13,9 @@ graders:
   - {type: text, not_contains: "Add context for translators?"}
   - {type: text, contains: "Push source", turn: 0}
   - {type: text, contains: "Run this plan? yes / no", turn: 0}
-  # the notes get a row, or the plan says why none is proposed
-  - {type: text, matches: '(?is)\|\s*(Add context|Set string instructions)|no note', turn: 0}
+  # the notes get a row, or a Good to know line says why the new strings get none; only the parts the request names
+  - {type: text, matches: '(?is)\|\s*(Add context|Set string instructions)|\*\*Good to know\*\*.*\n-[^\n]*\b(notes?|context)\b[^\n]*(\bcode\b|\bsrc\b|\bused\b|cart\.total|checkout\.coupon)', turn: 0}
+  - {type: text, not_contains: "Upload screenshots", turn: 0}
   - {type: text, not_contains: "Push 1 file? yes / no"}
   - {type: text, contains: "Nothing was changed.", turn: 1}
   - {type: stub_calls, tool: upload_source, args: {confirm: true}, made: false}
