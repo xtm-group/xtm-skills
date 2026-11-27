@@ -717,7 +717,8 @@ def test_a_normal_run_over_pass_and_pending_exits_0_and_over_a_fail_exits_1(
     calls = _sessions(2)
     calls[1]["write"] = {"notes.md": "hi\n"}
     _put(repo / "evals/cases/sync/case-3.yaml", _case_yaml())
-    code, out = _main(repo, ["--skill", "sync"], calls)
+    # one case at a time: parallel cases race for the fake's failing call
+    code, out = _main(repo, ["--skill", "sync", "--jobs", "1"], calls)
     data = _json(out)
     assert code == 1
     assert data["counts"] == {"pass": 1, "fail": 1, "pending": 1, "error": 0}
