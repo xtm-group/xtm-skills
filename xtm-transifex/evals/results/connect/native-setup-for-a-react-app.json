@@ -1,15 +1,15 @@
 {
   "-": {
     "attempts": 1,
-    "case_hash": "7c5f7bb102d2",
+    "case_hash": "92739ad03931",
     "claude_code": "2.1.332",
     "fingerprint": {
       "evals/cases/connect/expected/native-setup-for-a-react-app/": "absent",
-      "evals/cases/connect/native-setup-for-a-react-app.yaml": "754df5c6d276",
+      "evals/cases/connect/native-setup-for-a-react-app.yaml": "2d048724f894",
       "evals/fixtures/native-react/": "bc914ff92f7f",
       "evals/stub-states/native-setup.json": "57a372ac4d42",
       "model": "c13e66682022",
-      "plugin/.claude-plugin/plugin.json": "6750989bc7b1",
+      "plugin/.claude-plugin/plugin.json": "84ce3de9ee5f",
       "plugin/.mcp.json": "f4573cdc19e4",
       "plugin/scripts/android_parser.py": "abb25b0239d9",
       "plugin/scripts/icu_parser.py": "223c07c06707",
@@ -26,7 +26,7 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "b49bacf10ce8",
+      "plugin/skills/connect/": "3786a9024b48",
       "plugin/skills/localization-checks/": "75074bd8e43f",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",

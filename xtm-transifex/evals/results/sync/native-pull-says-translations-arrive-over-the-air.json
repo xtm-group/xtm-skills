@@ -1,16 +1,16 @@
 {
   "-": {
     "attempts": 3,
-    "case_hash": "96ad87c90359",
+    "case_hash": "3b3514a86c89",
     "claude_code": "2.1.329",
     "fingerprint": {
       "evals/cases/sync/expected/native-pull-says-translations-arrive-over-the-air/": "absent",
-      "evals/cases/sync/native-pull-says-translations-arrive-over-the-air.yaml": "f57ec3a52494",
+      "evals/cases/sync/native-pull-says-translations-arrive-over-the-air.yaml": "583dfe06f5ef",
       "evals/fixtures/native-react-marked/": "fad0a486d162",
       "evals/stub-states/native-sync-push.json": "2f8463e81044",
-      "plugin/.claude-plugin/plugin.json": "195704cbcd90",
-      "plugin/.mcp.json": "dd9ea55d856a",
-      "plugin/skills/sync/": "3dae1a0a349a"
+      "plugin/.claude-plugin/plugin.json": "84ce3de9ee5f",
+      "plugin/.mcp.json": "f4573cdc19e4",
+      "plugin/skills/sync/": "19ec95f78c56"
     },
     "first_attempt": {
       "passed": 3,

@@ -1,20 +1,20 @@
 {
   "-": {
     "attempts": 1,
-    "case_hash": "23743b60f330",
+    "case_hash": "5f22b2a668dd",
     "claude_code": "2.1.328",
     "fingerprint": {
-      "evals/cases/connect/api-token-route-adds-the-server-and-asks-for-restart.yaml": "b19ba662dc8e",
+      "evals/cases/connect/api-token-route-adds-the-server-and-asks-for-restart.yaml": "e3b1dcf77029",
       "evals/cases/connect/expected/api-token-route-adds-the-server-and-asks-for-restart/": "absent",
       "evals/fixtures/empty/": "ad1b4556e3de",
       "evals/stub-states/connect-one-org.json": "516b175767ed",
-      "plugin/.claude-plugin/plugin.json": "195704cbcd90",
-      "plugin/.mcp.json": "dd9ea55d856a",
+      "plugin/.claude-plugin/plugin.json": "84ce3de9ee5f",
+      "plugin/.mcp.json": "f4573cdc19e4",
       "plugin/scripts/locale_entries.py": "ea72e9eaf01f",
       "plugin/scripts/presence.py": "af732d72db21",
       "plugin/scripts/script_result.py": "2403b2cc5838",
       "plugin/scripts/textfile.py": "a3dafb5cb3bf",
-      "plugin/skills/connect/": "e5423bcc4ba1"
+      "plugin/skills/connect/": "3786a9024b48"
     },
     "first_attempt": {
       "passed": 1,
