@@ -1,6 +1,6 @@
 # Transifex Localization Skills
 
-Harvest context from your app so translators can see where strings appear and what constraints apply. From Claude Code, you can capture screenshots mapped to strings, add translator notes and character limits, check locale files, and sync source strings and translations with Transifex. The skills also guide you through connecting your Git repository (GitHub, GitLab, Bitbucket or Azure Repos) in Transifex, so translation pull requests can go through your existing CI/CD checks.
+Harvest context from your app so translators can see where strings appear and what constraints apply. From Claude Code, you can capture screenshots mapped to strings, add translator notes and character limits, check locale files, and sync source strings and translations with Transifex. The skills adapt to how your app manages strings: sync locale files on demand, connect your Git repository (GitHub, GitLab, Bitbucket or Azure Repos) so translation pull requests go through your existing CI/CD checks, or use Transifex Native to push strings straight from your code and deliver translations to your app over the air.
 
 The first public release is [v1.0.0](https://github.com/xtm-group/xtm-skills/releases/tag/v1.0.0).
 
