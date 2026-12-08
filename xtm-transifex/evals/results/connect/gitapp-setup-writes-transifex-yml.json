@@ -1,8 +1,8 @@
 {
   "mcp": {
-    "attempts": 2,
+    "attempts": 1,
     "case_hash": "10cd8ac7b1ef",
-    "claude_code": "2.1.332",
+    "claude_code": "2.1.339",
     "fingerprint": {
       "evals/cases/connect/expected/gitapp-setup-writes-transifex-yml/": "ac408bcb3cf1",
       "evals/cases/connect/gitapp-setup-writes-transifex-yml.yaml": "68af7b16269f",
@@ -29,7 +29,7 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "3786a9024b48",
+      "plugin/skills/connect/": "e5310209d26e",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",
@@ -45,10 +45,10 @@
       "tools/evals/stubs/transifex_transfers.py": "1ba477301e49"
     },
     "first_attempt": {
-      "passed": 2,
-      "total": 2
+      "passed": 1,
+      "total": 1
     },
     "model": "claude-sonnet-5-5",
-    "runs": 2
+    "runs": 1
   }
 }

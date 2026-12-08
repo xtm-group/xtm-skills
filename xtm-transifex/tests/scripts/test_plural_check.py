@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import android_parser
 import icu_parser
@@ -639,3 +639,141 @@ def test_the_not_whole_detail_comes_after_the_missing_categories() -> None:
     entries = json_parser.parse_catalog(text, json_parser.KEYVALUE)[0]
     [found] = check(entries, "pl.json", "pl", icu=True, fmt=json_parser.KEYVALUE)
     assert found.detail.startswith("'other' is missing; ")
+
+
+# a plain source string with a plural translation, as GitApp refused it in an app
+AND_MORE_SOURCE = "{name} and {count} more"
+AND_MORE_FR = (
+    "{count, plural, one {{name} et # autre} many {{name} et # autres}"
+    " other {{name} et # autres}}"
+)
+
+
+def catalog(values: Dict[str, str], fmt: str) -> List[Entry]:
+    data: Dict[str, Any] = dict(values)
+    if fmt == json_parser.STRUCTURED:
+        data = {k: {"string": v} for k, v in values.items()}
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    return json_parser.parse_catalog(text, fmt)[0]
+
+
+@pytest.mark.parametrize("fmt", json_parser.FORMATS)
+def test_a_plural_translation_of_a_plain_source_string_is_refused(fmt: str) -> None:
+    key = "list.andMore"
+    source = catalog({"before": "x", key: AND_MORE_SOURCE}, fmt)
+    entries = catalog({"before": "y", key: AND_MORE_FR}, fmt)
+    [found] = check(entries, "fr-CA.json", "fr_CA", icu=True, source=source, fmt=fmt)
+    assert found.type == "plural"
+    assert (found.rule, found.rules) == ("plural-source-plain", ["plural-source-plain"])
+    entry = entries[1]
+    assert (found.key, found.line) == (entry.key, entry.line)
+    assert "andMore" in entry.key and entry.line > 1
+    assert found.detail.startswith("Transifex refuses the file: the source reads")
+
+
+def test_a_plain_source_is_found_without_the_icu_checks() -> None:
+    # Transifex reads the JSON plural whatever the repo's framework
+    source = catalog({"k": AND_MORE_SOURCE}, json_parser.KEYVALUE)
+    entries = catalog({"k": AND_MORE_FR}, json_parser.KEYVALUE)
+    found = check(entries, "fr.json", "fr", source=source, fmt=json_parser.KEYVALUE)
+    assert rules(found) == [("plural-source-plain", ["plural-source-plain"])]
+
+
+def test_without_the_icu_checks_a_plain_source_is_the_only_finding() -> None:
+    source = catalog({"k": AND_MORE_SOURCE}, json_parser.KEYVALUE)
+    entries = catalog({"k": "{n, plural, one {# autre}}"}, json_parser.KEYVALUE)
+    found = check(entries, "fr.json", "fr", source=source, fmt=json_parser.KEYVALUE)
+    assert rules(found) == [("plural-source-plain", ["plural-source-plain"])]
+
+
+def test_without_the_icu_checks_a_plural_read_as_plain_text_is_no_finding() -> None:
+    # text before the plural: Transifex reads the value as plain text, as its source
+    source = catalog({"k": "Total plain"}, json_parser.KEYVALUE)
+    entries = catalog({"k": "Total: {n, plural, one {x}}"}, json_parser.KEYVALUE)
+    fmt = json_parser.KEYVALUE
+    assert check(entries, "fr.json", "fr", source=source, fmt=fmt) == []
+
+
+def test_a_plural_that_doesnt_parse_over_a_plain_source_is_refused() -> None:
+    source = catalog({"k": "{n} more"}, json_parser.KEYVALUE)
+    entries = catalog(
+        {"k": "{n, plural, one {# a} other {# b} foo}"}, json_parser.KEYVALUE
+    )
+    found = check(
+        entries, "fr.json", "fr", icu=True, source=source, fmt=json_parser.KEYVALUE
+    )
+    assert rules(found) == [("plural-source-plain", ["plural-source-plain"])]
+
+
+def test_a_plain_source_comes_before_the_plurals_other_rules() -> None:
+    source = catalog({"k": AND_MORE_SOURCE}, json_parser.KEYVALUE)
+    entries = catalog(
+        {"k": "{count, plural, one {# autre}} de plus"}, json_parser.KEYVALUE
+    )
+    [found] = check(
+        entries, "fr.json", "fr", icu=True, source=source, fmt=json_parser.KEYVALUE
+    )
+    assert found.rules[0] == "plural-source-plain"
+    assert "plural-category-missing" in found.rules
+    assert found.detail.startswith("Transifex refuses the file: the source reads")
+
+
+@pytest.mark.parametrize(
+    ("source_value", "value"),
+    [
+        ("{count, plural, one {# more} other {# more}}", AND_MORE_FR),
+        # with `=0` Transifex reads both as plain text
+        (
+            "{count, plural, =0 {none} other {# more}}",
+            "{count, plural, =0 {aucun} one {# de plus} many {#} other {# de plus}}",
+        ),
+    ],
+)
+def test_a_translation_read_as_its_source_is_read_is_not_refused(
+    source_value: str, value: str
+) -> None:
+    source = catalog({"k": source_value}, json_parser.KEYVALUE)
+    entries = catalog({"k": value}, json_parser.KEYVALUE)
+    fmt = json_parser.KEYVALUE
+    assert check(entries, "fr.json", "fr", icu=True, source=source, fmt=fmt) == []
+
+
+def test_a_key_missing_from_the_source_is_no_plain_source() -> None:
+    source = catalog({"other": "x"}, json_parser.KEYVALUE)
+    entries = catalog({"k": AND_MORE_FR}, json_parser.KEYVALUE)
+    assert (
+        check(
+            entries, "fr.json", "fr", icu=True, source=source, fmt=json_parser.KEYVALUE
+        )
+        == []
+    )
+
+
+def android_strings(body: str) -> List[Entry]:
+    return android_parser.parse_text("<resources>%s</resources>" % body)
+
+
+def test_an_android_plural_for_a_plain_source_string_is_not_refused() -> None:
+    # Transifex skips that translation on upload and keeps the rest of the file
+    source = android_strings('<string name="n">{name} and %d more</string>')
+    entries = android(["one", "many", "other"])
+    fmt = android_parser.FORMAT
+    assert check(entries, "strings.xml", "fr", source=source, fmt=fmt) == []
+
+
+def test_an_android_plural_for_a_source_plural_is_not_refused() -> None:
+    source = android_strings(
+        '<plurals name="n"><item quantity="one">x</item>'
+        '<item quantity="other">x</item></plurals>'
+    )
+    entries = android(["one", "many", "other"])
+    assert check(entries, "strings.xml", "fr", source=source, fmt="ANDROID") == []
+
+
+def test_icu_text_in_an_android_string_of_a_plain_source_is_not_refused() -> None:
+    # Transifex reads ICU text in an Android <string> as plain text, as its source
+    source = android_strings('<string name="n">%d more</string>')
+    entries = android_strings(
+        '<string name="n">{n, plural, one {#} other {#}}</string>'
+    )
+    assert check(entries, "strings.xml", "fr", source=source, fmt="ANDROID") == []

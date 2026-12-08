@@ -47,13 +47,15 @@ parser here reads, and a resource Transifex lacks, are left out.
 With `--op push_translations` the request also holds `languages`, the
 project's target languages (as is or wrapped as `stats`), and `parse` may hold
 `plural_missing` (the name is older than what it holds: plurals that miss a
-form, have an extra category, or whose source string is plain text). Per resource
+form or have an extra category) and `plural_source_plain` (plurals whose source
+string is plain text). Per resource
 it takes the translation files of the languages named, else of those on disk,
 and leaves out a resource Transifex lacks, a language the project lacks, a named
 language with no local file, a language `tx push -t -l` would send two local files for (one mapped to
 it, the other mapped to it or having it as its local code; with both files), a file that doesn't parse, one the check
 didn't check (with its reason), one with plurals Transifex
-would refuse (with its key count, and sample keys for the first 5 such files), and the
+would refuse (with its key count, and sample keys for the first 5 such files;
+`plural-source-plain` before `plural-missing` when it has both), and the
 types no parser here reads. It fetches the source and translation files into
 `tx/` and, for each language whose stats row reports reviewed strings or that
 has no row (the project's rows of a language counted by their most reviewed
@@ -389,14 +391,17 @@ def _request(raw: bytes, op: str) -> Dict[str, Any]:
             isinstance(item, dict) and isinstance(item.get("file"), str)
             for item in parse["unparseable"]
         )
-        and isinstance(parse.get("plural_missing", []), list)
         and all(
-            isinstance(item, dict)
-            and isinstance(item.get("file"), str)
-            and isinstance(item.get("keys"), int)
-            and not isinstance(item["keys"], bool)
-            and tx_config.is_string_list(item.get("sample"))
-            for item in parse.get("plural_missing", [])
+            isinstance(parse.get(name, []), list)
+            and all(
+                isinstance(item, dict)
+                and isinstance(item.get("file"), str)
+                and isinstance(item.get("keys"), int)
+                and not isinstance(item["keys"], bool)
+                and tx_config.is_string_list(item.get("sample"))
+                for item in parse.get(name, [])
+            )
+            for name in ("plural_missing", "plural_source_plain")
         )
         and _skipped_files(parse.get("not_checked", {"count": 0, "sample": []}))
         # the files given to the check that it doesn't list, as given
@@ -674,11 +679,15 @@ def fetch(
     # those it names among them: none was checked
     for given in parse.get("not_listed", []):
         unchecked.setdefault(_given(root, given), "not-listed")
-    # files with plurals Transifex refuses, such as one missing a form
-    plurals = {
-        item["file"]: {"keys": item["keys"], "sample": item["sample"]}
-        for item in parse.get("plural_missing", [])
-    }
+    # files with plurals Transifex refuses: one missing a form, or one for a
+    # source string that is plain text, which needs the source fixed first
+    plurals, plain = (
+        {
+            item["file"]: {"keys": item["keys"], "sample": item["sample"]}
+            for item in parse.get(name, [])
+        }
+        for name in ("plural_missing", "plural_source_plain")
+    )
     # the project's languages, which only a translation push reads
     targets = set(request["languages"]) if push else set()
     stats = request["stats"]
@@ -734,6 +743,8 @@ def fetch(
             return {"reason": "unparseable", **why}
         if path in unchecked:
             return {"reason": "not-checked", **why, "check_reason": unchecked[path]}
+        if path in plain:
+            return {"reason": "plural-source-plain", **why, **plain[path]}
         if path in plurals:
             return {"reason": "plural-missing", **why, **plurals[path]}
         return {"reason": "over-limit", **why} if over(target) else None
@@ -906,7 +917,7 @@ def fetch(
             {f["path"] for f in files if f["language"] is not None}
             | {r["source_file"] for r in resources if r["languages"]}
         )
-        passed = counted["checked"] - len(unparseable) - len(plurals)
+        passed = counted["checked"] - len(unparseable) - len(plurals.keys() | plain)
         if pushed > passed:
             fail("parse check incomplete", in_scope=pushed, passed=passed)
 

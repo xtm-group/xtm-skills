@@ -656,6 +656,12 @@ DE_PLURAL = [{"file": "src/locales/de.json", "keys": 1, "sample": ["n"]}]
         ),
         (_counted(3, plural_missing=DE_PLURAL), None),
         (_counted(2, plural_missing=DE_PLURAL), {"in_scope": 2, "passed": 1}),
+        (_counted(3, plural_source_plain=DE_PLURAL), None),
+        # a file in both lists is one file the check didn't pass
+        (
+            _counted(2, plural_missing=DE_PLURAL, plural_source_plain=DE_PLURAL),
+            {"in_scope": 2, "passed": 1},
+        ),
     ],
 )
 def test_a_push_stops_when_the_check_passed_fewer_files_than_it_pushes(
@@ -965,18 +971,24 @@ def test_a_translation_push_takes_the_locale_checks_own_result(
     repo: Callable[..., Path], fetch: Callable[..., Result]
 ) -> None:
     files = {
-        EN: '{"n": "{count, plural, one {# file} other {# files}}"}',
+        EN: '{"n": "{count, plural, one {# file} other {# files}}", "m": "{count} more"}',
         "src/locales/fr.json": (
             '{"n": "{count, plural, one {# fichier} many {# fichiers}'
             ' other {# fichiers}}"}'
         ),
         # German needs `one`
         "src/locales/de.json": '{"n": "{count, plural, other {# Dateien}}"}',
+        # a plural for a plain source string, missing `many` too, and a plural
+        # missing a form: the file is in both lists, named once, as plain-source
+        "src/locales/it.json": (
+            '{"m": "{count, plural, one {# altro} other {# altri}}",'
+            ' "n": "{count, plural, other {# file}}"}'
+        ),
         "src/locales/pt.json": '{"n": ',
     }
     root = repo(files=files)
     parse = _parse_check(root, *files)
-    languages = ["fr", "de", "pt"]
+    languages = ["fr", "de", "it", "pt"]
     request = _request(stats=[_row("fr")], parse=parse, languages=languages)
     result = _ok(fetch(root, op="push_translations", request=request))
     (resource,) = result["resources"]
@@ -988,6 +1000,13 @@ def test_a_translation_push_takes_the_locale_checks_own_result(
             "reason": "plural-missing",
             "keys": 1,
             "sample": ["n"],
+        },
+        {
+            "path": "src/locales/it.json",
+            "language": "it",
+            "reason": "plural-source-plain",
+            "keys": 1,
+            "sample": ["m"],
         },
         {"path": "src/locales/pt.json", "language": "pt", "reason": "unparseable"},
     ]
@@ -1094,6 +1113,10 @@ def test_a_language_only_a_new_resource_maps_is_no_unknown_one_on_a_pull(
         ({"languages": ["fr", 3]}, "languages"),
         (
             {"parse": {"unparseable": [], "plural_missing": [{"file": "a.json"}]}},
+            "parse",
+        ),
+        (
+            {"parse": {"unparseable": [], "plural_source_plain": [{"file": "a.json"}]}},
             "parse",
         ),
         # no parse check: a file whose plurals miss a form would be pushed

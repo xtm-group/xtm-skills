@@ -2,7 +2,7 @@
   "-": {
     "attempts": 1,
     "case_hash": "92739ad03931",
-    "claude_code": "2.1.332",
+    "claude_code": "2.1.339",
     "fingerprint": {
       "evals/cases/connect/expected/native-setup-for-a-react-app/": "absent",
       "evals/cases/connect/native-setup-for-a-react-app.yaml": "2d048724f894",
@@ -26,8 +26,8 @@
       "plugin/scripts/xml_reader.py": "09037abc1f48",
       "plugin/scripts/yaml_parser.py": "e5e384c73e70",
       "plugin/scripts/yaml_reader.py": "e924460f259e",
-      "plugin/skills/connect/": "3786a9024b48",
-      "plugin/skills/localization-checks/": "75074bd8e43f",
+      "plugin/skills/connect/": "e5310209d26e",
+      "plugin/skills/localization-checks/": "eed298c73a5f",
       "tools/evals/stubs/errors.py": "3117dcb66f2d",
       "tools/evals/stubs/gate.py": "09086bf318b1",
       "tools/evals/stubs/local_http.py": "f4fa1499f219",

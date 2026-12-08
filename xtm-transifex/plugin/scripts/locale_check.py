@@ -23,7 +23,9 @@ inventory's files, given as separate arguments (`--paired` adds the
 translations of a listed source file); `--parse-only` runs only the parse
 and, on translation files, the plural check, for a push. A full check reads a
 JSON file Transifex refuses for a plural's shape, to report each such plural;
-`--parse-only` lists it as unparseable. The same files give
+`--parse-only` lists it as unparseable, and lists a plural Transifex refuses
+because its source string is plain text under `plural_source_plain`, each
+file's other refused plurals under `plural_missing`. The same files give
 the same result, byte for byte.
 
 `notes --files <path>… [--keys <key>…] [--kinds note|limit…]` lists, for each
@@ -527,6 +529,7 @@ def check(
     per_file: List[Dict[str, Any]] = []
     unparseable: List[Dict[str, Any]] = []
     plural_missing: List[Dict[str, Any]] = []
+    plural_source_plain: List[Dict[str, Any]] = []
     # (file, line, key, text, the file's source file when it is in this run,
     # the file's group when the text is the entry's source text, such as a msgid)
     addressed: List[Tuple[str, int, str, str, Optional[str], Optional[str]]] = []
@@ -610,17 +613,24 @@ def check(
                     plurals.append(finding)
             if parse_only:
                 if item.role == TRANSLATION:
-                    keys = _held_back(
-                        item, entries, plurals, parsed.nplurals, source_entries
-                    )
-                    if keys:
-                        plural_missing.append(
-                            {
-                                "file": item.path,
-                                "keys": len(keys),
-                                "sample": [_cut(k, MAX_KEY) for k in keys[:SAMPLE]],
-                            }
-                        )
+                    held = _held_back(item, entries, plurals, parsed.nplurals)
+                    plain = [
+                        f.key
+                        for f in plurals
+                        if plural_check.SOURCE_PLAIN in f.rules and f.key is not None
+                    ]
+                    for keys, into in (
+                        (held, plural_missing),
+                        (plain, plural_source_plain),
+                    ):
+                        if keys:
+                            into.append(
+                                {
+                                    "file": item.path,
+                                    "keys": len(keys),
+                                    "sample": [_cut(k, MAX_KEY) for k in keys[:SAMPLE]],
+                                }
+                            )
                 continue
             repeats = (
                 source.path if source is not None and source.path in in_run else None
@@ -701,6 +711,7 @@ def check(
             "unparseable": unparseable,
             "not_checked": skipped,
             "plural_missing": plural_missing,
+            "plural_source_plain": plural_source_plain,
             "errors": found.errors,
             "flags": flags,
         }
@@ -791,12 +802,11 @@ def _held_back(
     entries: Sequence[Entry],
     plurals: Sequence[Finding],
     nplurals: Optional[int],
-    source: Optional[Sequence[Entry]],
 ) -> List[str]:
     """The keys of a translation's plurals that miss a form (a category of its
-    language, `other`, or a PO form the header's `nplurals` asks for), have a
-    category its language doesn't use (in a format Transifex refuses it in),
-    or are a JSON plural whose source string Transifex reads as plain text."""
+    language, `other`, or a PO form the header's `nplurals` asks for) or have a
+    category its language doesn't use (in a format Transifex refuses it in);
+    not those whose source string is plain text, which are listed apart."""
     # an i18next suffix group is named by no entry: Transifex reads its keys as
     # plain strings, so an extra category in it is no plural it refuses
     extra = {e.key for e in entries} if item.format in _EXTRA_REFUSED else set()
@@ -805,20 +815,12 @@ def _held_back(
         for f in plurals
         if f.key is not None
         and not f.in_source_text
+        and plural_check.SOURCE_PLAIN not in f.rules
         and (
             any(rule in _PUSH_RULES for rule in f.rules)
             or (plural_check.EXTRA in f.rules and f.key in extra)
         )
     ]
-    if item.format in json_parser.FORMATS and source:
-        plain = {
-            e.key for e in source if not json_parser.reads_plural(e.text, item.format)
-        }
-        keys += [
-            e.key
-            for e in entries
-            if e.key in plain and json_parser.reads_plural(e.text, item.format)
-        ]
     if item.format == po_parser.FORMAT and nplurals is not None:
         if not item.path.lower().endswith(".pot"):
             keys += [
@@ -1089,6 +1091,7 @@ def main() -> None:
     counts = dict(result["files"])
     if args.parse_only:
         counts["plural_missing"] = len(result["plural_missing"])
+        counts["plural_source_plain"] = len(result["plural_source_plain"])
     else:
         counts.update(result["counts"])
     ok(result, counts=counts)
