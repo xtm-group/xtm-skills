@@ -734,6 +734,7 @@ def test_parse_only_lists_the_files_that_do_not_parse_and_missing_plurals(
         "unparseable",
         "not_checked",
         "plural_missing",
+        "plural_source_plain",
         "errors",
         "flags",
     }
@@ -794,8 +795,10 @@ def test_parse_only_holds_back_the_plurals_transifex_refuses_for_their_language(
     )
     result = _check(repo, "--source-language", "en", "--parse-only")
     assert result["plural_missing"] == [
-        {"file": "src/locales/de.json", "keys": 1, "sample": ["t"]},
         {"file": "src/locales/ja.json", "keys": 1, "sample": ["n"]},
+    ]
+    assert result["plural_source_plain"] == [
+        {"file": "src/locales/de.json", "keys": 1, "sample": ["t"]},
     ]
 
 
@@ -1236,6 +1239,74 @@ GITAPP_JSON = (
     "      source_language: en\n      source_file: src/locales/en.json\n"
     "      translation_files_expression: 'src/locales/<lang>.json'\n"
 )
+
+# a fr-CA.json GitApp refused: a plural for a plain source string
+AND_MORE = {
+    "src/locales/en.json": json.dumps(
+        {"list.andMore": {"string": "{name} and {count} more"}}, indent=2
+    )
+    + "\n",
+    "src/locales/fr_CA.json": json.dumps(
+        {
+            "list.andMore": {
+                "string": "{count, plural, one {{name} et # autre} "
+                "many {{name} et # autres} other {{name} et # autres}}"
+            }
+        },
+        indent=2,
+    )
+    + "\n",
+    ".tx/config": TX_JSON.format(name="a", fmt="STRUCTURED_JSON"),
+}
+
+
+def test_a_plural_for_a_plain_source_string_is_reported_on_its_key(
+    tmp_path: Path,
+) -> None:
+    repo = _tree(tmp_path, AND_MORE)
+    result = _check(repo, "--framework", "react-intl")
+    found = [f for f in result["findings"] if f["type"] == "plural"]
+    assert [(f["file"], f["key"], f["line"], f["rule"]) for f in found] == [
+        (
+            "src/locales/fr_CA.json",
+            "list\\.andMore",
+            3,
+            "plural-source-plain",
+        )
+    ]
+    assert found[0]["detail"].startswith("Transifex refuses the file")
+    assert "…" not in found[0]["detail"]
+
+
+def test_parse_only_holds_back_a_plural_for_a_plain_source_string(
+    tmp_path: Path,
+) -> None:
+    repo = _tree(tmp_path, AND_MORE)
+    result = _check(repo, "--parse-only")
+    assert result["plural_missing"] == []
+    assert result["plural_source_plain"] == [
+        {
+            "file": "src/locales/fr_CA.json",
+            "keys": 1,
+            "sample": ["list\\.andMore"],
+        }
+    ]
+
+
+def test_parse_only_lists_a_plain_source_plural_missing_a_form_once(
+    tmp_path: Path,
+) -> None:
+    # fr-CA needs `many` too: the key stays out of `plural_missing`
+    files = dict(AND_MORE)
+    files["src/locales/fr_CA.json"] = files["src/locales/fr_CA.json"].replace(
+        "many {{name} et # autres} ", ""
+    )
+    repo = _tree(tmp_path, files)
+    result = _check(repo, "--parse-only", "--framework", "react-intl")
+    assert result["plural_missing"] == []
+    assert [f["file"] for f in result["plural_source_plain"]] == [
+        "src/locales/fr_CA.json"
+    ]
 
 
 def test_a_file_two_configs_declare_is_checked_once(tmp_path: Path) -> None:

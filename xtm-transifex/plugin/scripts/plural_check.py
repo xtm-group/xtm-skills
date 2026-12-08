@@ -2,11 +2,12 @@
 
 Rules, each a `plural` finding: `plural-category-unknown`, `plural-other-missing`,
 `plural-category-missing` and `plural-category-extra` (against the language's
-set), `po-plural-count` (the `msgstr[n]` count differs from `nplurals`), and
+set), `po-plural-count` (the `msgstr[n]` count differs from `nplurals`),
 `plural-not-whole` (a JSON value whose first `plural` Transifex doesn't read as
 the whole value: text before it makes the value plain text, text after it stays
-untranslated or makes Transifex refuse the file). The
-category rules apply only to a plural Transifex stores as one (a whole ICU
+untranslated or makes Transifex refuse the file) and `plural-source-plain` (a
+JSON plural whose source string Transifex reads as plain text: it refuses the
+file). The category rules apply only to a plural Transifex stores as one (a whole ICU
 `plural` without `=N`, i18next suffix groups, Android and YAML plurals); other
 plurals, `selectordinal` and ordinal groups get the first two only. One plural
 gives one finding: `rule` is the first that applies, `rules` all of them.
@@ -28,6 +29,7 @@ MISSING = "plural-category-missing"
 EXTRA = "plural-category-extra"
 PO_COUNT = "po-plural-count"
 NOT_WHOLE = "plural-not-whole"
+SOURCE_PLAIN = "plural-source-plain"
 
 _EXCERPT = 80
 _BEFORE = "Transifex reads this value as plain text: move the text before the plural into each branch"
@@ -38,6 +40,10 @@ _REFUSED_AFTER = (
     "Transifex refuses the file: move the text after this plural into each branch"
 )
 _CANT_READ = "Transifex refuses the file: it can't read"
+_SOURCE_PLAIN = (
+    "Transifex refuses the file: the source reads as plain text;"
+    " make it a plural, or this plain text"
+)
 
 
 def check(
@@ -59,10 +65,28 @@ def check(
     the ICU and suffix-group checks. `source` and `source_language` (the file's
     own when None) decide which i18next keys form a plural. `fmt` is `PO` for a PO
     file, whose header count is `nplurals`. `parse` reads an ICU text, so the
-    caller can share one parse of each text with its other checks.
+    caller can share one parse of each text with its other checks. In a JSON
+    format, a `source` string Transifex reads as plain text makes its key's
+    plural a `plural-source-plain` finding; with `icu` off, the only finding.
     """
     found: List[Finding] = []
     cats = languages.categories(language) if language else None
+    # only JSON: elsewhere Transifex skips such a translation and keeps the file
+    by_key = {}
+    if source is not None and fmt in json_parser.FORMATS:
+        by_key = {e.key: e for e in source}
+
+    def source_plain(entry: Entry) -> bool:
+        # a plural's type is written in the text; cheaper than the regex below
+        if "plural" not in entry.text:
+            return False
+        held = by_key.get(entry.key)
+        return (
+            held is not None
+            and json_parser.reads_plural(entry.text, fmt)
+            and not json_parser.reads_plural(held.text, fmt)
+        )
+
     if i18next:
         found.extend(
             _check_suffix_groups(entries, file, language, cats, source, source_language)
@@ -74,7 +98,16 @@ def check(
             else:
                 found.extend(_check_named_plural(entry, file, language, cats))
         elif icu:
-            found.extend(_check_icu_entry(entry, file, language, cats, parse, fmt))
+            refused = source_plain(entry)
+            found.extend(
+                _check_icu_entry(entry, file, language, cats, parse, fmt, refused)
+            )
+        elif source_plain(entry):
+            # Transifex reads the JSON plural whatever the repo's framework
+            rules = [SOURCE_PLAIN]
+            found.append(
+                _finding(file, entry.key, entry.line, rules, _SOURCE_PLAIN, entry.text)
+            )
     return found
 
 
@@ -225,13 +258,18 @@ def _check_icu_entry(
     cats: Optional[Tuple[str, ...]],
     parse: Callable[[str], icu_parser.Message],
     fmt: str,
+    refused: bool = False,
 ) -> List[Finding]:
     # a plural's type is written in the text: with neither word there is none
     if "plural" not in entry.text and "selectordinal" not in entry.text:
         return []
     message = parse(entry.text)
     if message.errors:
-        return []
+        # the syntax check reports what doesn't parse
+        if not refused:
+            return []
+        rules = [SOURCE_PLAIN]
+        return [_finding(file, entry.key, entry.line, rules, _SOURCE_PLAIN, entry.text)]
     whole = None
     if fmt in json_parser.FORMATS:
         # Transifex reads a JSON value that starts with a plural as that
@@ -257,6 +295,10 @@ def _check_icu_entry(
             if _CANT_READ in apart[1]:
                 parts.reverse()
             detail = "; ".join(filter(None, parts))
+        if refused and arg is whole:
+            # first, as the file can't go whatever the plural holds
+            rules = [SOURCE_PLAIN] + rules
+            detail = "; ".join(filter(None, [_SOURCE_PLAIN, detail]))
         if not rules:
             continue
         excerpt = entry.text[arg.start : arg.end]

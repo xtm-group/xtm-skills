@@ -909,15 +909,15 @@ def test_held_back_po_plurals_skip_a_pot_and_untranslated_entries() -> None:
         Entry("c", plurals={"0": "x", "1": "y", "2": "z"}),
     ]
     po = locale_check.LocaleFile("de.po", "translation", "PO", "ru", None, "g1")
-    assert locale_check._held_back(po, entries, [], 3, None) == ["a"]
+    assert locale_check._held_back(po, entries, [], 3) == ["a"]
     pot = locale_check.LocaleFile("de.pot", "translation", "PO", "ru", None, "g1")
-    assert locale_check._held_back(pot, entries, [], 3, None) == []
+    assert locale_check._held_back(pot, entries, [], 3) == []
     # a key both checks hold back is named once, in the order found
     found = [
         _plural("c", "plural-category-missing"),
         _plural("a", "plural-other-missing"),
     ]
-    assert locale_check._held_back(po, entries, found, 3, None) == ["c", "a"]
+    assert locale_check._held_back(po, entries, found, 3) == ["c", "a"]
 
 
 def test_findings_on_one_line_sort_by_type_before_key() -> None:

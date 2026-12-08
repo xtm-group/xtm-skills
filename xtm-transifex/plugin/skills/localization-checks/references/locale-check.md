@@ -6,7 +6,7 @@ Read each finding's status from this table: the first row that matches wins. Use
 
 | # | Status | When |
 | --- | --- | --- |
-| 1 | Fix in source | `in_source_text` is true. The source text of a translation file is never changed. |
+| 1 | Fix in source | `in_source_text` is true, or `rule` is `plural-source-plain` (the developer makes the change its `detail` names). The source text of a translation file is never changed. |
 | 2 | Not fixed | `rule` is `duplicate-key` (reason `duplicate-key`); `rules` hold `plural-not-whole` and `detail` says Transifex can't read something in this plural (reason `refused-plural`); `rules` hold `plural-category-extra` (in a JSON file, unless every extra branch reads the same as `other`'s), or `plural-category-unknown` with no `plural-other-missing` or `plural-category-missing`, or `po-plural-count` with more forms than `nplurals` (reason `extra-category`). |
 | 3 | Needs a translator | New text is needed: `rules` hold `variable-missing` or `placeholder-count` when the translation lacks a token and no extra token in it is a mistyped copy of the missing one; a plural whose `rules` hold `plural-other-missing` or `plural-category-missing`, unless an unknown category name in it is a mistyped copy of the missing one; `po-plural-count` with fewer forms than `nplurals`; `markup-differs` with a tag missing from the translation. For a file whose role is `source` or `unknown` it reads "Needs new text". |
 | 4 | Not fixed | The file has `fixable: false` (reason `not-utf8`). |

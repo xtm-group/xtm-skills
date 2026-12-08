@@ -20,6 +20,7 @@ Locale files:
 - **Findings,** at most 20, in the result's order: `<file>:<line> · <type> · <key> · "<excerpt>"`. Then "<m> more; ask to see them." when there are more.
 - **Parse failure,** listed first: "<file> doesn't parse: <message> (line <l>). It can't be pushed until it parses."
 - **YAML the check cannot read** (rule `yaml-unsupported`), as a parse failure: "<file> doesn't parse: it uses <construct> (line <l>), which the check cannot read. It can't be pushed until that changes."
+- **Plural for a plain source string** (rule `plural-source-plain`), one line per file, listed with the parse failures: "<file>: a plural translates a plain-text source string, so Transifex refuses the file (for example <key>, line <line>). It can't be pushed until each plural or its source string changes."
 - **GitApp parse failure** (setup type GitApp): "If <file> is merged to the default branch as it is, GitApp's sync of it will fail."
 - **Not compared:** "<file> (<key, or 'whole file'>): not compared, <no source file | key not in the source file | language unknown | its source file doesn't parse>." (`no-source-file`, `no-source-key`, `language-unknown`, `source-unparseable`).
 - **Not checked, format:** "<file>: not checked, <format> is outside the checked formats (JSON, Structured JSON, ARB, YAML, PO, Android XML, XLIFF)." For a format `other-formats.md` lists, its best-effort lines follow this one.
@@ -55,6 +56,7 @@ At most 20 changed lines; "<m> more lines; ask to see them." when there are more
 
 - "Needs a translator: …" for a translation file; "Needs new text: …" for a file whose role is `source` or `unknown`.
 - "Fix in source: <file>:<line> <key>: the source text has the error; fix it in <the source file, or 'the source'>."
+  For rule `plural-source-plain`, the finding's `detail` in place of that text: "Fix in source: <file>:<line> <key>: <detail>."
 - "Not fixed: <file>:<line> <key>: <reason>." Reasons: `not-utf8` "the file is not UTF-8 or mixes line endings, so it is not fixed automatically"; `duplicate-key` "the key appears twice; choose which one stays"; `extra-category` "removing a plural form deletes text"; `refused-plural` "Transifex can't read this plural; it needs rewriting by hand"; `extra-token` "the translation has a token the source lacks; check which one is right"; `check:<rule>` "the proposed fix failed the check (<rule>)".
 
 Then: "Fix <N> errors? yes / no" ("Fix 1 error? yes / no" for one)
